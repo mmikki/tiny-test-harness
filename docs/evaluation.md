@@ -1,7 +1,8 @@
-# Evaluation: sensor gateway, stage 1
+# Evaluation: sensor gateway, stages 1 and 2
 
-Status: stage 1 results. Stages 2 and 3 are not built yet, so this is not the
-final verdict that [reference-app.md](reference-app.md), section 8, asks for.
+Status: results for stages 1 and 2. Stage 3 is not built yet, so this is not
+the final verdict that [reference-app.md](reference-app.md), section 8, asks
+for. Sections 1 to 5 cover stage 1, and section 6 covers stage 2.
 
 ## 1. What was built
 
@@ -165,3 +166,132 @@ gaps can be fixed without redesigning it.
 Stage 1 meets the rule. Stage 2 is a harder test: HTTP downloads answered by
 the test while MQTT messages keep arriving, and large responses that hold the
 journal lock while they are sent.
+
+## 6. Stage 2: commands and downloads
+
+### What was built
+
+- **Gateway** (now about 790 lines): commands over MQTT, with results stored by
+  request ID so a repeated command is not run again; bundle downloads over
+  HTTPS with mutual TLS, in their own thread, with `Range` resume,
+  `Retry-After` and backoff; and installation of config and firmware bundles.
+  Bugs B-7 to B-11 can be switched on.
+- **Harness:** one new feature, `respond(..., cut_after=n)`, which sends part
+  of a body and then drops the connection (about 25 lines).
+- **Tests:** T8 to T12 with the harness (`tests/sensor_gateway/test_commands.py`),
+  and T10 without it (`tests/comparison/test_gateway_bundle_plain.py`).
+
+### Bugs caught
+
+Each bug was run 5 times with each suite.
+
+| Bug | With the harness | Without it (T10 only) |
+|---|---|---|
+| B-7 `repeat-commands` | T9 (5/5) | Out of scope |
+| B-8 `skip-hash-check` | T12 (5/5) | Out of scope |
+| B-9 `non-atomic-install` | T10 (5/5) | T10 (5/5) |
+| B-10 `ignore-retry-after` | T11 (5/5) | Out of scope |
+| B-11 `restart-download` | T11 (5/5) | Out of scope |
+| No bug | No failures | No failures |
+
+Only the expected tests failed. The stage 1 tests still passed with every
+stage 2 bug.
+
+### Effort
+
+| | With the harness | Without it |
+|---|---|---|
+| T10 | 19 lines | 26 lines |
+| HTTPS server for bundles | 8 lines (fixture) | 21 lines |
+| Command and bundle helpers | 21 lines, shared by T8 to T12 | inline in the test |
+
+T8 to T12 are 16 to 24 lines each. The plain T10 serves a fixed response, so
+it could not easily be extended to T11, which needs a 429, a cut-off response
+and a `206`, each decided by the test.
+
+### Reliability
+
+Each suite, now with both stages, was run 50 times without bugs, one run at a
+time, in the container:
+
+| Suite | Runs | Test runs | Failures |
+|---|---|---|---|
+| With the harness (14 tests, about 30 s) | 50 | 700 | 0 |
+| Without it (3 tests, about 7 s) | 50 | 150 | 0 |
+
+As in stage 1, the machine was otherwise idle.
+
+### Findings
+
+**E-9. The tests found no unknown bug this time.** All stage 2 tests passed
+on their first full run, and none found a bug in the gateway that was not
+planted. E-1 is still the only evidence about unknown bugs.
+
+**E-10. Answering HTTP requests while MQTT messages arrived was not a
+problem.** Section 8 of the specification expected this to be awkward. Each
+channel has its own waits, so a test can wait for a reply on MQTT, answer a
+request on the update server, and wait again on MQTT, in the order the
+scenario happens. Writing each download response by hand in the test was
+also simple: T11 answers 429, then a response cut off after 400,000 bytes,
+then a `206` for the rest.
+
+**E-11. Large responses hold the journal only briefly on loopback.** The
+response is recorded while it is written to the socket (D-11), so nothing else
+can be recorded meanwhile. Measured from the stored journals, 400 kB and
+650 kB responses held the journal for 0.7 to 2.7 ms. On a slow or held link,
+it could be held up to the 5 s send limit, and every channel would stop
+recording. This has not been seen, but stage 3 or a real device could hit it.
+
+**E-12. B-9 was easy to catch, but not because of the harness.** It was
+expected to be hard, because a partly written `config.json` exists only
+briefly. T10 does not try to see that moment. It checks that the file was
+replaced by another file (the watcher records this, from the inode), which
+an atomic write always does and an in-place write never does. The plain T10
+makes the same check with `os.stat`, and also catches B-9. The gain came from
+choosing the right check, which either suite can make.
+
+**E-13. Journal times work as measurements.** T11 checks `Retry-After` by
+comparing the times of the 429 response and the next request in the journal.
+Like the proxy in T7, this measures what the DUT did instead of trusting its
+log.
+
+**E-14. A wait on one MQTT topic skips messages on other topics.** All waits
+of a kind share one position (architecture, section 4), so waiting for
+a reply moves past any status messages that arrived before it. No test broke,
+but the helpers were written with this in mind: `wait_until_online` skips
+offline statuses, and `wait_for_reply` insists that the next reply is the
+expected one. Separate positions per topic filter would remove the trap.
+
+**E-15. The timeline does not show request headers.** With B-11, the failure
+`assert None == 'bytes=400000-'` and the timeline explain the bug, but the
+missing `Range` header itself is not in the timeline.
+
+**Not tested yet:** killing the gateway during a download (T17), and
+credentials in the records (REC-9). The journal holds the downloaded bundles
+in full, but no keys or tokens appear in stage 2.
+
+### The decision rule after stage 2
+
+- **Bugs:** 1 of 1 in the shared scope, the same as the comparison.
+- **Code and clarity:** shorter T10, and a test server that can do what T11
+  needs, which the plain server cannot without more work.
+- **Gaps:** one small feature was needed (`cut_after`); E-11, E-14 and E-15
+  are known, not fixed, and need no redesign.
+
+Stage 2 meets the rule, by a smaller margin than stage 1: the harness's main
+advantage here is control of each response, not catching more bugs.
+
+## 7. Questions answered from the database by hand
+
+These are the questions that needed a script or manual searching in stages 1
+and 2. They are the requirements for later analysis tools.
+
+| Question | How it was answered |
+|---|---|
+| Which tests fail for each bug, over N runs? | `scripts/bug_matrix.py` reads the `tests` table of one journal per run. |
+| Why did a test fail? | `python -m tiny_test_harness <journal> --outcome failed`. Enough, except for request headers (E-15). |
+| How long did large responses hold the journal (E-11)? | A one-off script compared the times of neighbouring records across 5 journals. |
+| How long did the DUT wait before retrying (T7, T11)? | Computed inside the tests from record times. |
+
+All the cross-run questions needed one journal per run and a separate script.
+A tool that queries many journals together would have answered them directly.

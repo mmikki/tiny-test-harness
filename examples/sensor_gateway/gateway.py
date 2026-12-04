@@ -2,8 +2,12 @@
 """Sensor gateway: a sample IoT application for evaluating the test harness.
 
 Stage 1: telemetry. The gateway reads sensor readings from a spool directory
-and publishes them in batches over MQTT with mutual TLS. See
-docs/reference-app.md for the specification.
+and publishes them in batches over MQTT with mutual TLS.
+
+Stage 2: commands and downloads. The gateway runs commands from the cloud,
+and downloads and installs bundles over HTTPS with mutual TLS.
+
+See docs/reference-app.md for the specification.
 
 Known bugs can be switched on with the GATEWAY_BUGS environment variable, a
 comma-separated list of names (section 7 of the specification).
@@ -12,19 +16,26 @@ comma-separated list of names (section 7 of the specification).
 from __future__ import annotations
 
 import argparse
+import email.utils
 import hashlib
+import http.client
 import json
 import math
 import os
+import queue
 import random
+import re
 import signal
 import ssl
 import sys
+import threading
 import time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
 from cryptography import x509
@@ -39,6 +50,13 @@ STAGE_1_BUGS = {
     "unbounded-spool",
     "status-not-retained",
 }
+STAGE_2_BUGS = {
+    "repeat-commands",
+    "skip-hash-check",
+    "non-atomic-install",
+    "ignore-retry-after",
+    "restart-download",
+}
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
 DEFAULTS = {
@@ -50,16 +68,31 @@ DEFAULTS = {
     "max_spool_files": 1000,
     "keepalive": 30,
     "connect_timeout": 5.0,
+    "http_timeout": 10.0,
 }
 REQUIRED = ("device_id", "spool_dir", "state_dir", "ca_file")
+# Settings that config.json, and so a config bundle, may change.
+SETTINGS = {
+    "batch_max_readings": int,
+    "batch_interval": float,
+    "status_interval": float,
+    "max_spool_files": int,
+}
 LOOP_STEP = 0.05
+DOWNLOAD_ATTEMPTS = 5
+COMMAND_HISTORY = 100
+CHUNK = 64 * 1024
+
+_log_lock = threading.Lock()
 
 
 def log(event: str, level: str = "info", **fields: Any) -> None:
-    """Write one event of the log contract to stderr."""
+    """Write one event of the log contract to stderr, as one line."""
     now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     line = {"time": now.replace("+00:00", "Z"), "level": level, "event": event, **fields}
-    print(json.dumps(line), file=sys.stderr, flush=True)
+    with _log_lock:  # the installer thread logs too
+        sys.stderr.write(json.dumps(line) + "\n")
+        sys.stderr.flush()
 
 
 def bug(name: str) -> bool:
@@ -84,8 +117,71 @@ def _batch_id(readings: list[tuple[str, Any]]) -> str:
     return hashlib.sha256(names.encode()).hexdigest()[:16]
 
 
+def parse_settings(settings: Any) -> dict[str, Any]:
+    """Check the content of config.json, and return the settings."""
+    if not isinstance(settings, dict):
+        raise ValueError("not a JSON object")
+    for key, value in settings.items():
+        if key not in SETTINGS:
+            raise ValueError(f"unknown setting {key!r}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{key} must be a number")
+        if SETTINGS[key] is int and not isinstance(value, int):
+            raise ValueError(f"{key} must be a whole number")
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{key} must be positive")
+    return settings
+
+
 class ConnectFailed(Exception):
     pass
+
+
+class InstallFailed(Exception):
+    """The bundle cannot be installed. The reason goes in the reply."""
+
+
+class DownloadInterrupted(Exception):
+    """A download attempt failed, and can be tried again after `delay`."""
+
+    def __init__(self, reason: str, delay: float | None = None):
+        super().__init__(reason)
+        self.delay = delay  # None means: use backoff
+
+
+class CommandResults:
+    """Results of the last COMMAND_HISTORY commands, kept in commands.json."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self._lock = threading.Lock()
+        self._results: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        try:
+            stored = json.loads(path.read_text())
+        except FileNotFoundError:
+            stored = []
+        for result in stored:
+            if result["status"] == "accepted":
+                # The gateway stopped before finishing it.
+                result = {**result, "status": "failed", "detail": "interrupted by a restart"}
+            self._results[result["request_id"]] = result
+        if stored:
+            self._save()
+
+    def get(self, request_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            return self._results.get(request_id)
+
+    def put(self, result: dict[str, Any]) -> None:
+        with self._lock:
+            self._results.pop(result["request_id"], None)
+            self._results[result["request_id"]] = result
+            while len(self._results) > COMMAND_HISTORY:
+                self._results.popitem(last=False)
+            self._save()
+
+    def _save(self) -> None:
+        write_atomic(self.path, json.dumps(list(self._results.values())).encode())
 
 
 class Spool:
@@ -146,16 +242,28 @@ def _invalid_reason(content: bytes) -> str | None:
 
 class Gateway:
     def __init__(self, config: dict[str, Any]):
-        self.config = {**DEFAULTS, **config}
+        self.started = time.monotonic()
         self.device_id: str = config["device_id"]
         self.spool = Spool(Path(config["spool_dir"]))
         self.state = Path(config["state_dir"])
+        self.settings_file = self.state / "config.json"
+        self.settings_lock = threading.Lock()
+        self.base_config = {**DEFAULTS, **config}
+        self.config = {**self.base_config, **self._load_settings()}
         self.identity = self.state / "identity"
         self.pending_file = self.state / "pending_batch.json"
         self.topics = {
             "telemetry": f"devices/{self.device_id}/telemetry",
             "status": f"devices/{self.device_id}/status",
+            "commands": f"devices/{self.device_id}/commands",
+            "responses": f"devices/{self.device_id}/responses",
         }
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.results = CommandResults(self.state / "commands.json")
+        self.commands: queue.Queue[bytes] = queue.Queue()  # received, not yet handled
+        self.replies: queue.Queue[dict[str, Any]] = queue.Queue()  # not yet published
+        self.installs: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
+        self.installer = threading.Thread(target=self._install_loop, daemon=True)
         self.stopping = False
         self.dropped = self._load_dropped()
         self.first_seen: dict[str, float] = {}  # file name -> when it was first seen
@@ -164,7 +272,7 @@ class Gateway:
 
     def run(self) -> int:
         log("started", device_id=self.device_id, version=VERSION, bugs=sorted(BUGS))
-        self.state.mkdir(parents=True, exist_ok=True)
+        self.installer.start()
         attempt = 0
         while not self.stopping:
             try:
@@ -211,6 +319,7 @@ class Gateway:
         client.on_connect = lambda c, u, flags, code, p: result.update(code=code)
         client.on_publish = lambda c, u, mid, code, p: self.acked.add(mid)
         client.on_disconnect = lambda c, u, flags, code, p: self._lost(str(code))
+        client.on_message = lambda c, u, message: self.commands.put(message.payload)
         try:
             client.connect(broker["host"], broker["port"], keepalive=self.config["keepalive"])
         except ssl.SSLCertVerificationError as error:
@@ -228,6 +337,9 @@ class Gateway:
                 raise ConnectFailed("no CONNACK")
         if result["code"].is_failure:
             raise ConnectFailed(f"broker refused the connection: {result['code']}")
+        # The broker handles packets in order, so the subscription is in place
+        # before anyone sees the online status that follows.
+        client.subscribe(self.topics["commands"], qos=1)
         log("mqtt_connected", host=broker["host"], port=broker["port"])
         return client
 
@@ -249,6 +361,8 @@ class Gateway:
         while not self.stopping:
             if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
                 return self.lost_reason
+            self.handle_commands()
+            self.publish_replies(client)
             if in_flight and in_flight[0] in self.acked:
                 mid, batch_id, names = in_flight
                 self.spool.delete(names)
@@ -341,6 +455,227 @@ class Gateway:
         retain = not bug("status-not-retained")
         return client.publish(self.topics["status"], json.dumps(status), qos=1, retain=retain)
 
+    # Commands
+
+    def handle_commands(self) -> None:
+        while True:
+            try:
+                payload = self.commands.get_nowait()
+            except queue.Empty:
+                return
+            self.handle_command(payload)
+
+    def handle_command(self, payload: bytes) -> None:
+        try:
+            command = json.loads(payload)
+            request_id, name = command["request_id"], command["command"]
+            args = command.get("args", {})
+            if not isinstance(request_id, str) or not isinstance(name, str):
+                raise ValueError("request_id and command must be strings")
+            if not isinstance(args, dict):
+                raise ValueError("args must be an object")
+        except (ValueError, KeyError, TypeError) as error:
+            log("command_invalid", "warning", reason=f"{type(error).__name__}: {error}")
+            return
+
+        stored = None if bug("repeat-commands") else self.results.get(request_id)
+        if stored is not None:
+            log("command_repeated", request_id=request_id, status=stored["status"])
+            self.replies.put(stored)
+            return
+
+        log("command_received", request_id=request_id, command=name)
+        if name == "set_batch_interval":
+            seconds = args.get("seconds")
+            try:
+                parse_settings({"batch_interval": seconds})
+            except ValueError as error:
+                self.finish(request_id, name, "failed", str(error))
+                return
+            self.save_setting("batch_interval", seconds)
+            self.finish(request_id, name, "done", f"batch interval is {seconds} s")
+        elif name == "get_diagnostics":
+            diagnostics = {
+                "spool_files": len(self.spool.names()),
+                "dropped": self.dropped,
+                "certificate_expires": self._certificate_expires(),
+                "uptime": round(time.monotonic() - self.started, 3),
+            }
+            self.finish(request_id, name, "done", "diagnostics", diagnostics=diagnostics)
+        elif name == "install_bundle":
+            problem = _bundle_problem(args)
+            if problem:
+                self.finish(request_id, name, "failed", problem)
+                return
+            self.finish(request_id, name, "accepted", "download queued")
+            self.installs.put((request_id, args))
+        else:
+            self.finish(request_id, name, "failed", f"unknown command {name!r}")
+
+    def finish(self, request_id: str, name: str, status: str, detail: str, **extra: Any) -> None:
+        """Store a command's result and queue the reply."""
+        result = {"request_id": request_id, "status": status, "detail": detail, **extra}
+        self.results.put(result)
+        self.replies.put(result)
+        if status != "accepted":
+            log("command_finished", request_id=request_id, command=name, status=status,
+                detail=detail)  # fmt: skip
+
+    def publish_replies(self, client: mqtt.Client) -> None:
+        """Publish queued replies. A reply lost with the connection is not
+        sent again, but the cloud can repeat the request to get it."""
+        while True:
+            try:
+                reply = self.replies.get_nowait()
+            except queue.Empty:
+                return
+            client.publish(self.topics["responses"], json.dumps(reply), qos=1)
+
+    def save_setting(self, key: str, value: Any) -> None:
+        with self.settings_lock:
+            settings = self._load_settings()
+            settings[key] = value
+            write_atomic(self.settings_file, json.dumps(settings).encode())
+            self.config = {**self.base_config, **settings}
+
+    def _load_settings(self) -> dict[str, Any]:
+        try:
+            content = self.settings_file.read_bytes()
+        except FileNotFoundError:
+            return {}
+        try:
+            return parse_settings(json.loads(content))
+        except ValueError as error:
+            raise ValueError(f"{self.settings_file}: {error}") from error
+
+    # Downloads
+
+    def _install_loop(self) -> None:
+        """Install bundles one at a time, in the installer thread."""
+        while True:
+            request_id, args = self.installs.get()
+            try:
+                detail = self.install(args)
+            except InstallFailed as error:
+                self.finish(request_id, "install_bundle", "failed", str(error))
+            except Exception as error:  # a bug in the gateway
+                log("internal_error", "error", reason=f"{type(error).__name__}: {error}")
+                self.finish(request_id, "install_bundle", "failed", f"internal error: {error}")
+            else:
+                self.finish(request_id, "install_bundle", "done", detail)
+
+    def install(self, args: dict[str, Any]) -> str:
+        sha256, size, target = args["sha256"], args["size"], args["target"]
+        downloads = self.state / "downloads"
+        downloads.mkdir(exist_ok=True)
+        part = downloads / f"{sha256}.part"
+
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                self.download(args["url"], part)
+                break
+            except DownloadInterrupted as error:
+                if attempt == DOWNLOAD_ATTEMPTS:
+                    raise InstallFailed(
+                        f"download failed after {attempt} attempts: {error}"
+                    ) from error
+                if error.delay is None:
+                    cap = min(self.config["backoff_max"],
+                              self.config["backoff_base"] * 2 ** (attempt - 1))  # fmt: skip
+                    delay = random.uniform(0, cap)
+                else:
+                    delay = 0.0 if bug("ignore-retry-after") else error.delay
+                log("download_retry", "warning", url=args["url"], attempt=attempt,
+                    reason=str(error), delay=round(delay, 3))  # fmt: skip
+                self.wait(delay)
+
+        content = part.read_bytes()
+        if len(content) != size:
+            part.unlink()
+            raise InstallFailed(f"size is {len(content)} bytes, expected {size}")
+        actual = hashlib.sha256(content).hexdigest()
+        if actual != sha256 and not bug("skip-hash-check"):
+            part.unlink()
+            raise InstallFailed(f"SHA-256 is {actual}, expected {sha256}")
+
+        if target == "config":
+            try:
+                settings = parse_settings(json.loads(content))
+            except ValueError as error:
+                part.unlink()
+                raise InstallFailed(f"invalid config bundle: {error}") from error
+            with self.settings_lock:
+                if bug("non-atomic-install"):
+                    self.settings_file.write_bytes(content)
+                else:
+                    write_atomic(self.settings_file, content)
+                self.config = {**self.base_config, **settings}
+            part.unlink()
+        else:
+            firmware = self.state / "firmware"
+            firmware.mkdir(exist_ok=True)
+            os.replace(part, firmware / f"{sha256}.bin")
+        log("bundle_installed", target=target, sha256=sha256, size=size)
+        return f"installed {target} bundle {sha256[:12]}"
+
+    def download(self, url: str, part: Path) -> None:
+        """Download `url` into `part`, continuing a partial download if possible."""
+        start = part.stat().st_size if part.exists() else 0
+        if bug("restart-download"):
+            start = 0
+        parts = urlsplit(url)
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
+        connection = http.client.HTTPSConnection(
+            parts.hostname, parts.port or 443, context=self.https_context(),
+            timeout=self.config["http_timeout"],
+        )  # fmt: skip
+        try:
+            connection.request("GET", path, headers={"Range": f"bytes={start}-"} if start else {})
+            response = connection.getresponse()
+            status = f"{response.status} {response.reason}"
+            if response.status == 429:
+                raise DownloadInterrupted(status, _retry_after(response.getheader("Retry-After")))
+            if response.status >= 500:
+                raise DownloadInterrupted(status)
+            if response.status == 206 and start and _range_start(response) == start:
+                mode = "ab"
+            elif response.status == 200:
+                mode = "wb"
+            elif response.status == 206:
+                part.unlink(missing_ok=True)  # not the range asked for: start again
+                raise DownloadInterrupted(f"{status} with Content-Range "
+                                          f"{response.getheader('Content-Range')}")  # fmt: skip
+            else:
+                raise InstallFailed(f"download refused: {status}")
+
+            expected = response.getheader("Content-Length")
+            received = 0
+            with open(part, mode) as file:
+                while chunk := response.read(CHUNK):
+                    file.write(chunk)
+                    received += len(chunk)
+            if expected is not None and received < int(expected):
+                raise DownloadInterrupted(f"connection closed after {received} of {expected} bytes")
+        except ssl.SSLCertVerificationError as error:
+            raise DownloadInterrupted(f"certificate verification failed: {error.verify_message}")
+        except (OSError, http.client.HTTPException) as error:
+            raise DownloadInterrupted(f"{type(error).__name__}: {error}") from error
+        finally:
+            connection.close()
+
+    def https_context(self) -> ssl.SSLContext:
+        context = ssl.create_default_context(cafile=self.config["ca_file"])
+        context.check_hostname = not bug("no-hostname-check")
+        context.load_cert_chain(self.identity / "device.crt", self.identity / "device.key")
+        return context
+
+    def wait(self, delay: float) -> None:
+        deadline = time.monotonic() + delay
+        while not self.stopping and time.monotonic() < deadline:
+            time.sleep(min(LOOP_STEP, deadline - time.monotonic()))
+
     # Offline
 
     def offline(self, delay: float) -> None:
@@ -384,12 +719,46 @@ class Gateway:
         return expires.isoformat().replace("+00:00", "Z")
 
 
+def _bundle_problem(args: dict[str, Any]) -> str | None:
+    """Return what is wrong with install_bundle's arguments, if anything."""
+    url = args.get("url")
+    if not isinstance(url, str) or urlsplit(url).scheme != "https":
+        return "url must be an https URL"
+    sha256 = args.get("sha256")
+    if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        return "sha256 must be 64 lowercase hex digits"
+    size = args.get("size")
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        return "size must be a whole number of bytes"
+    if args.get("target") not in ("config", "firmware"):
+        return "target must be config or firmware"
+    return None
+
+
+def _retry_after(value: str | None) -> float | None:
+    """Return the delay that a Retry-After header asks for, in seconds."""
+    if value is None:
+        return None
+    if value.strip().isdigit():
+        return min(float(value), 3600.0)
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    return min(max(0.0, when.timestamp() - time.time()), 3600.0)
+
+
+def _range_start(response: http.client.HTTPResponse) -> int | None:
+    match = re.fullmatch(r"bytes (\d+)-\d+/(\d+|\*)", response.getheader("Content-Range") or "")
+    return int(match.group(1)) if match else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True, type=Path)
     args = parser.parse_args()
 
-    unknown = BUGS - STAGE_1_BUGS
+    unknown = BUGS - STAGE_1_BUGS - STAGE_2_BUGS
     if unknown:
         log("config_invalid", "error", reason=f"unknown bugs: {sorted(unknown)}")
         return 2
@@ -402,7 +771,11 @@ def main() -> int:
         log("config_invalid", "error", reason=str(error))
         return 2
 
-    gateway = Gateway(config)
+    try:
+        gateway = Gateway(config)
+    except (OSError, ValueError) as error:
+        log("config_invalid", "error", reason=str(error))
+        return 2
 
     def stop(signum: int, frame: object) -> None:
         gateway.stopping = True

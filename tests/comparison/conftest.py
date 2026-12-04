@@ -25,6 +25,8 @@ GATEWAY = Path(__file__).parents[2] / "examples" / "sensor_gateway" / "gateway.p
 DEVICE_ID = "gw-001"
 TELEMETRY = f"devices/{DEVICE_ID}/telemetry"
 STATUS = f"devices/{DEVICE_ID}/status"
+COMMANDS = f"devices/{DEVICE_ID}/commands"
+RESPONSES = f"devices/{DEVICE_ID}/responses"
 
 
 def free_port() -> int:
@@ -138,7 +140,7 @@ class Gateway:
         self.config.write_text(json.dumps({
             "device_id": DEVICE_ID, "spool_dir": str(spool), "state_dir": str(root / "state"),
             "ca_file": str(root / "ca.pem"), "batch_interval": 0.5, "backoff_base": 0.05,
-            "backoff_max": 0.5, "keepalive": 5, "connect_timeout": 2,
+            "backoff_max": 0.5, "keepalive": 5, "connect_timeout": 2, "http_timeout": 2,
         }))  # fmt: skip
         self.log = root / "gateway.log"
         self.process: subprocess.Popen | None = None

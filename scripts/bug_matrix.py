@@ -28,6 +28,13 @@ STAGE_1_BUGS = [
     "unbounded-spool",
     "status-not-retained",
 ]
+STAGE_2_BUGS = [
+    "repeat-commands",
+    "skip-hash-check",
+    "non-atomic-install",
+    "ignore-retry-after",
+    "restart-download",
+]
 
 
 def run(bug: str, number: int, out: Path, tests: list[str]) -> dict[str, str]:
@@ -52,7 +59,7 @@ def short(test_id: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=1)
-    parser.add_argument("--bugs", default=",".join(["", *STAGE_1_BUGS]))
+    parser.add_argument("--bugs", default=",".join(["", *STAGE_1_BUGS, *STAGE_2_BUGS]))
     parser.add_argument("--out", type=Path, default=Path("/tmp/bug-matrix"))
     parser.add_argument("tests", nargs="*", default=["tests/sensor_gateway"])
     args = parser.parse_args()

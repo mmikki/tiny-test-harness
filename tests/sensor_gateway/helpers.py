@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable
+from typing import Any
 
-from tiny_test_harness import Directory, ExpectationFailed
+from tiny_test_harness import Directory, ExpectationFailed, HttpServer
 from tiny_test_harness.mqtt import MqttClient, Publish
 
 DEVICE_ID = "gw-001"
 TELEMETRY = f"devices/{DEVICE_ID}/telemetry"
 STATUS = f"devices/{DEVICE_ID}/status"
+COMMANDS = f"devices/{DEVICE_ID}/commands"
+RESPONSES = f"devices/{DEVICE_ID}/responses"
 
 
 def name(i: int) -> str:
@@ -71,3 +75,32 @@ def check_batches(batches: list[Publish], expected: Iterable[int]) -> None:
 
 def wait_for_deleted(spool: Directory, numbers: Iterable[int]) -> None:
     spool.wait_for_changes([name(i) for i in numbers], "deleted")
+
+
+def wait_until_online(cloud: MqttClient) -> dict:
+    """Wait for an online status, skipping offline ones. Return the status."""
+    while (status := cloud.wait_for_publish(STATUS).json())["state"] != "online":
+        pass
+    return status
+
+
+def send_command(cloud: MqttClient, request_id: str, command: str, **args: Any) -> None:
+    cloud.publish(COMMANDS, {"request_id": request_id, "command": command, "args": args})
+
+
+def wait_for_reply(cloud: MqttClient, request_id: str, timeout: float = 5) -> dict:
+    """Return the next reply, which must be for `request_id`."""
+    reply = cloud.wait_for_publish(RESPONSES, timeout=timeout).json()
+    if reply.get("request_id") != request_id:
+        raise ExpectationFailed(f"expected a reply to {request_id}, got {reply}")
+    return reply
+
+
+def bundle(server: HttpServer, path: str, content: bytes, target: str) -> dict:
+    """The install_bundle arguments for `content`, served at `path`."""
+    return {
+        "url": f"https://localhost:{server.port}{path}",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "size": len(content),
+        "target": target,
+    }

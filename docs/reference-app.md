@@ -1,7 +1,7 @@
 # Reference application: sensor gateway
 
-Status: stage 1 is built (`examples/sensor_gateway/`, tests in
-`tests/sensor_gateway/`). Stages 2 and 3 are specified but not built. Results
+Status: stages 1 and 2 are built (`examples/sensor_gateway/`, tests in
+`tests/sensor_gateway/`). Stage 3 is specified but not built. Results
 are in [evaluation.md](evaluation.md).
 
 ## 1. Purpose
@@ -63,6 +63,7 @@ values so that scenarios run in seconds.
 | `status_interval` | How often the status is republished, in seconds | 30 |
 | `backoff_base`, `backoff_max` | Limits for retry delays, in seconds | 1, 60 |
 | `max_spool_files` | Readings kept while offline before the oldest are dropped | 1000 |
+| `http_timeout` | Time limit for each HTTPS connection and read, in seconds | 10 |
 | `renew_fraction` | Renew when less than this fraction of the certificate's lifetime is left | 0.33 |
 
 ## 4. State directory
@@ -157,7 +158,8 @@ Replies go to `devices/{id}/responses` with QoS 1, and repeat the request ID:
 {"request_id": "c-1001", "status": "done", "detail": "..."}
 ```
 
-`status` is `accepted`, `done` or `failed`.
+`status` is `accepted`, `done` or `failed`. `get_diagnostics` adds a
+`diagnostics` object to its reply.
 
 | Command | Arguments | Effect |
 |---|---|---|
@@ -166,21 +168,36 @@ Replies go to `devices/{id}/responses` with QoS 1, and repeat the request ID:
 | `install_bundle` | `{"url", "sha256", "size", "target"}` | Downloads and installs a bundle, as described below. `target` is `config` or `firmware`. |
 
 If a request ID has been seen before, the command is not run again. The gateway
-sends the stored result instead. Unknown commands fail.
+sends the stored result instead, and logs `command_repeated`. Unknown commands
+fail. A message that is not a valid command has no request ID to reply to, so
+the gateway only logs `command_invalid`.
+
+Replies are published once. If one is lost with the connection, the cloud can
+repeat the request to get the stored result. A command that was `accepted` but
+not finished when the gateway stopped is stored as `failed`, with the detail
+`interrupted by a restart`, when it starts again.
+
+`config.json` may contain only these settings: `batch_max_readings`,
+`batch_interval`, `status_interval` and `max_spool_files`. Each must be a
+positive number. If `config.json` is invalid when the gateway starts, it logs
+`config_invalid` and exits with code 2.
 
 **Installing a bundle.**
 
 1. The gateway replies `accepted`.
 2. It downloads the URL over HTTPS, using mutual TLS with its device
-   certificate. If a partial download exists, it asks only for the missing part
-   with a `Range` header. It accepts either `206` (append) or `200` (start
-   again).
+   certificate, into `downloads/<sha256>.part`. If a partial download exists,
+   it asks only for the missing part with a `Range` header. It accepts either
+   `206` (append) or `200` (start again). A `206` for another range discards
+   the partial download. Any other `4xx` fails the command.
 3. On `429`, it waits for the time in `Retry-After`. On `5xx` or a broken
-   connection, it retries with backoff, up to five attempts.
+   connection, it retries with backoff. Every request counts as an attempt,
+   and the command fails after five. The partial download is kept, so a
+   later command for the same bundle continues it.
 4. It checks the size and SHA-256 hash. If they do not match, it deletes the
    download and replies `failed`.
-5. A `config` bundle must be valid JSON. It is installed as `config.json` and
-   takes effect immediately. A `firmware` bundle is stored as
+5. A `config` bundle must be a valid `config.json` (see above). It replaces
+   `config.json` and takes effect immediately. A `firmware` bundle is stored as
    `firmware/<sha256>.bin`.
 6. The gateway replies `done`.
 
@@ -229,14 +246,17 @@ The gateway writes one JSON object per line to stderr:
 | `mqtt_disconnected` | An open connection was lost. Includes the reason and the delay before reconnecting. |
 | `batch_sent` | A batch was handed to the MQTT client. Includes its ID and files. |
 | `batch_published` | The broker acknowledged a batch. |
-| `command_received`, `command_finished` | A command starts or ends. |
+| `command_received`, `command_finished` | A command starts or ends. `command_finished` includes the status and detail. |
+| `command_repeated`, `command_invalid` | A request ID was seen before, or a message is not a valid command. |
 | `download_retry`, `bundle_installed` | A download is retried, or a bundle is installed. |
 | `enrolled`, `enrollment_rejected` | Enrollment succeeds or is rejected. |
 | `renewed`, `renewal_rolled_back` | Renewal succeeds or is reversed. |
 | `config_invalid` | The configuration cannot be used. The gateway exits with code 2. |
+| `internal_error` | The gateway caught an error that is a bug in itself. |
 
 `mqtt_disconnected` and `batch_sent` were added while writing the stage 1
-tests. Without `batch_sent`, a test cannot tell whether the gateway has tried
+tests, and `command_repeated`, `command_invalid` and `internal_error` while
+building stage 2. Without `batch_sent`, a test cannot tell whether the gateway has tried
 to publish while the broker's acknowledgements are held back.
 
 This list is the gateway's log contract (LOG-4). Tests may rely on these events
@@ -323,7 +343,7 @@ clearer, and if its gaps can be fixed without redesigning it.
 | Stage | New harness features |
 |---|---|
 | 1 | Built: MQTT channel in client mode (MQTT-7), with Mosquitto started, stopped and restarted by the harness, and its log recorded (MQTT-8). A DUT adapter that starts, stops and kills the gateway, with a log channel for its JSON lines (LOG-1, LOG-3). A TCP proxy for network faults between the gateway and the broker. Waits for several changes in any order, and checks that something does not happen. |
-| 2 | Possibly a simpler way to serve downloads that need many responses, if test control makes them awkward. |
+| 2 | Built: responses cut off after part of the body, followed by a dropped connection (`respond(..., cut_after=n)`). Serving each download request by hand was not awkward, so nothing else was needed. |
 | 3 | Client certificate checks and recording on the HTTP server (TLS-2). A test helper that signs CSRs. |
 
 ## 10. Environment

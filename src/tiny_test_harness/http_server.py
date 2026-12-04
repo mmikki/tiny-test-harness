@@ -100,8 +100,14 @@ class Request:
         json_body: Any = None,
         body: bytes = b"",
         headers: dict[str, str] | None = None,
+        cut_after: int | None = None,
     ) -> Record:
-        """Send a response and return its record."""
+        """Send a response and return its record.
+
+        With `cut_after`, only that many bytes of the body are sent, and then
+        the connection is dropped, as if the network failed. The headers still
+        announce the whole body.
+        """
         if json_body is not None and body:
             raise ValueError("use either json_body or body, not both")
         all_headers = dict(headers or {})
@@ -116,19 +122,30 @@ class Request:
         # Build the whole response first, so that a mistake in the test raises
         # an error before anything is recorded or sent.
         response = h11.Response(status_code=status, headers=list(all_headers.items()))
+        if cut_after is not None and not 0 <= cut_after < len(body):
+            raise ValueError(f"cut_after must be from 0 to {len(body) - 1}")
         with self._lock:
             self._claim()
             try:
                 http = self._peer.http
                 data = http.send(response) or b""
-                if body:
-                    data += http.send(h11.Data(data=body)) or b""
-                data += http.send(h11.EndOfMessage()) or b""
-                return self._send(status, data)
+                if cut_after is None:
+                    if body:
+                        data += http.send(h11.Data(data=body)) or b""
+                    data += http.send(h11.EndOfMessage()) or b""
+                    return self._send(status, data)
+                if cut_after:
+                    data += http.send(h11.Data(data=body[:cut_after])) or b""
+                record = self._send(status, data, {"cut_after": cut_after, "length": len(body)})
+                self._peer.log_after(
+                    self._peer.shutdown, "lifecycle", "fault.connection_dropped",
+                    related_to=self.record.seq,
+                )  # fmt: skip
+                return record
             finally:
                 self.done.set()
 
-    def _send(self, status: int, data: bytes) -> Record:
+    def _send(self, status: int, data: bytes, extra: dict[str, Any] | None = None) -> Record:
         # Take the recorded values from the bytes being sent, because h11 can add
         # headers, and leaves out the body when answering a HEAD request.
         head, _, body = data.partition(b"\r\n\r\n")
@@ -141,7 +158,7 @@ class Request:
                 "message",
                 "http.response",
                 direction="outbound",
-                attributes={"status": status, "headers": _headers(headers)},
+                attributes={"status": status, "headers": _headers(headers), **(extra or {})},
                 body=body,
                 related_to=self.record.seq,
             )

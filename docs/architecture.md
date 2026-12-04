@@ -324,7 +324,9 @@ roles use the same record types for requests and responses.
 
 The server library must let us truncate a response or drop its connection
 (HTTP-5). The PoC uses `h11`, which leaves the sockets under our control.
-Deliberately invalid responses would need a way to bypass it.
+`respond(..., cut_after=n)` sends the headers for the whole body but only its
+first `n` bytes, then drops the connection; the response record notes where it
+was cut. Deliberately invalid responses would need a way to bypass `h11`.
 
 ### 5.3 Logs
 

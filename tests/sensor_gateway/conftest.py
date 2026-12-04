@@ -3,7 +3,8 @@
 Every test gets its own broker, so retained messages and sessions never leak
 between tests. The gateway reaches the broker through a TCP proxy (`link`),
 which lets tests inject network faults. The cloud application connects to the
-broker directly, so faults on the link never affect what it sees.
+broker directly, so faults on the link never affect what it sees. The update
+server, which serves bundles, requires the gateway's device certificate.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 import pytest
 import trustme
 
-from tiny_test_harness import DutProcess, Journal, Record, TcpProxy
+from tiny_test_harness import Directory, DutProcess, HttpServer, Journal, Record, TcpProxy
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
 
 from .helpers import DEVICE_ID
@@ -34,6 +35,7 @@ TEST_CONFIG = {
     "backoff_max": 0.5,
     "keepalive": 5,
     "connect_timeout": 2,
+    "http_timeout": 2,
 }
 
 
@@ -123,11 +125,30 @@ class Gateway(DutProcess):
 
 
 @pytest.fixture
-def gateway(journal, tmp_path, ca, ca_file, spool, link):
+def update_server(journal, ca):
+    """The HTTPS server for bundles. It accepts only clients that the CA signed."""
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ca.issue_cert("localhost").configure_cert(context)
+    ca.configure_trust(context)
+    context.verify_mode = ssl.CERT_REQUIRED
+    with HttpServer(journal, name="updates", ssl_context=context) as server:
+        yield server
+
+
+@pytest.fixture
+def state(journal, tmp_path):
+    """The gateway's state directory. Its top-level JSON files are watched."""
+    path = tmp_path / "state"
+    path.mkdir()
+    with Directory(journal, path, name="state", pattern="*.json") as directory:
+        yield directory
+
+
+@pytest.fixture
+def gateway(journal, tmp_path, ca, ca_file, spool, state, link):
     """The gateway with a device certificate, connecting through `link`."""
-    state = tmp_path / "state"
-    identity = state / "identity"
-    identity.mkdir(parents=True)
+    identity = state.path / "identity"
+    identity.mkdir()
     write_identity(
         ca.issue_cert(DEVICE_ID, common_name=DEVICE_ID),
         identity / "device.crt",
@@ -137,7 +158,7 @@ def gateway(journal, tmp_path, ca, ca_file, spool, link):
     config = {
         "device_id": DEVICE_ID,
         "spool_dir": str(spool.path),
-        "state_dir": str(state),
+        "state_dir": str(state.path),
         "ca_file": str(ca_file),
         **TEST_CONFIG,
     }
