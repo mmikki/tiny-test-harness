@@ -1,0 +1,403 @@
+"""MQTT in client mode: a Mosquitto broker that the harness controls, and an
+MQTT client that plays the cloud application.
+
+The broker's log is recorded line by line as `log.text` on the broker's
+channel, so tests and timelines can see what the broker saw, such as TLS
+failures from the DUT.
+
+The client uses MQTT 5. It subscribes with "no local", so it does not receive
+its own messages, and with "retain as published", so a message's retain flag
+shows whether the publisher set it.
+"""
+
+from __future__ import annotations
+
+import getpass
+import json
+import socket
+import ssl
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO, Any
+
+import paho.mqtt.client as paho
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.properties import Properties
+from paho.mqtt.subscribeoptions import SubscribeOptions
+
+from .channel import DEFAULT_TIMEOUT, Channel
+from .journal import ExpectationFailed, HarnessError, Journal, Record
+
+START_TIMEOUT = 5.0
+SEND_TIMEOUT = 5.0
+
+
+class Mosquitto(Channel):
+    """A Mosquitto broker with one TLS listener that requires client certificates.
+
+    Clients are identified by their certificate's common name. With
+    `persistence`, sessions and retained messages survive a restart.
+    """
+
+    def __init__(
+        self,
+        journal: Journal,
+        workdir: str | Path,
+        *,
+        certfile: str | Path,
+        keyfile: str | Path,
+        cafile: str | Path,
+        name: str = "broker",
+        port: int = 0,
+        persistence: bool = True,
+        executable: str = "mosquitto-test",
+    ):
+        super().__init__(journal, name)
+        self.workdir = Path(workdir)
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        self.port = port or _free_port()
+        self.executable = executable
+        self.config_file = self.workdir / "mosquitto.conf"
+        self.config_file.write_text(
+            "\n".join([
+                f"user {getpass.getuser()}",
+                f"listener {self.port} 127.0.0.1",
+                f"cafile {cafile}",
+                f"certfile {certfile}",
+                f"keyfile {keyfile}",
+                "require_certificate true",
+                "use_identity_as_username true",
+                f"persistence {'true' if persistence else 'false'}",
+                f"persistence_location {self.workdir}/",
+                "log_dest stdout",
+                "log_type error",
+                "log_type warning",
+                "log_type notice",
+                "log_type information",
+                "log_timestamp false",
+                "connection_messages true",
+                "",
+            ])
+        )  # fmt: skip
+        self._process: subprocess.Popen | None = None
+        self._reader: threading.Thread | None = None
+
+    def __enter__(self) -> Mosquitto:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.poll() is None
+
+    def start(self, timeout: float = START_TIMEOUT) -> Record:
+        """Start the broker, and return once it accepts connections."""
+        if self.running:
+            raise RuntimeError(f"{self.name} is already running")
+        self._process = subprocess.Popen(
+            [self.executable, "-c", str(self.config_file)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        started = self.journal.last_seq
+        self._reader = threading.Thread(target=self._read, args=(self._process.stdout,))
+        self._reader.start()
+        deadline = time.monotonic() + timeout
+        while not self.journal.wait(_running(self.name), after=started, timeout=0.05):
+            if self._process.poll() is not None or time.monotonic() > deadline:
+                self._terminate()
+                lines = [r.attributes["line"] for r in self.log_lines()][-10:]
+                raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines))
+            time.sleep(0.01)
+        return self.journal.append(
+            "lifecycle", "broker.started", channel=self.name, attributes={"port": self.port}
+        )
+
+    def stop(self) -> Record:
+        """Stop the broker cleanly, so it saves its persistent state.
+
+        The request is recorded first. Waiting happens outside the journal
+        lock, because the broker's last log lines still need to be recorded.
+        """
+        process = self._process
+        if process is None or process.poll() is not None:
+            raise RuntimeError(f"{self.name} is not running")
+        self.journal.append_after(
+            process.terminate, "lifecycle", "broker.stop_requested", channel=self.name,
+            direction="outbound",
+        )  # fmt: skip
+        self._terminate()
+        return self.journal.append(
+            "lifecycle", "broker.stopped", channel=self.name,
+            attributes={"exit_code": process.returncode},
+        )  # fmt: skip
+
+    def restart(self) -> Record:
+        self.stop()
+        return self.start()
+
+    def log_lines(self, containing: str = "") -> list[Record]:
+        return [
+            r
+            for r in self.journal.records(self._start)
+            if r.channel == self.name and r.type == "log.text"
+            and containing in r.attributes["line"]
+        ]  # fmt: skip
+
+    def wait_for_log(self, containing: str, timeout: float = DEFAULT_TIMEOUT) -> Record:
+        """Return the next broker log line that contains this text."""
+        what = f"broker log line containing {containing!r}"
+        record = self._next(
+            "log",
+            what,
+            lambda r: r.type == "log.text" and containing in r.attributes["line"],
+            timeout,
+        )
+        self._result(True, what, record)
+        return record
+
+    def close(self) -> None:
+        if self.running:
+            self.stop()
+
+    def _terminate(self) -> None:
+        process = self._process
+        if process is None:
+            return
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        if self._reader:
+            self._reader.join()
+
+    def _read(self, stream: IO[bytes]) -> None:
+        try:
+            for line in stream:
+                self.journal.append(
+                    "message", "log.text", channel=self.name, direction="inbound",
+                    attributes={"line": line.decode(errors="replace").rstrip()},
+                )  # fmt: skip
+        except Exception as error:
+            self.journal.fail(error)
+
+
+@dataclass(frozen=True)
+class Publish:
+    """A message that the client received. `record` is its journal entry."""
+
+    record: Record
+
+    @property
+    def topic(self) -> str:
+        return self.record.attributes["topic"]
+
+    @property
+    def qos(self) -> int:
+        return self.record.attributes["qos"]
+
+    @property
+    def retain(self) -> bool:
+        return self.record.attributes["retain"]
+
+    @property
+    def payload(self) -> bytes:
+        return self.record.body or b""
+
+    def json(self) -> Any:
+        try:
+            return json.loads(self.payload)
+        except ValueError as error:
+            raise ExpectationFailed(f"{self.topic}: payload is not valid JSON: {error}") from error
+
+
+class MqttClient(Channel):
+    """An MQTT 5 client that records every message it receives.
+
+    The client keeps its session in the broker between connections, so with a
+    persistent broker it misses nothing while the broker restarts.
+    """
+
+    def __init__(
+        self,
+        journal: Journal,
+        host: str,
+        port: int,
+        *,
+        name: str = "cloud",
+        subscribe: Iterable[str] = ("#",),
+        ssl_context: ssl.SSLContext | None = None,
+        client_id: str | None = None,
+        timeout: float = START_TIMEOUT,
+    ):
+        super().__init__(journal, name)
+        self.topics = list(subscribe)
+        self._subscribed = threading.Event()
+        self._client = paho.Client(
+            paho.CallbackAPIVersion.VERSION2,
+            client_id=client_id or f"harness-{name}",
+            protocol=paho.MQTTv5,
+        )
+        if ssl_context:
+            self._client.tls_set_context(ssl_context)
+        self._client.reconnect_delay_set(min_delay=0.05, max_delay=0.5)
+        self._client.on_connect = self._guard(self._on_connect)
+        self._client.on_subscribe = self._guard(self._on_subscribe)
+        self._client.on_message = self._guard(self._on_message)
+        self._client.on_disconnect = self._guard(self._on_disconnect)
+        properties = Properties(PacketTypes.CONNECT)
+        properties.SessionExpiryInterval = 3600
+        try:
+            # A clean session the first time only, so reconnects keep the session.
+            self._client.connect(
+                host, port, keepalive=10, properties=properties,
+                clean_start=paho.MQTT_CLEAN_START_FIRST_ONLY,
+            )  # fmt: skip
+        except (OSError, ssl.SSLError) as error:
+            raise HarnessError(f"{name} could not connect to {host}:{port}: {error}") from error
+        self._client.loop_start()
+        if not self._subscribed.wait(timeout):
+            self._client.loop_stop()
+            raise HarnessError(f"{name} did not subscribe within {timeout:g} s")
+
+    def __enter__(self) -> MqttClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def publish(
+        self, topic: str, payload: bytes | str | Any, *, qos: int = 1, retain: bool = False
+    ) -> Record:
+        """Publish a message, and wait until the broker has it.
+
+        The message is recorded when it is handed to the MQTT library, before
+        it is written to the socket. Waiting for the broker happens after the
+        record, so that the journal is free for any reaction.
+        """
+        if isinstance(payload, str):
+            data = payload.encode()
+        elif isinstance(payload, bytes):
+            data = payload
+        else:
+            data = json.dumps(payload).encode()
+        sent: list[paho.MQTTMessageInfo] = []
+
+        def send() -> None:
+            info = self._client.publish(topic, data, qos=qos, retain=retain)
+            if info.rc != paho.MQTT_ERR_SUCCESS:
+                raise HarnessError(f"{self.name} could not publish: {paho.error_string(info.rc)}")
+            sent.append(info)
+
+        record = self.journal.append_after(
+            send, "message", "mqtt.publish", channel=self.name, direction="outbound",
+            attributes={"topic": topic, "qos": qos, "retain": retain}, body=data,
+        )  # fmt: skip
+        info = sent[0]
+        try:
+            info.wait_for_publish(timeout=SEND_TIMEOUT)
+        except (RuntimeError, ValueError):
+            pass
+        if not info.is_published():
+            self.journal.append(
+                "lifecycle", "mqtt.publish_failed", channel=self.name, related_to=record.seq
+            )
+            raise HarnessError(f"{self.name}: the broker did not take the message to {topic}")
+        return record
+
+    def wait_for_publish(self, topic: str = "#", timeout: float = DEFAULT_TIMEOUT) -> Publish:
+        """Return the next received message whose topic matches the filter `topic`.
+
+        Like other waits, this skips messages that do not match.
+        """
+        what = f"message on {topic}"
+        record = self._next("publish", what, _on_topic(topic), timeout)
+        self._result(True, what, record)
+        return Publish(record)
+
+    def expect_no_publish(self, topic: str = "#", *, duration: float) -> None:
+        """Fail if a message on `topic` arrives within `duration` seconds.
+
+        Messages already received, but not yet returned by wait_for_publish(),
+        also count.
+        """
+        self._absent("publish", f"no message on {topic}", _on_topic(topic), duration)
+
+    def close(self) -> None:
+        self._client.disconnect()
+        self._client.loop_stop()
+
+    def _guard(self, callback: Callable[..., None]) -> Callable[..., None]:
+        """Report failures in callbacks, which run in the MQTT library's thread."""
+
+        def guarded(*args: Any) -> None:
+            try:
+                callback(*args)
+            except Exception as error:
+                self.journal.fail(error)
+
+        return guarded
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
+        self.journal.append(
+            "lifecycle", "mqtt.connected", channel=self.name,
+            attributes={"reason": str(reason_code), "session_present": flags.session_present},
+        )  # fmt: skip
+        if reason_code.is_failure:
+            return
+        options = SubscribeOptions(qos=2, noLocal=True, retainAsPublished=True)
+        client.subscribe([(topic, options) for topic in self.topics])
+
+    def _on_subscribe(self, client, userdata, mid, reason_codes, properties) -> None:
+        self.journal.append(
+            "lifecycle", "mqtt.subscribed", channel=self.name,
+            attributes={"topics": self.topics, "granted": [str(c) for c in reason_codes]},
+        )  # fmt: skip
+        self._subscribed.set()
+
+    def _on_message(self, client, userdata, message: paho.MQTTMessage) -> None:
+        self.journal.append(
+            "message", "mqtt.publish", channel=self.name, direction="inbound",
+            attributes={"topic": message.topic, "qos": message.qos,
+                        "retain": bool(message.retain)},
+            body=message.payload,
+        )  # fmt: skip
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties) -> None:
+        self.journal.append(
+            "lifecycle", "mqtt.disconnected", channel=self.name,
+            attributes={"reason": str(reason_code)},
+        )  # fmt: skip
+
+
+def _on_topic(topic_filter: str) -> Callable[[Record], bool]:
+    return lambda r: (
+        r.type == "mqtt.publish"
+        and r.direction == "inbound"
+        and paho.topic_matches_sub(topic_filter, r.attributes["topic"])
+    )
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _running(channel: str) -> Callable[[Record], bool]:
+    """Match Mosquitto's log line that says it accepts connections."""
+    return lambda r: (
+        r.channel == channel
+        and r.type == "log.text"
+        and r.attributes["line"].endswith(" running")
+    )

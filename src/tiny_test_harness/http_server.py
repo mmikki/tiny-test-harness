@@ -1,0 +1,505 @@
+"""HTTP/1.1 server, with optional TLS, that a test controls step by step.
+
+Background threads accept connections and read requests, and add both to the
+journal. Tests wait for the records and decide how to answer each request.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import socket
+import ssl
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import h11
+
+from .channel import DEFAULT_TIMEOUT, Channel
+from .journal import ExpectationFailed, HarnessError, Journal, Record
+
+HANDSHAKE_TIMEOUT = 10.0
+SEND_TIMEOUT = 5.0
+MAX_BODY_BYTES = 16 * 1024 * 1024
+
+
+class HandshakeFailed(ExpectationFailed):
+    """A client connected, but the TLS handshake failed."""
+
+
+@dataclass(frozen=True)
+class Connection:
+    """A connection that is ready for HTTP. `record` is its journal entry."""
+
+    record: Record
+
+    @property
+    def id(self) -> str:
+        assert self.record.connection_id is not None
+        return self.record.connection_id
+
+    @property
+    def tls_version(self) -> str | None:
+        return self.record.attributes.get("version")
+
+    @property
+    def cipher(self) -> str | None:
+        return self.record.attributes.get("cipher")
+
+    @property
+    def server_name(self) -> str | None:
+        """The server name requested by the client (SNI)."""
+        return self.record.attributes.get("server_name")
+
+
+class Request:
+    """A received request. The client waits until the test answers it."""
+
+    def __init__(self, peer: _Peer, record: Record):
+        self._peer = peer
+        self._lock = threading.Lock()
+        self._answered = False
+        self.done = threading.Event()
+        self.record = record
+
+    @property
+    def connection_id(self) -> str:
+        return self._peer.id
+
+    @property
+    def method(self) -> str:
+        return self.record.attributes["method"]
+
+    @property
+    def target(self) -> str:
+        return self.record.attributes["target"]
+
+    @property
+    def body(self) -> bytes:
+        return self.record.body or b""
+
+    def header(self, name: str) -> str | None:
+        """Return the first header with this name, ignoring case."""
+        for key, value in self.record.attributes["headers"]:
+            if key.lower() == name.lower():
+                return value
+        return None
+
+    def json(self) -> Any:
+        try:
+            return json.loads(self.body)
+        except ValueError as error:
+            raise ExpectationFailed(f"request body is not valid JSON: {error}") from error
+
+    def respond(
+        self,
+        status: int,
+        *,
+        json_body: Any = None,
+        body: bytes = b"",
+        headers: dict[str, str] | None = None,
+    ) -> Record:
+        """Send a response and return its record."""
+        if json_body is not None and body:
+            raise ValueError("use either json_body or body, not both")
+        all_headers = dict(headers or {})
+        names = {name.lower() for name in all_headers}
+        if json_body is not None:
+            body = json.dumps(json_body).encode()
+            if "content-type" not in names:
+                all_headers["Content-Type"] = "application/json"
+        if "content-length" not in names and status not in (204, 304):
+            all_headers["Content-Length"] = str(len(body))
+
+        # Build the whole response first, so that a mistake in the test raises
+        # an error before anything is recorded or sent.
+        response = h11.Response(status_code=status, headers=list(all_headers.items()))
+        with self._lock:
+            self._claim()
+            try:
+                http = self._peer.http
+                data = http.send(response) or b""
+                if body:
+                    data += http.send(h11.Data(data=body)) or b""
+                data += http.send(h11.EndOfMessage()) or b""
+                return self._send(status, data)
+            finally:
+                self.done.set()
+
+    def _send(self, status: int, data: bytes) -> Record:
+        # Take the recorded values from the bytes being sent, because h11 can add
+        # headers, and leaves out the body when answering a HEAD request.
+        head, _, body = data.partition(b"\r\n\r\n")
+        headers = [line.split(b": ", 1) for line in head.split(b"\r\n")[1:]]
+
+        # A response counts as sent once it has been written to the socket.
+        try:
+            return self._peer.log_after(
+                lambda: self._peer.send(data),
+                "message",
+                "http.response",
+                direction="outbound",
+                attributes={"status": status, "headers": _headers(headers)},
+                body=body,
+                related_to=self.record.seq,
+            )
+        except OSError as error:
+            # Part of the response may have reached the client, so the
+            # connection cannot be used any more.
+            self._peer.log(
+                "lifecycle",
+                "http.send_failed",
+                attributes={"status": status, "error": str(error) or repr(error)},
+                related_to=self.record.seq,
+            )
+            self._peer.shutdown()
+            raise ExpectationFailed(f"could not send the response: {error}") from error
+
+    def drop_connection(self) -> Record:
+        """Close the connection without sending a response."""
+        with self._lock:
+            self._claim()
+            try:
+                return self._peer.log_after(
+                    self._peer.shutdown,
+                    "lifecycle",
+                    "fault.connection_dropped",
+                    related_to=self.record.seq,
+                )
+            finally:
+                self.done.set()
+
+    def _claim(self) -> None:
+        if self._answered:
+            raise HarnessError(f"request #{self.record.seq} has already been answered")
+        self._answered = True
+
+    def abandon(self) -> None:
+        """Release a request that the test never answered."""
+        with self._lock:
+            if not self._answered:
+                self._answered = True
+                self._peer.log(
+                    "lifecycle", "http.unanswered", related_to=self.record.seq
+                )
+            self.done.set()
+
+
+class HttpServer(Channel):
+    """Create one per endpoint. It starts listening immediately.
+
+    To use HTTPS, pass a server-side `ssl_context`. The harness sets that
+    context's SNI callback so it can record the requested server name.
+    """
+
+    def __init__(
+        self,
+        journal: Journal,
+        *,
+        name: str = "http",
+        host: str = "127.0.0.1",
+        port: int = 0,
+        ssl_context: ssl.SSLContext | None = None,
+    ):
+        super().__init__(journal, name)
+        self.ssl_context = ssl_context
+        if ssl_context:
+            ssl_context.sni_callback = _remember_server_name
+
+        self._ids = itertools.count(1)
+        self._lock = threading.Lock()
+        self._closing = False
+        self._peers: list[_Peer] = []
+        self.requests: dict[int, Request] = {}
+
+        self._listener = socket.create_server((host, port))
+        self._listener.settimeout(0.1)  # so the accept loop notices close()
+        self.host, self.port = self._listener.getsockname()[:2]
+        self._thread = threading.Thread(target=self._accept, name=f"{name}-accept")
+        self._thread.start()
+
+    def __enter__(self) -> HttpServer:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def wait_for_connection(self, timeout: float = DEFAULT_TIMEOUT) -> Connection:
+        """Return the next connection that is ready for HTTP.
+
+        With TLS, this means after the handshake. If the next attempt fails its
+        handshake, HandshakeFailed is raised straight away.
+        """
+        record = self._next_connection("a connection", timeout)
+        if record.type == "tls.handshake_failed":
+            self._result(False, "a connection", record)
+            raise HandshakeFailed(record.attributes["error"])
+        self._result(True, "a connection", record)
+        return Connection(record)
+
+    def wait_for_handshake_failure(self, timeout: float = DEFAULT_TIMEOUT) -> Record:
+        """Check that the next connection attempt fails its TLS handshake.
+
+        If the handshake succeeds, ExpectationFailed is raised straight away.
+        """
+        if self.ssl_context is None:
+            raise HarnessError(f"{self.name} does not use TLS")
+        what = "a failed TLS handshake"
+        record = self._next_connection(what, timeout)
+        if record.type != "tls.handshake_failed":
+            self._result(False, what, record)
+            raise ExpectationFailed(f"the TLS handshake succeeded (#{record.seq})")
+        self._result(True, what, record)
+        return record
+
+    def _next_connection(self, what: str, timeout: float) -> Record:
+        ready = "tls.handshake" if self.ssl_context else "tcp.accepted"
+        types = {ready, "tls.handshake_failed"}
+        return self._next("connection", what, lambda r: r.type in types, timeout)
+
+    def wait_for_http_request(self, timeout: float = DEFAULT_TIMEOUT) -> Request:
+        """Return the next complete request received on any connection.
+
+        This does not depend on wait_for_connection(), because one connection
+        can carry several requests. An invalid or incomplete request raises
+        ExpectationFailed.
+        """
+        failed = "http.invalid_request"
+        types = {"http.request", failed}
+        record = self._next(
+            "request", "an HTTP request", lambda r: r.type in types, timeout
+        )
+        if record.type == failed:
+            self._result(False, "an HTTP request", record)
+            raise ExpectationFailed(f"invalid request: {record.attributes['error']}")
+        self._result(True, "an HTTP request", record)
+        with self._lock:
+            return self.requests[record.seq]
+
+    def _accept(self) -> None:
+        try:
+            while not self._closing:
+                try:
+                    sock, address = self._listener.accept()
+                except TimeoutError:
+                    continue
+                sock.setblocking(True)
+                peer = _Peer(self, f"{self.name}-{next(self._ids)}", sock, address)
+                with self._lock:
+                    self._peers.append(peer)
+                peer.thread.start()
+        except Exception as error:
+            self.journal.fail(error)
+
+    def register(self, peer: _Peer, **fields: Any) -> Request:
+        """Record a request and make it available to the test."""
+        # The lock stops a waiting test from looking up the request too early.
+        with self._lock:
+            request = Request(peer, peer.log("message", "http.request", **fields))
+            self.requests[request.record.seq] = request
+            closing = self._closing
+        if closing:
+            request.abandon()
+        return request
+
+    def close(self) -> None:
+        """Stop the server, and record any requests that were never answered."""
+        with self._lock:
+            if self._closing:
+                return
+            self._closing = True
+        self._thread.join()
+        self._listener.close()
+        with self._lock:
+            peers, requests = list(self._peers), list(self.requests.values())
+        try:
+            for request in requests:
+                request.abandon()
+        finally:
+            for peer in peers:
+                peer.shutdown()
+            for peer in peers:
+                peer.thread.join(HANDSHAKE_TIMEOUT + 1)
+        if any(peer.thread.is_alive() for peer in peers):
+            raise HarnessError(f"{self.name}: a connection thread did not stop")
+
+
+class _Peer:
+    """One client connection, handled by its own thread."""
+
+    def __init__(
+        self, server: HttpServer, id: str, sock: socket.socket, address: tuple
+    ):
+        self.server = server
+        self.id = id
+        self.sock = sock
+        self.address = address
+        self.http = h11.Connection(h11.SERVER)
+        self.stopped = False
+        self.thread = threading.Thread(target=self._run, name=id)
+
+    def log(self, kind: str, type: str, **fields: Any) -> Record:
+        return self.server.journal.append(
+            kind, type, channel=self.server.name, connection_id=self.id, **fields
+        )
+
+    def log_after(
+        self, action: Callable[[], object], kind: str, type: str, **fields: Any
+    ) -> Record:
+        return self.server.journal.append_after(
+            action,
+            kind,
+            type,
+            channel=self.server.name,
+            connection_id=self.id,
+            **fields,
+        )
+
+    def send(self, data: bytes) -> None:
+        """Send with a time limit, because the journal is held during sends.
+
+        Only call this while the connection thread is not reading.
+        """
+        self.sock.settimeout(SEND_TIMEOUT)
+        try:
+            self.sock.sendall(data)
+        finally:
+            self.sock.settimeout(None)
+
+    def shutdown(self) -> None:
+        self.stopped = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # already disconnected
+
+    def _run(self) -> None:
+        try:
+            self.log(
+                "lifecycle",
+                "tcp.accepted",
+                attributes={"peer": f"{self.address[0]}:{self.address[1]}"},
+            )
+            if self.server.ssl_context is None or self._handshake():
+                reason = self._serve()
+                self.log("lifecycle", "tcp.closed", attributes={"reason": reason})
+        except Exception as error:
+            self.server.journal.fail(error)
+        finally:
+            self.sock.close()
+
+    def _handshake(self) -> bool:
+        assert self.server.ssl_context is not None
+        try:
+            # Wrapping the socket can itself fail if the client has already gone.
+            tls = self.server.ssl_context.wrap_socket(
+                self.sock, server_side=True, do_handshake_on_connect=False
+            )
+            self.sock = tls
+            tls.settimeout(HANDSHAKE_TIMEOUT)
+            tls.do_handshake()
+            tls.settimeout(None)
+        except OSError as error:  # includes ssl.SSLError and timeouts
+            self.log(
+                "lifecycle",
+                "tls.handshake_failed",
+                attributes={
+                    "error": "stopped by harness" if self.stopped else str(error),
+                    "server_name": getattr(self.sock, "requested_name", None),
+                },
+            )
+            return False
+        cipher = tls.cipher()
+        self.log(
+            "lifecycle",
+            "tls.handshake",
+            attributes={
+                "version": tls.version(),
+                "cipher": cipher[0] if cipher else None,
+                "server_name": getattr(tls, "requested_name", None),
+            },
+        )
+        return True
+
+    def _serve(self) -> str:
+        """Handle requests until the connection closes, then return the reason."""
+        while not self.stopped:
+            try:
+                received = self._read_request()
+            except h11.RemoteProtocolError as error:
+                if self.stopped:
+                    return "harness"
+                self.log(
+                    "lifecycle",
+                    "http.invalid_request",
+                    direction="inbound",
+                    attributes={"error": str(error)},
+                )
+                return "invalid request"
+            except OSError as error:
+                return "harness" if self.stopped else f"connection error: {error}"
+            if received is None:
+                return "harness" if self.stopped else "client"
+
+            head, body = received
+            request = self.server.register(
+                self,
+                direction="inbound",
+                attributes={
+                    "method": head.method.decode("ascii"),
+                    "target": head.target.decode("ascii"),
+                    "http_version": head.http_version.decode("ascii"),
+                    "headers": _headers(head.headers),
+                },
+                body=body,
+            )
+            request.done.wait()
+            if self.stopped or self.http.our_state is not h11.DONE:
+                return "harness"
+            self.http.start_next_cycle()
+        return "harness"
+
+    def _read_request(self) -> tuple[h11.Request, bytes] | None:
+        """Read one full request, or return None if the client disconnects first."""
+        head: h11.Request | None = None
+        body = bytearray()
+        while True:
+            event = self.http.next_event()
+            if event is h11.NEED_DATA:
+                if self.http.they_are_waiting_for_100_continue:
+                    self._send_continue()
+                self.http.receive_data(self.sock.recv(65536))
+            elif isinstance(event, h11.Request):
+                head = event
+            elif isinstance(event, h11.Data):
+                body += event.data
+                if len(body) > MAX_BODY_BYTES:
+                    raise h11.RemoteProtocolError("request body is too large")
+            elif isinstance(event, h11.EndOfMessage):
+                assert head is not None
+                return head, bytes(body)
+            else:  # ConnectionClosed, or PAUSED after the last request
+                return None
+
+    def _send_continue(self) -> None:
+        response = h11.InformationalResponse(status_code=100, headers=[])
+        data = self.http.send(response) or b""
+        self.log_after(
+            lambda: self.send(data),
+            "message",
+            "http.informational",
+            direction="outbound",
+            attributes={"status": 100},
+        )
+
+
+def _remember_server_name(
+    sock: ssl.SSLSocket, name: str | None, _context: ssl.SSLContext
+) -> None:
+    sock.requested_name = name  # type: ignore[attr-defined]
+
+
+def _headers(headers: Any) -> list[list[str]]:
+    return [[name.decode("latin-1"), value.decode("latin-1")] for name, value in headers]

@@ -1,0 +1,146 @@
+"""Tests of the process, proxy and directory channels themselves."""
+
+from __future__ import annotations
+
+import socket
+import sys
+import textwrap
+import threading
+
+import pytest
+
+from tiny_test_harness import Directory, DutProcess, ExpectationFailed, TcpProxy
+
+
+def python(code: str) -> list[str]:
+    return [sys.executable, "-c", code]
+
+
+LOGGER = textwrap.dedent("""
+    import json, signal, sys, time
+    def log(event, **fields):
+        print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: (log("stopping"), sys.exit(0)))
+    log("started", answer=42)
+""")
+
+
+def test_process_records_log_events_and_exit(journal):
+    with DutProcess(journal, python(LOGGER + "time.sleep(30)"), name="dut") as dut:
+        dut.start()
+        assert dut.wait_for_log("started", answer=42)["answer"] == 42
+        exit = dut.stop()
+        assert exit.code == 0 and exit.expected
+        dut.wait_for_log("stopping")
+
+
+def test_process_that_exits_unasked_fails_on_close(journal):
+    dut = DutProcess(journal, python(LOGGER + "sys.exit(3)"), name="dut")
+    dut.start()
+    assert dut.wait_for_exit().code == 3
+    with pytest.raises(ExpectationFailed, match="exited without being asked to, with code 3"):
+        dut.close()
+
+
+def test_log_lines_outside_the_contract_fail_on_close(journal):
+    code = LOGGER + "print('Traceback (most recent call last):', file=sys.stderr)"
+    dut = DutProcess(journal, python(code), name="dut")
+    dut.start()
+    dut.wait_for_exit()
+    with pytest.raises(ExpectationFailed, match="1 log lines that break the contract"):
+        dut.close()
+
+
+def test_killed_process_is_an_expected_exit(journal):
+    with DutProcess(journal, python(LOGGER + "time.sleep(30)"), name="dut") as dut:
+        dut.start()
+        dut.wait_for_log("started")
+        assert dut.kill().code == -9
+        dut.expect_no_log("stopping", duration=0.2)
+
+
+@pytest.fixture
+def echo_server():
+    """A TCP server that sends back what it receives."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve() -> None:
+        while True:
+            try:
+                sock, _ = server.accept()
+            except OSError:
+                return
+            threading.Thread(target=echo, args=(sock,), daemon=True).start()
+
+    def echo(sock: socket.socket) -> None:
+        with sock:
+            while data := sock.recv(1024):
+                sock.sendall(data)
+
+    threading.Thread(target=serve, daemon=True).start()
+    yield server.getsockname()[1]
+    server.shutdown(socket.SHUT_RDWR)
+    server.close()
+
+
+def test_proxy_forwards_holds_and_drops(journal, echo_server):
+    with TcpProxy(journal, "127.0.0.1", echo_server) as proxy:
+        with socket.create_connection(("127.0.0.1", proxy.port), timeout=2) as client:
+            proxy.wait_for_connection()
+            client.sendall(b"one")
+            assert client.recv(10) == b"one"
+
+            proxy.hold("to_client")
+            client.sendall(b"two")
+            client.settimeout(0.3)
+            with pytest.raises(TimeoutError):
+                client.recv(10)
+            proxy.release()
+            client.settimeout(2)
+            assert client.recv(10) == b"two"
+
+            proxy.drop_connections()
+            assert client.recv(10) == b""
+
+
+def test_proxy_records_refused_attempts(journal, echo_server):
+    with TcpProxy(journal, "127.0.0.1", echo_server) as proxy:
+        proxy.refuse_connections()
+        with socket.create_connection(("127.0.0.1", proxy.port), timeout=2) as client:
+            with pytest.raises(ConnectionResetError):
+                client.recv(10)
+        assert proxy.wait_for_attempt().type == "tcp.refused"
+        proxy.accept_connections()
+        with socket.create_connection(("127.0.0.1", proxy.port), timeout=2):
+            assert proxy.wait_for_attempt().type == "tcp.connected"
+        assert [r.type for r in proxy.attempts()] == ["tcp.refused", "tcp.connected"]
+
+
+def test_a_written_file_is_seen_even_if_deleted_at_once(journal, tmp_path):
+    with Directory(journal, tmp_path, poll_interval=60) as directory:
+        directory.write("a.json", {"a": 1})
+        (tmp_path / "a.json").unlink()  # as a DUT could, before any check
+        created = directory.wait_for_change("a.json", "created")
+        assert created.json() == {"a": 1}
+        directory.close()
+        directory.wait_for_change("a.json", "deleted")
+
+
+def test_wait_for_changes_accepts_any_order(journal, tmp_path):
+    with Directory(journal, tmp_path) as directory:
+        for name in ("a", "b", "c"):
+            directory.write(name, name)
+        for name in ("c", "a", "b"):
+            (tmp_path / name).unlink()
+        changes = directory.wait_for_changes(["a", "b", "c"], "deleted")
+        assert [c.name for c in changes] == ["a", "b", "c"]
+        with pytest.raises(ExpectationFailed, match="found 0 of 1"):
+            directory.wait_for_changes(["a"], "deleted", timeout=0.1)
+
+
+def test_expect_no_change_fails_on_a_change(journal, tmp_path):
+    with Directory(journal, tmp_path) as directory:
+        directory.expect_no_change(duration=0.1)
+        directory.write("a", "x")
+        with pytest.raises(ExpectationFailed, match="expected no file"):
+            directory.expect_no_change(change="created", duration=0.1)

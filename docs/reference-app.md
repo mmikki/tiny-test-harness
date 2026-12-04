@@ -1,0 +1,342 @@
+# Reference application: sensor gateway
+
+Status: stage 1 is built (`examples/sensor_gateway/`, tests in
+`tests/sensor_gateway/`). Stages 2 and 3 are specified but not built. Results
+are in [evaluation.md](evaluation.md).
+
+## 1. Purpose
+
+The sensor gateway is a sample IoT application for evaluating the harness in
+realistic conditions. It uses x509 certificates, HTTPS, MQTT over TLS and
+files, which is about the minimum for a production IoT application. It is not
+production code. It is written in Python so that it is easy to read.
+
+A test tool can look more useful than it is when the test scenarios are simple.
+The gateway therefore includes behaviour that is hard to test:
+
+- retries with random delays;
+- state that must survive restarts;
+- background messages mixed with the ones a test is waiting for;
+- certificates that expire;
+- actions that span several channels.
+
+It also contains known bugs that can be switched on (section 7). This lets us
+measure which bugs the tests actually catch.
+
+## 2. Overview
+
+```mermaid
+flowchart LR
+    SENSOR["Sensor process<br/>played by the test"] -->|"reading files"| SPOOL[("Spool directory")]
+    SPOOL --> GW["Sensor gateway<br/>DUT"]
+    GW <-->|"state files"| STATE[("State directory")]
+    GW <-->|"HTTPS, mutual TLS"| PROV["Provisioning service<br/>harness HTTP server"]
+    GW <-->|"HTTPS, mutual TLS"| UPD["Update server<br/>harness HTTP server"]
+    GW <-->|"MQTT, mutual TLS"| BROKER["Mosquitto"]
+    BROKER <-->|"MQTT"| CLOUD["Cloud application<br/>harness MQTT client"]
+```
+
+| Role | Played by |
+|---|---|
+| Sensor process | The test, through a file channel on the spool directory |
+| Gateway | The DUT, started as a separate process |
+| Provisioning service and update server | The test, through harness HTTP servers |
+| MQTT broker | Mosquitto, started by the harness |
+| Cloud application | The test, through the harness MQTT client |
+| Certificate authority | The test. It signs the gateway's certificate requests. |
+
+## 3. Configuration
+
+The gateway reads a JSON file given with `--config`. Tests shorten all time
+values so that scenarios run in seconds.
+
+| Field | Meaning | Default |
+|---|---|---|
+| `device_id` | The gateway's identity, used in topics and certificates | Required |
+| `spool_dir` | Where the sensor process leaves readings | Required |
+| `state_dir` | Where the gateway keeps its own files (section 4) | Required |
+| `ca_file` | Trusted CAs for the servers and the broker | Required |
+| `factory_cert`, `factory_key` | The identity used only for enrollment | Required |
+| `provisioning_url` | Base URL of the provisioning service | Required |
+| `batch_max_readings` | Maximum readings per published batch | 10 |
+| `batch_interval` | Longest time a reading waits for a batch, in seconds | 5 |
+| `status_interval` | How often the status is republished, in seconds | 30 |
+| `backoff_base`, `backoff_max` | Limits for retry delays, in seconds | 1, 60 |
+| `max_spool_files` | Readings kept while offline before the oldest are dropped | 1000 |
+| `renew_fraction` | Renew when less than this fraction of the certificate's lifetime is left | 0.33 |
+
+## 4. State directory
+
+```text
+state/
+  identity/
+    device.key        private key, mode 0600
+    device.crt        certificate chain from the provisioning service
+    mqtt.json         broker host and port from the provisioning service
+    previous/         the identity before the last renewal
+  config.json         settings installed by a bundle
+  dropped.json        number of readings dropped while offline
+  pending_batch.json  the batch sent but not yet acknowledged
+  commands.json       results of the last 100 commands, by request ID
+  downloads/          partial downloads (*.part)
+  firmware/           installed firmware bundles
+```
+
+Every file in the state directory is written to a temporary file and then
+renamed, so a crash never leaves a partly written file.
+
+## 5. Behaviour
+
+The gateway is built in three stages. Each stage is useful on its own and comes
+with its tests and known bugs.
+
+### Stage 1: Telemetry
+
+In stage 1, the test provides the device certificate in the state directory.
+
+**Readings.** The sensor process writes one reading per `*.json` file in the
+spool directory, for example:
+
+```json
+{"sensor": "temp1", "time": "2026-12-03T10:15:00Z", "value": 21.5}
+```
+
+The gateway reads files in name order. An invalid file is moved to
+`spool/rejected/`, and the gateway logs `reading_rejected`.
+
+**Batches.** The gateway publishes up to `batch_max_readings` readings at a
+time, or whatever has arrived within `batch_interval`. Each batch goes to
+`devices/{id}/telemetry` with QoS 1:
+
+```json
+{"batch_id": "9f2c41d07a6b3e85", "readings": [...]}
+```
+
+`batch_id` is derived from the names of the files in the batch. Files are
+deleted only after the broker acknowledges the batch.
+
+Before sending a batch, the gateway stores its ID and files in
+`pending_batch.json`. If the acknowledgement does not arrive, for example
+because the connection is lost, the gateway sends exactly that batch again
+first, with the same ID, even if more readings have arrived. The cloud can
+then recognise the duplicate. If some of the batch's files have been dropped
+meanwhile, the content has changed, so the batch gets a new ID.
+
+**Offline.** If the broker cannot be reached, readings stay in the spool
+directory. If there are more than `max_spool_files`, the oldest are deleted.
+The gateway adds them to the dropped count and logs `readings_dropped`.
+
+**Status.** When connected, and every `status_interval`, the gateway publishes a
+retained message to `devices/{id}/status` with QoS 1:
+
+```json
+{"state": "online", "version": "1.0.0", "dropped": 0, "certificate_expires": "2027-01-01T00:00:00Z"}
+```
+
+Its will is a retained `{"state": "offline"}` on the same topic, so the broker
+publishes that if the gateway disappears. When it stops cleanly, on SIGTERM, it
+publishes the same message itself before disconnecting.
+
+**Reconnecting.** After a failed connection, the gateway waits a random time
+between 0 and `min(backoff_max, backoff_base * 2^attempt)` seconds. `attempt`
+goes back to 0 after a successful connection. Each failure is logged with its
+reason and delay.
+
+### Stage 2: Commands and downloads
+
+The gateway subscribes to `devices/{id}/commands` with QoS 1. A command looks
+like this:
+
+```json
+{"request_id": "c-1001", "command": "install_bundle", "args": {...}}
+```
+
+Replies go to `devices/{id}/responses` with QoS 1, and repeat the request ID:
+
+```json
+{"request_id": "c-1001", "status": "done", "detail": "..."}
+```
+
+`status` is `accepted`, `done` or `failed`.
+
+| Command | Arguments | Effect |
+|---|---|---|
+| `set_batch_interval` | `{"seconds": 2}` | Changes the interval, and keeps it in `config.json`. |
+| `get_diagnostics` | `{}` | Replies with the spool size, the dropped count, the certificate's expiry time and the uptime. |
+| `install_bundle` | `{"url", "sha256", "size", "target"}` | Downloads and installs a bundle, as described below. `target` is `config` or `firmware`. |
+
+If a request ID has been seen before, the command is not run again. The gateway
+sends the stored result instead. Unknown commands fail.
+
+**Installing a bundle.**
+
+1. The gateway replies `accepted`.
+2. It downloads the URL over HTTPS, using mutual TLS with its device
+   certificate. If a partial download exists, it asks only for the missing part
+   with a `Range` header. It accepts either `206` (append) or `200` (start
+   again).
+3. On `429`, it waits for the time in `Retry-After`. On `5xx` or a broken
+   connection, it retries with backoff, up to five attempts.
+4. It checks the size and SHA-256 hash. If they do not match, it deletes the
+   download and replies `failed`.
+5. A `config` bundle must be valid JSON. It is installed as `config.json` and
+   takes effect immediately. A `firmware` bundle is stored as
+   `firmware/<sha256>.bin`.
+6. The gateway replies `done`.
+
+### Stage 3: Provisioning and renewal
+
+**Enrollment.** If the gateway has no device certificate when it starts, it:
+
+1. creates an EC P-256 key with mode 0600, and a certificate request (CSR) whose
+   common name is the device ID;
+2. sends the CSR to `{provisioning_url}/v1/enroll` as `application/pkcs10`,
+   using mutual TLS with the factory certificate;
+3. receives `{"certificate": "<PEM chain>", "mqtt": {"host": ..., "port": ...}}`;
+4. checks that the certificate matches its key and device ID, stores it, and
+   connects to the broker.
+
+After a `4xx` response, it logs `enrollment_rejected` and retries only every
+`backoff_max` seconds. After a `5xx` response or a connection error, it retries
+with backoff.
+
+**Renewal.** When less than `renew_fraction` of the certificate's lifetime is
+left, the gateway:
+
+1. creates a new key and CSR;
+2. sends the CSR to `{provisioning_url}/v1/renew`, using its current device
+   certificate;
+3. moves the old identity to `previous/`, stores the new one, and reconnects to
+   the broker.
+
+If the broker rejects the new certificate, the gateway restores the previous
+identity and logs `renewal_rolled_back`. Tests use certificates that are valid
+for a few minutes, instead of changing the clock.
+
+### Logs
+
+The gateway writes one JSON object per line to stderr:
+
+```json
+{"time": "2026-12-03T10:15:00.123Z", "level": "info", "event": "batch_published", "batch_id": "9f2c41d07a6b3e85", "readings": 10}
+```
+
+| Event | When |
+|---|---|
+| `started`, `stopping` | The process starts or stops. |
+| `reading_rejected`, `readings_dropped` | A reading is invalid or dropped. |
+| `mqtt_connected`, `mqtt_connect_failed` | A connection attempt succeeds or fails. Failures include the reason, the attempt number and the next delay. |
+| `mqtt_disconnected` | An open connection was lost. Includes the reason and the delay before reconnecting. |
+| `batch_sent` | A batch was handed to the MQTT client. Includes its ID and files. |
+| `batch_published` | The broker acknowledged a batch. |
+| `command_received`, `command_finished` | A command starts or ends. |
+| `download_retry`, `bundle_installed` | A download is retried, or a bundle is installed. |
+| `enrolled`, `enrollment_rejected` | Enrollment succeeds or is rejected. |
+| `renewed`, `renewal_rolled_back` | Renewal succeeds or is reversed. |
+| `config_invalid` | The configuration cannot be used. The gateway exits with code 2. |
+
+`mqtt_disconnected` and `batch_sent` were added while writing the stage 1
+tests. Without `batch_sent`, a test cannot tell whether the gateway has tried
+to publish while the broker's acknowledgements are held back.
+
+This list is the gateway's log contract (LOG-4). Tests may rely on these events
+and their fields, but not on any other output.
+
+## 6. Test scenarios
+
+| ID | Stage | Scenario | Channels |
+|---|---|---|---|
+| T1 | 1 | Readings are published in batches, and their files are deleted only after the broker's acknowledgement. | Files, MQTT |
+| T2 | 1 | An invalid reading is rejected, and the others are still published. | Files, MQTT, logs |
+| T3 | 1 | A batch's acknowledgement is lost with the connection, and more readings arrive while offline. Afterwards, every reading arrives, and any duplicate has the same batch ID. A second variant restarts the broker. | Files, MQTT, logs, network faults |
+| T4 | 1 | When the spool limit is exceeded, the oldest readings are dropped and counted in the status. | Files, MQTT |
+| T5 | 1 | The status is retained. The will publishes `offline` when the gateway is killed, and a clean stop publishes it too. | MQTT, DUT control |
+| T6 | 1 | With an untrusted or wrong-host broker certificate, nothing is published, and the reason is logged. | MQTT, logs |
+| T7 | 1 | Retry delays grow, stay within their limits and vary. The proxy measures the actual delays and compares them with the logged ones. | Logs, network faults |
+| T8 | 2 | `set_batch_interval` and `get_diagnostics` reply with the same request ID and take effect. | MQTT |
+| T9 | 2 | A repeated command is not run again. | MQTT, files |
+| T10 | 2 | Installing a config bundle works from start to finish: command, HTTPS download, `config.json`, `done` reply, and the new setting in use. | MQTT, HTTP, files |
+| T11 | 2 | An interrupted download resumes with `Range`, and `Retry-After` is respected. | HTTP, files |
+| T12 | 2 | A hash mismatch makes the command fail, and nothing is installed. | MQTT, HTTP, files |
+| T13 | 3 | First start: the CSR and key are correct, and MQTT then uses the new certificate. | HTTP, files, MQTT |
+| T14 | 3 | Rejected enrollment and server errors are retried as specified. | HTTP, logs |
+| T15 | 3 | A short-lived certificate is renewed before it expires. | HTTP, MQTT, files |
+| T16 | 3 | If the broker rejects the new certificate, the previous identity is restored. | HTTP, MQTT, files, logs |
+| T17 | 1–2 | After the gateway is killed during a publish or download and restarted, nothing is lost or duplicated. | All |
+
+## 7. Known bugs
+
+Bugs are switched on with the environment variable `GATEWAY_BUGS`, as a
+comma-separated list of names. Without it, the gateway is meant to be correct.
+
+| ID | Name | Effect | Stage | Expected to be caught by |
+|---|---|---|---|---|
+| B-1 | `no-hostname-check` | Does not check server host names, for HTTPS or MQTT. | 1 | T6 |
+| B-2 | `delete-before-ack` | Deletes readings when publishing, before the acknowledgement. | 1 | T3, T17 |
+| B-3 | `random-batch-id` | Gives a resent batch a new ID, so duplicates cannot be recognised. | 1 | T3 |
+| B-4 | `no-jitter` | Retries without random variation. | 1 | T7 |
+| B-5 | `unbounded-spool` | Never drops readings. | 1 | T4 |
+| B-6 | `status-not-retained` | Publishes the status without the retain flag. | 1 | T5 |
+| B-7 | `repeat-commands` | Runs repeated commands again. | 2 | T9 |
+| B-8 | `skip-hash-check` | Installs bundles without checking the hash. | 2 | T12 |
+| B-9 | `non-atomic-install` | Writes `config.json` in place. | 2 | T10, if at all |
+| B-10 | `ignore-retry-after` | Retries a `429` response immediately. | 2 | T11 |
+| B-11 | `restart-download` | Ignores partial downloads. | 2 | T11 |
+| B-12 | `world-readable-key` | Creates private keys with mode 0644. | 3 | T13 |
+| B-13 | `late-renewal` | Renews only after the certificate has expired. | 3 | T15 |
+| B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16 |
+
+B-4 and B-9 are expected to be hard to catch. Whether the harness makes them
+easier to catch is part of the evaluation.
+
+## 8. Evaluation
+
+The gateway should answer these questions about the harness:
+
+1. **Bugs caught:** which known bugs do the tests catch, with and without the
+   harness?
+2. **Effort:** how much test code does each scenario need, with and without the
+   harness?
+3. **Diagnosis:** when a test catches a bug, do the failure message and timeline
+   explain it without running the test again?
+4. **Reliability:** how many runs fail randomly when each suite is run 50 times?
+5. **Gaps:** which scenarios can the harness not express, or express only
+   awkwardly?
+
+For questions 1 to 4, T1, T3 and T10 are also written without the harness,
+using pytest, paho-mqtt, Python's HTTP server and direct file checks.
+
+These gaps are likely to show up:
+
+- checking counts and duplicates (EXP-9);
+- answering HTTP requests while MQTT messages keep arriving;
+- large downloads that hold the journal while they are sent;
+- private keys and credentials in the records (REC-9);
+- killing and restarting the DUT.
+
+**Proposed decision rule:** continue with the harness if it catches at least as
+many bugs as the comparison tests, with less test code or failures that are
+clearer, and if its gaps can be fixed without redesigning it.
+
+## 9. Harness work for each stage
+
+| Stage | New harness features |
+|---|---|
+| 1 | Built: MQTT channel in client mode (MQTT-7), with Mosquitto started, stopped and restarted by the harness, and its log recorded (MQTT-8). A DUT adapter that starts, stops and kills the gateway, with a log channel for its JSON lines (LOG-1, LOG-3). A TCP proxy for network faults between the gateway and the broker. Waits for several changes in any order, and checks that something does not happen. |
+| 2 | Possibly a simpler way to serve downloads that need many responses, if test control makes them awkward. |
+| 3 | Client certificate checks and recording on the HTTP server (TLS-2). A test helper that signs CSRs. |
+
+## 10. Environment
+
+Tests run in a Podman container, so nothing is installed on the host. The
+container has Python, Mosquitto and the project's dependencies. The repository
+is mounted into it, so code changes need no rebuild. The gateway runs as a
+process inside the same container, and all servers use `localhost`.
+
+```sh
+scripts/podman-test.sh                       # run all tests
+scripts/podman-test.sh tests/test_harness.py # run some of them
+```
+
+The gateway's code goes in `examples/sensor_gateway/`, and its tests in
+`tests/sensor_gateway/`.
