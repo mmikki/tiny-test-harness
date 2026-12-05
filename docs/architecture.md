@@ -348,7 +348,7 @@ or combined, and a delayed acknowledgement.
 #### Decision proposal (2026-12-05)
 
 The demo reviewers asked to see inside MQTT: CONNECT, the MQTT version,
-subscriptions, and unhappy cases (`docs/analytics-evaluation.md`, section 9).
+subscriptions, and unhappy cases (`docs/history/analytics-evaluation.md`, section 9).
 
 **The split.**
 - **The packet layer is small.** It has 15 packet types,
@@ -569,7 +569,7 @@ also in TLS 1.3, so the harness reads them without decrypting anything
 
 The certificates inside the handshake are encrypted in TLS 1.3, and so is
 all MQTT traffic. Seeing MQTT packets needs a proxy that ends TLS, or the
-harness acting as the broker (`docs/analytics-evaluation.md`, section 9).
+harness acting as the broker (`docs/history/analytics-evaluation.md`, section 9).
 
 **Secrets (REC-9).** The journal removes secrets before a record is stored or
 seen by a test. PEM private keys are always removed. Tests name other secrets,
@@ -730,7 +730,7 @@ Expectations always use the in-memory journal, so the choice of database does
 not affect how they work.
 
 **What the prototype stores for reports.** The reports in
-`tiny_test_harness.reports` (see `docs/analytics-evaluation.md`) need three
+`tiny_test_harness.reports` (see `docs/history/analytics-evaluation.md`) need three
 things beyond the records of section 3:
 
 - **Run metadata,** a JSON object in `runs.metadata` (schema version 3). The
@@ -805,7 +805,7 @@ Each step can change or stop the plan.
    requirements, then choose to adopt, combine, extend or build.
 3. **Test the main risks, if they still apply.** Check TLS support on a
    representative device.
-4. **Build a minimal version, if needed.** Extend the [PoC](poc.md), which
+4. **Build a minimal version, if needed.** Extend the [PoC](history/poc.md), which
    already has the journal, SQLite, pytest support, HTTP and files. Add MQTT in
    client mode with Mosquitto, then process logs.
 5. **Complete the first useful version.** Add the remaining **M** requirements,

@@ -5,7 +5,7 @@ follow-up work are in section 8.
 
 This document compares four report prototypes built on the journal database,
 so that one or two can be chosen for further development. The questions they
-had to answer come from `docs/evaluation.md`, section 7, and from three ideas:
+had to answer come from `docs/history/evaluation.md`, section 7, and from three ideas:
 flexible visual reports, sequence diagrams for architects and product people,
 and time-delta reports for testability and performance.
 

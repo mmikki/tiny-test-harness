@@ -1,7 +1,7 @@
 """Fixtures for the comparison suite: gateway tests written without the harness.
 
 They use only pytest, paho-mqtt, subprocess and direct file checks, as a
-competent engineer would without the harness. See docs/evaluation.md.
+competent engineer would without the harness. See docs/history/evaluation.md.
 """
 
 from __future__ import annotations

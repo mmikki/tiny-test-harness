@@ -2,7 +2,7 @@
 
 Status: complete. Sections 1 to 5 cover stage 1, section 6 stage 2, and
 section 8 stage 3. Section 9 is the final verdict that
-[reference-app.md](reference-app.md), section 8, asks for.
+[reference-app.md](../reference-app.md), section 8, asks for.
 
 ## 1. What was built
 
@@ -298,7 +298,7 @@ All the cross-run questions needed one journal per run and a separate script.
 A tool that queries many journals together would have answered them directly.
 
 Prototypes that answer these questions, and their evaluation, are in
-`docs/analytics-evaluation.md`.
+`docs/history/analytics-evaluation.md`.
 
 ## 8. Stage 3: provisioning, renewal and recovery
 

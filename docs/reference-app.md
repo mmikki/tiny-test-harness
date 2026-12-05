@@ -2,7 +2,7 @@
 
 Status: all three stages are built (`examples/sensor_gateway/`, tests in
 `tests/sensor_gateway/`). Results
-are in [evaluation.md](evaluation.md).
+are in [evaluation.md](history/evaluation.md).
 
 ## 1. Purpose
 
@@ -390,7 +390,7 @@ and their fields, but not on any other output.
 
 T18 to T20 were added after the coverage report showed that no test triggered
 `command_invalid`, `config_invalid` or `renewal_failed`
-(`docs/analytics-evaluation.md`). `internal_error` is still untriggered: it
+(`docs/history/analytics-evaluation.md`). `internal_error` is still untriggered: it
 reports a bug in the gateway, so no correct test path should reach it.
 
 ## 7. Known bugs

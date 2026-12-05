@@ -1,4 +1,4 @@
-"""T10 without the harness, for comparison (docs/evaluation.md)."""
+"""T10 without the harness, for comparison (docs/history/evaluation.md)."""
 
 from __future__ import annotations
 

@@ -1,11 +1,11 @@
 # Proof of concept
 
 Status: working PoC for trying out the design. The code and API are not final,
-and building it does not replace the [tool evaluation](requirements.md#6-evaluating-existing-tools).
+and building it does not replace the [tool evaluation](../requirements.md#6-evaluating-existing-tools).
 
 ## What it does
 
-The [example uploader](../examples/telemetry_uploader/uploader.py) reads JSON
+The [example uploader](../../examples/telemetry_uploader/uploader.py) reads JSON
 files that another application leaves in a spool directory, and sends each one
 to a REST API. It deletes a file only after a 2xx response, and otherwise tries
 again. It runs as a separate process and contains no harness code.
@@ -37,16 +37,16 @@ record is committed before a wait can return it.
 
 | Module | Purpose |
 |---|---|
-| [journal.py](../src/tiny_test_harness/journal.py) | Stores records and test results in SQLite, and upgrades older databases. |
-| [channel.py](../src/tiny_test_harness/channel.py) | Provides the waiting logic that all channels share. |
-| [http_server.py](../src/tiny_test_harness/http_server.py) | Provides the HTTP server, with optional TLS. |
-| [files.py](../src/tiny_test_harness/files.py) | Watches and changes a directory. |
-| [pytest_plugin.py](../src/tiny_test_harness/pytest_plugin.py) | Creates one journal per pytest run, and stores each test's outcome. |
-| [\_\_main\_\_.py](../src/tiny_test_harness/__main__.py) | Shows a run's tests, outcomes and records. |
+| [journal.py](../../src/tiny_test_harness/journal.py) | Stores records and test results in SQLite, and upgrades older databases. |
+| [channel.py](../../src/tiny_test_harness/channel.py) | Provides the waiting logic that all channels share. |
+| [http_server.py](../../src/tiny_test_harness/http_server.py) | Provides the HTTP server, with optional TLS. |
+| [files.py](../../src/tiny_test_harness/files.py) | Watches and changes a directory. |
+| [pytest_plugin.py](../../src/tiny_test_harness/pytest_plugin.py) | Creates one journal per pytest run, and stores each test's outcome. |
+| [\_\_main\_\_.py](../../src/tiny_test_harness/__main__.py) | Shows a run's tests, outcomes and records. |
 
-The [uploader tests](../tests/test_telemetry_uploader.py) cover HTTP, HTTPS, an
+The [uploader tests](../../tests/test_telemetry_uploader.py) cover HTTP, HTTPS, an
 untrusted server, an error response, a dropped connection, and sending two files
-over one connection. The [harness tests](../tests/test_harness.py) cover the
+over one connection. The [harness tests](../../tests/test_harness.py) cover the
 harness itself.
 
 ## Running it
@@ -153,7 +153,7 @@ networks, where timing will vary more.
 ## Next step: the sensor gateway
 
 The uploader is too simple to show whether the harness is worth building. The
-[sensor gateway](reference-app.md) is a more realistic application with known
+[sensor gateway](../reference-app.md) is a more realistic application with known
 bugs that can be switched on. Its first stage is built, and the results are in
 [evaluation.md](evaluation.md). Tests run in a Podman container
 (`scripts/podman-test.sh`).

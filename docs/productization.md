@@ -305,9 +305,11 @@ is lost.
    assumption the project tested, the stages and what each proved, the
    decisions that shaped the design, the findings from the sample apps, and
    the reviewers' feedback rounds.
-4. **The working documents:** `poc.md`, `evaluation.md`,
-   `analytics-evaluation.md` and this plan move to `docs/history/`, intact.
-   They are records of how the product came about, not user documentation.
+4. **The working documents:** `poc.md`, `evaluation.md` and
+   `analytics-evaluation.md` are in `docs/history/`. Their content is
+   unchanged, and only their links were updated. They are records of how
+   the product came about, not user documentation. This plan follows them
+   at the release, once 0.1.0 is done.
 
 ## 6. Other open questions
 
