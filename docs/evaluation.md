@@ -1,8 +1,8 @@
-# Evaluation: sensor gateway, stages 1 and 2
+# Evaluation: sensor gateway
 
-Status: results for stages 1 and 2. Stage 3 is not built yet, so this is not
-the final verdict that [reference-app.md](reference-app.md), section 8, asks
-for. Sections 1 to 5 cover stage 1, and section 6 covers stage 2.
+Status: complete. Sections 1 to 5 cover stage 1, section 6 stage 2, and
+section 8 stage 3. Section 9 is the final verdict that
+[reference-app.md](reference-app.md), section 8, asks for.
 
 ## 1. What was built
 
@@ -291,7 +291,151 @@ and 2. They are the requirements for later analysis tools.
 | Which tests fail for each bug, over N runs? | `scripts/bug_matrix.py` reads the `tests` table of one journal per run. |
 | Why did a test fail? | `python -m tiny_test_harness <journal> --outcome failed`. Enough, except for request headers (E-15). |
 | How long did large responses hold the journal (E-11)? | A one-off script compared the times of neighbouring records across 5 journals. |
-| How long did the DUT wait before retrying (T7, T11)? | Computed inside the tests from record times. |
+| How long did the DUT wait before retrying (T7, T11, T14)? | Computed inside the tests from record times. |
+| Why does T14 fail in some runs (E-16)? | A one-off script listed T14's failure messages from 75 journals, then the timeline of one. |
 
 All the cross-run questions needed one journal per run and a separate script.
 A tool that queries many journals together would have answered them directly.
+
+## 8. Stage 3: provisioning, renewal and recovery
+
+### What was built
+
+- **Gateway** (now about 1,030 lines): enrollment with a factory certificate,
+  renewal before the certificate expires, and rollback if the broker rejects
+  the new certificate. Bugs B-12 to B-14 can be switched on.
+- **Harness:**
+  - The HTTP server records each client certificate (TLS-2, TLS-4), about 40
+    lines.
+  - `tiny_test_harness.pki`: a CA that tests control, which issues
+    certificates and signs CSRs, about 105 lines.
+  - The journal removes PEM private keys, and secrets that tests name, before
+    storing a record (REC-9), about 50 lines.
+- **Tests:** T13 to T16 (`test_provisioning.py`), T17 as two tests, killing
+  the gateway during a publish and during a download (`test_recovery.py`), and
+  unit tests for REC-9 and TLS-2. After every gateway test, a fixture searches
+  the stored records for any private key found in the test's files.
+
+The specification asks for comparison tests only for T1, T3 and T10, so
+stage 3 has none.
+
+### Bugs caught
+
+The whole suite (20 tests) was run 5 times for each of the 14 bugs.
+
+| Bug | Caught by |
+|---|---|
+| B-12 `world-readable-key` | T13 (5/5) |
+| B-13 `late-renewal` | T15, T16 (5/5) |
+| B-14 `no-rollback` | T16 (5/5) |
+| B-2 `delete-before-ack` | T1, T3, and now T17 (5/5) |
+| B-7 `repeat-commands` | T9, and now T17 (5/5) |
+| B-11 `restart-download` | T11, and now T17 (5/5) |
+| Other stage 1 and 2 bugs | The same tests as before (5/5) |
+
+T16 catches B-13 because a gateway that renews only after expiry never asks
+for renewal within the test. T17 catches B-7 because the repeated request
+starts the download again instead of returning the stored result.
+
+In the same matrix, T14 failed in 10 of 75 runs, with and without bugs. This
+was a mistake in the test, explained in E-16, and is fixed.
+
+### Effort
+
+| Test | Lines |
+|---|---|
+| T13 | 29 |
+| T14 | 20 |
+| T15 | 20 |
+| T16 | 15 |
+| T17, publishing | 12 |
+| T17, downloading | 26 |
+
+### Reliability
+
+Each suite, with all three stages, was run 50 times without bugs, after the
+fix for E-16:
+
+| Suite | Runs | Test runs | Failures |
+|---|---|---|---|
+| With the harness (20 tests, about 50 s) | 50 | 1,000 | 0 |
+| Without it (3 tests, about 7 s) | 50 | 150 | 0 |
+
+The provisioning tests alone were also run 30 times after the fix, without
+failures. As before, the machine was otherwise idle.
+
+### Findings
+
+**E-16. A flaky test was found by repetition and explained by the journal.**
+T14 answers a 503, then should drop the connection of the retry. Instead, its
+loop waited for a new request, so the retry stayed unanswered until the
+gateway's 2 s timeout. The test then compared the wrong log event with the
+wrong gap, which passed only when the random delays happened to fit. The
+cause was found from the stored journals of the failed runs, without running
+the test again. The harness could have prevented it: waiting for a new
+request while an earlier one is still unanswered is almost always a mistake,
+and could be reported.
+
+**E-17. A natural test design records private keys, so REC-9 is needed.** T13
+watches the identity directory to see the key and certificate appear. The
+file watcher records file content, so without REC-9 the device key would be
+in the database. With key removal turned off on purpose, T13 failed both of
+its checks: the record has no `removed` attribute, and the after-test search
+found the key. Keys in binary DER form, and secrets in other encodings, are
+still not recognised.
+
+**E-18. Recorded client certificates made identity checks one line each.**
+T13 checks that enrollment used the factory certificate, and T15 that renewal
+used the current device certificate, by its serial number.
+
+**E-19. Requests from a killed DUT can reach the test after a restart.** In
+T17, the killed gateway may already have sent its next download request. The
+test skips requests recorded before the restart by comparing sequence
+numbers. This works, but every test that kills a DUT during HTTP traffic has
+to know to do it. Linking connections to the DUT run that made them would need
+help from the operating system, so this stays a test-writing rule for now.
+
+**E-20. Short-lived certificates replaced clock changes.** Certificates valid
+for 6 seconds made T15 and T16 run in about 5 seconds each, with no fake
+clock.
+
+**E-21. The tests found no unknown bug in stage 3 either.** All stage 3 tests
+passed on their first run, apart from the test mistake in E-16. E-1 remains
+the only unknown gateway bug found.
+
+## 9. Final verdict
+
+**Continue developing the harness.** Across the three stages:
+
+| Question | Answer |
+|---|---|
+| Bugs caught | All 14 known bugs, each in 5 of 5 runs, by the expected tests. Where both suites had a test (T1, T3, T10), the harness caught 3 of 3 bugs and the comparison 2 of 3. The harness tests also found one real gateway bug that nobody planted (E-1). |
+| Effort | About the same number of lines per test, but the harness tests check more, such as lost acknowledgements, retry timing and cut-off downloads, which the comparison could not do without its own proxy or server. |
+| Diagnosis | Consistently better. Three problems (E-2, E-3, E-16) were explained from stored journals without running anything again, and failures name what happened instead of `assert False`. |
+| Reliability | 0 random failures in 1,000 test runs of the final suite. All three flaky cases seen along the way (E-2, E-3, E-16) were found by repeated runs and fixed. |
+| Gaps | Each gap so far was fixed within the existing design, with small additions: waits in any order, checks that something does not happen, cut-off responses, client certificate recording and secret removal. |
+
+The decision rule is met at every stage.
+
+### What the evaluation does not show
+
+- **Whether it finds unknown bugs.** One author wrote the gateway, its bugs
+  and the tests. The 14 catches show that the scenarios can be expressed, and
+  E-1 is the only evidence about bugs nobody knew of.
+- **Whether others can use it.** Every test was written by the person who
+  wrote the harness.
+- **How it behaves under load or on real devices.** All runs were on an
+  otherwise idle machine, over loopback.
+
+### Recommended next steps, in order
+
+1. **An independent trial.** Someone who did not write the harness writes
+   tests for a real DUT, or for a gateway built by someone else. This
+   addresses the largest caveat.
+2. **Remove the traps found in this evaluation:** separate wait positions per
+   MQTT topic filter (E-14), and a report when a test waits for a new request
+   while an earlier one is unanswered (E-16).
+3. **Send without holding the journal (E-11),** so that a slow client cannot
+   stop all recording.
+4. **Analysis across runs (section 7):** query many journals together, and
+   show request headers in timelines (E-15).

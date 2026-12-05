@@ -9,6 +9,7 @@ import threading
 import time
 
 import pytest
+import trustme
 
 from tiny_test_harness import (
     Directory,
@@ -331,3 +332,50 @@ def test_directory_records_actions_and_changes(own_journal, tmp_path):
         ("file.deleted", "old.json"),
     ]
     assert own_journal.records()[0].attributes["files"] == ["old.json"]
+
+
+KEY = b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIAbc\ndef==\n-----END EC PRIVATE KEY-----\n"
+
+
+def stored(db_path):
+    with sqlite3.connect(db_path) as db:
+        return db.execute("SELECT body, attributes FROM records").fetchall()
+
+
+def test_private_keys_and_configured_secrets_are_not_stored(own_journal, db_path):
+    own_journal.add_secret("s3cret-token", label="token")
+    record = own_journal.append(
+        "message", "http.request",
+        attributes={"headers": [["Authorization", "Bearer s3cret-token"]], "ok": 1},
+        body=b"key: " + KEY + b" token=s3cret-token",
+    )  # fmt: skip
+    assert record.body == b"key: [removed: private key]\n token=[removed: token]"
+    assert record.attributes["headers"] == [["Authorization", "Bearer [removed: token]"]]
+    assert record.attributes["removed"] == ["private key", "token"]
+    body, attributes = stored(db_path)[0]
+    assert b"PRIVATE KEY-----" not in body and b"s3cret" not in body
+    assert "s3cret" not in attributes
+
+
+def test_records_without_secrets_are_unchanged(own_journal):
+    own_journal.add_secret("s3cret-token")
+    record = own_journal.append("message", "x", attributes={"a": "b"}, body=b"plain")
+    assert record.body == b"plain" and record.attributes == {"a": "b"}
+
+
+def test_client_certificate_is_recorded(own_journal, ca):
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ca.issue_cert("localhost").configure_cert(context)
+    ca.configure_trust(context)
+    context.verify_mode = ssl.CERT_REQUIRED
+    client = ssl.create_default_context()
+    ca.configure_trust(client)
+    ca.issue_cert("device-7", common_name="device-7").configure_cert(client)
+    with HttpServer(own_journal, ssl_context=context) as server:
+        connection = http.client.HTTPSConnection("localhost", server.port, context=client)
+        connection.request("GET", "/")
+        request = server.wait_for_http_request()
+        assert request.peer_certificate["common_name"] == "device-7"
+        assert server.wait_for_connection().peer_certificate["issuer"].endswith(f"O=trustme v{trustme.__version__}")
+        request.respond(204)
+        connection.close()

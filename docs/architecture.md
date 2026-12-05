@@ -373,6 +373,20 @@ Python's `ssl` module is the likely starting point. Its support depends on the
 Python version and the OpenSSL build. Older or less common cipher suites, and
 PSK if required, need to be tested early.
 
+In the PoC, the HTTP server records each client certificate with its
+handshake: subject, common name, issuer, serial number, validity and SHA-256
+fingerprint. Tests read it from the connection or the request. For devices
+that enroll, `tiny_test_harness.pki.CertificateAuthority` issues certificates
+and signs CSRs, with lifetimes as short as a few seconds. Its key stays in
+memory.
+
+**Secrets (REC-9).** The journal removes secrets before a record is stored or
+seen by a test. PEM private keys are always removed. Tests name other secrets,
+such as tokens, with `journal.add_secret(value, label)`. The removed text is
+replaced with `[removed: <label>]`, and the record's `removed` attribute lists
+the labels. Keys in binary DER form, and secrets in other encodings such as
+base64, are not recognised.
+
 ### 5.5 Files
 
 A file channel watches one directory. Tests also use it to act as the

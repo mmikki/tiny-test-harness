@@ -6,6 +6,7 @@ journal. Tests wait for the records and decide how to answer each request.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import socket
@@ -53,6 +54,11 @@ class Connection:
         """The server name requested by the client (SNI)."""
         return self.record.attributes.get("server_name")
 
+    @property
+    def peer_certificate(self) -> dict[str, Any] | None:
+        """The client's certificate, if it sent one (see describe_certificate)."""
+        return self.record.attributes.get("peer_certificate")
+
 
 class Request:
     """A received request. The client waits until the test answers it."""
@@ -79,6 +85,13 @@ class Request:
     @property
     def body(self) -> bytes:
         return self.record.body or b""
+
+    @property
+    def peer_certificate(self) -> dict[str, Any] | None:
+        """The certificate that the client sent on this request's connection."""
+        if self._peer.handshake is None:
+            return None
+        return self._peer.handshake.attributes.get("peer_certificate")
 
     def header(self, name: str) -> str | None:
         """Return the first header with this name, ignoring case."""
@@ -354,6 +367,7 @@ class _Peer:
         self.sock = sock
         self.address = address
         self.http = h11.Connection(h11.SERVER)
+        self.handshake: Record | None = None
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name=id)
 
@@ -429,13 +443,15 @@ class _Peer:
             )
             return False
         cipher = tls.cipher()
-        self.log(
+        der = tls.getpeercert(binary_form=True)
+        self.handshake = self.log(
             "lifecycle",
             "tls.handshake",
             attributes={
                 "version": tls.version(),
                 "cipher": cipher[0] if cipher else None,
                 "server_name": getattr(tls, "requested_name", None),
+                "peer_certificate": describe_certificate(der) if der else None,
             },
         )
         return True
@@ -520,3 +536,27 @@ def _remember_server_name(
 
 def _headers(headers: Any) -> list[list[str]]:
     return [[name.decode("latin-1"), value.decode("latin-1")] for name, value in headers]
+
+
+def describe_certificate(der: bytes) -> dict[str, Any]:
+    """Summarise a certificate for the records (TLS-4).
+
+    The subject, issuer and validity need the `cryptography` package. Without
+    it, only the fingerprint is recorded.
+    """
+    summary: dict[str, Any] = {"sha256": hashlib.sha256(der).hexdigest()}
+    try:
+        from cryptography import x509
+    except ImportError:
+        return summary
+    cert = x509.load_der_x509_certificate(der)
+    common_names = cert.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)
+    summary.update(
+        subject=cert.subject.rfc4514_string(),
+        common_name=str(common_names[0].value) if common_names else None,
+        issuer=cert.issuer.rfc4514_string(),
+        serial=format(cert.serial_number, "x"),
+        not_before=cert.not_valid_before_utc.isoformat(),
+        not_after=cert.not_valid_after_utc.isoformat(),
+    )
+    return summary

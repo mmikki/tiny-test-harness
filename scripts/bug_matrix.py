@@ -35,6 +35,11 @@ STAGE_2_BUGS = [
     "ignore-retry-after",
     "restart-download",
 ]
+STAGE_3_BUGS = [
+    "world-readable-key",
+    "late-renewal",
+    "no-rollback",
+]
 
 
 def run(bug: str, number: int, out: Path, tests: list[str]) -> dict[str, str]:
@@ -59,7 +64,7 @@ def short(test_id: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=1)
-    parser.add_argument("--bugs", default=",".join(["", *STAGE_1_BUGS, *STAGE_2_BUGS]))
+    parser.add_argument("--bugs", default=",".join(["", *STAGE_1_BUGS, *STAGE_2_BUGS, *STAGE_3_BUGS]))
     parser.add_argument("--out", type=Path, default=Path("/tmp/bug-matrix"))
     parser.add_argument("tests", nargs="*", default=["tests/sensor_gateway"])
     args = parser.parse_args()

@@ -1,11 +1,18 @@
 """Ordered record of everything that happens in a run, stored in SQLite.
 
 Each record is committed before anyone waiting on the journal can see it.
+
+Secrets are removed before a record is stored or seen by tests (REC-9). PEM
+private keys are always removed, and tests can name other secrets with
+add_secret(). Where something was removed, the text says so, and the record's
+`removed` attribute lists what. Secrets in other encodings, such as a key in
+binary DER form or a password in base64, are not recognised.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -54,6 +61,9 @@ CREATE TABLE tests (
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
 OUTCOMES = ("passed", "failed", "error", "skipped")
+_PRIVATE_KEY = re.compile(
+    rb"-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----.*?-----END \1PRIVATE KEY-----", re.DOTALL
+)
 
 
 class HarnessError(Exception):
@@ -87,6 +97,8 @@ class Journal:
         self._records: list[Record] = []
         self._changed = threading.Condition()
         self._error: BaseException | None = None
+        self._secrets: list[tuple[bytes, str]] = []
+        self.path = Path(path)
         self._db = sqlite3.connect(path, check_same_thread=False)
         try:
             self._open_schema(path)
@@ -114,10 +126,54 @@ class Journal:
         with self._changed:
             return len(self._records)
 
+    def add_secret(self, value: str | bytes, label: str = "secret") -> None:
+        """Remove `value` from all later records, wherever it appears."""
+        secret = value.encode() if isinstance(value, str) else bytes(value)
+        if not secret:
+            raise ValueError("a secret cannot be empty")
+        with self._changed:
+            self._secrets.append((secret, label))
+
+    def _scrub(self, data: bytes, removed: set[str]) -> bytes:
+        def key(match: re.Match[bytes]) -> bytes:
+            removed.add("private key")
+            return b"[removed: private key]"
+
+        data = _PRIVATE_KEY.sub(key, data)
+        for secret, label in self._secrets:
+            if secret in data:
+                removed.add(label)
+                data = data.replace(secret, f"[removed: {label}]".encode())
+        return data
+
+    def _scrub_value(self, value: Any, removed: set[str]) -> Any:
+        if isinstance(value, str):
+            if "PRIVATE KEY" not in value and not any(
+                s.decode("utf-8", "ignore") in value for s, _ in self._secrets
+            ):
+                return value
+            return self._scrub(value.encode("utf-8", "surrogateescape"), removed).decode(
+                "utf-8", "surrogateescape"
+            )
+        if isinstance(value, bytes):
+            return self._scrub(value, removed)
+        if isinstance(value, dict):
+            return {k: self._scrub_value(v, removed) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self._scrub_value(v, removed) for v in value]
+        return value
+
     def append(self, kind: str, type: str, **fields: Any) -> Record:
         """Store a record, then make it visible to waiting tests."""
         wall_time, mono_time = time.time(), time.monotonic()
         with self._changed:
+            removed: set[str] = set()
+            if fields.get("body") is not None:
+                fields["body"] = self._scrub(fields["body"], removed)
+            if fields.get("attributes"):
+                fields["attributes"] = self._scrub_value(fields["attributes"], removed)
+            if removed:
+                fields["attributes"] = {**fields.get("attributes", {}), "removed": sorted(removed)}
             r = Record(
                 seq=len(self._records) + 1,
                 kind=kind,

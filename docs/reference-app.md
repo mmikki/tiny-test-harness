@@ -1,7 +1,7 @@
 # Reference application: sensor gateway
 
-Status: stages 1 and 2 are built (`examples/sensor_gateway/`, tests in
-`tests/sensor_gateway/`). Stage 3 is specified but not built. Results
+Status: all three stages are built (`examples/sensor_gateway/`, tests in
+`tests/sensor_gateway/`). Results
 are in [evaluation.md](evaluation.md).
 
 ## 1. Purpose
@@ -56,8 +56,8 @@ values so that scenarios run in seconds.
 | `spool_dir` | Where the sensor process leaves readings | Required |
 | `state_dir` | Where the gateway keeps its own files (section 4) | Required |
 | `ca_file` | Trusted CAs for the servers and the broker | Required |
-| `factory_cert`, `factory_key` | The identity used only for enrollment | Required |
-| `provisioning_url` | Base URL of the provisioning service | Required |
+| `factory_cert`, `factory_key` | The identity used only for enrollment | Required without a device certificate |
+| `provisioning_url` | Base URL of the provisioning service | Required without a device certificate. Without it, the gateway never renews. |
 | `batch_max_readings` | Maximum readings per published batch | 10 |
 | `batch_interval` | Longest time a reading waits for a batch, in seconds | 5 |
 | `status_interval` | How often the status is republished, in seconds | 30 |
@@ -214,8 +214,9 @@ positive number. If `config.json` is invalid when the gateway starts, it logs
    connects to the broker.
 
 After a `4xx` response, it logs `enrollment_rejected` and retries only every
-`backoff_max` seconds. After a `5xx` response or a connection error, it retries
-with backoff.
+`backoff_max` seconds. After a `5xx` response, a connection error or a reply it
+cannot use, it logs `enrollment_failed` and retries with backoff. It uses the
+same key and CSR for every attempt.
 
 **Renewal.** When less than `renew_fraction` of the certificate's lifetime is
 left, the gateway:
@@ -226,9 +227,15 @@ left, the gateway:
 3. moves the old identity to `previous/`, stores the new one, and reconnects to
    the broker.
 
-If the broker rejects the new certificate, the gateway restores the previous
-identity and logs `renewal_rolled_back`. Tests use certificates that are valid
-for a few minutes, instead of changing the clock.
+A failed renewal is logged as `renewal_failed` and retried with backoff,
+while the gateway stays connected with its current certificate.
+
+The broker counts as rejecting the new certificate if the first connection
+attempt with it fails for any reason other than a refused TCP connection. The
+gateway then restores the previous identity, logs `renewal_rolled_back`, and
+connects with it. It tries to renew again after `backoff_max` seconds. Tests
+use certificates that are valid for a few seconds, instead of changing the
+clock.
 
 ### Logs
 
@@ -249,14 +256,14 @@ The gateway writes one JSON object per line to stderr:
 | `command_received`, `command_finished` | A command starts or ends. `command_finished` includes the status and detail. |
 | `command_repeated`, `command_invalid` | A request ID was seen before, or a message is not a valid command. |
 | `download_retry`, `bundle_installed` | A download is retried, or a bundle is installed. |
-| `enrolled`, `enrollment_rejected` | Enrollment succeeds or is rejected. |
-| `renewed`, `renewal_rolled_back` | Renewal succeeds or is reversed. |
+| `enrolled`, `enrollment_rejected`, `enrollment_failed` | Enrollment succeeds, is rejected, or fails in another way. |
+| `renewed`, `renewal_failed`, `renewal_rolled_back` | Renewal succeeds, fails, or is reversed. |
 | `config_invalid` | The configuration cannot be used. The gateway exits with code 2. |
 | `internal_error` | The gateway caught an error that is a bug in itself. |
 
 `mqtt_disconnected` and `batch_sent` were added while writing the stage 1
-tests, and `command_repeated`, `command_invalid` and `internal_error` while
-building stage 2. Without `batch_sent`, a test cannot tell whether the gateway has tried
+tests, `command_repeated`, `command_invalid` and `internal_error` while
+building stage 2, and `enrollment_failed` and `renewal_failed` in stage 3. Without `batch_sent`, a test cannot tell whether the gateway has tried
 to publish while the broker's acknowledgements are held back.
 
 This list is the gateway's log contract (LOG-4). Tests may rely on these events
@@ -344,7 +351,7 @@ clearer, and if its gaps can be fixed without redesigning it.
 |---|---|
 | 1 | Built: MQTT channel in client mode (MQTT-7), with Mosquitto started, stopped and restarted by the harness, and its log recorded (MQTT-8). A DUT adapter that starts, stops and kills the gateway, with a log channel for its JSON lines (LOG-1, LOG-3). A TCP proxy for network faults between the gateway and the broker. Waits for several changes in any order, and checks that something does not happen. |
 | 2 | Built: responses cut off after part of the body, followed by a dropped connection (`respond(..., cut_after=n)`). Serving each download request by hand was not awkward, so nothing else was needed. |
-| 3 | Client certificate checks and recording on the HTTP server (TLS-2). A test helper that signs CSRs. |
+| 3 | Built: the HTTP server records each client certificate (TLS-2, TLS-4). A CA that tests control, which issues certificates and signs CSRs (`tiny_test_harness.pki`). Private keys and configured secrets are removed from records (REC-9). |
 
 ## 10. Environment
 

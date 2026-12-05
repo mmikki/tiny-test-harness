@@ -5,12 +5,21 @@ between tests. The gateway reaches the broker through a TCP proxy (`link`),
 which lets tests inject network faults. The cloud application connects to the
 broker directly, so faults on the link never affect what it sees. The update
 server, which serves bundles, requires the gateway's device certificate.
+
+The provisioning service signs device certificates with `device_ca`, and
+accepts the factory certificate, signed by `factory_ca`, for enrollment. The
+broker trusts device certificates from both `ca` and `device_ca`.
+
+After each test, the journal is checked for private keys (REC-9).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
+import sqlite3
 import ssl
 import sys
 from pathlib import Path
@@ -19,8 +28,11 @@ from typing import Any
 import pytest
 import trustme
 
-from tiny_test_harness import Directory, DutProcess, HttpServer, Journal, Record, TcpProxy
+from tiny_test_harness import (
+    Directory, DutProcess, ExpectationFailed, HttpServer, Journal, Record, TcpProxy,
+)  # fmt: skip
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
+from tiny_test_harness.pki import CertificateAuthority, Issued
 
 from .helpers import DEVICE_ID
 
@@ -51,6 +63,45 @@ def other_ca():
     return trustme.CA()
 
 
+@pytest.fixture(scope="session")
+def device_ca():
+    """The CA that the provisioning service uses for device certificates."""
+    return CertificateAuthority("Test device CA")
+
+
+@pytest.fixture(scope="session")
+def factory_ca():
+    return CertificateAuthority("Test factory CA")
+
+
+@pytest.fixture(scope="session")
+def untrusted_device_ca():
+    """A CA whose device certificates the broker rejects."""
+    return CertificateAuthority("Untrusted device CA")
+
+
+@pytest.fixture(autouse=True)
+def no_private_keys_recorded(journal, tmp_path):
+    """Fail the test if any private key from its files reached the database."""
+    yield
+    keys = []
+    for path in tmp_path.rglob("*"):
+        if path.is_file() and path.stat().st_size < 100_000:
+            for match in re.finditer(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----(.*?)-----END",
+                                     path.read_bytes(), re.DOTALL):  # fmt: skip
+                keys.append(b"".join(match.group(1).split()))
+    with sqlite3.connect(journal.path) as db:
+        rows = db.execute(
+            "SELECT seq, body, attributes FROM records WHERE run_id = ? AND test_id = ?",
+            (journal.run_id, journal.test_id),
+        ).fetchall()
+    for seq, body, attributes in rows:
+        stored = (body or b"") + attributes.encode()
+        # A key can appear as PEM text, or as base64 without its line breaks.
+        if b"PRIVATE KEY-----" in stored or any(k[:48] in stored for k in keys):
+            raise ExpectationFailed(f"record #{seq} contains a private key")
+
+
 @pytest.fixture
 def broker_cert(request, ca, other_ca):
     """The broker's certificate. Tests can ask for a bad one with
@@ -66,11 +117,11 @@ def broker_cert(request, ca, other_ca):
 
 
 @pytest.fixture
-def broker(journal, tmp_path, ca, broker_cert):
+def broker(journal, tmp_path, ca, device_ca, broker_cert):
     workdir = tmp_path / "broker"
     workdir.mkdir()
     write_identity(broker_cert, workdir / "cert.pem", workdir / "key.pem")
-    ca.cert_pem.write_to_path(workdir / "clients-ca.pem")
+    (workdir / "clients-ca.pem").write_bytes(ca.cert_pem.bytes() + device_ca.cert_pem)
     with Mosquitto(
         journal, workdir, certfile=workdir / "cert.pem", keyfile=workdir / "key.pem",
         cafile=workdir / "clients-ca.pem",
@@ -111,12 +162,29 @@ def link(journal, broker):
 class Gateway(DutProcess):
     """The gateway process. start() takes configuration overrides."""
 
-    def __init__(self, journal: Journal, root: Path, config: dict[str, Any]):
+    def __init__(self, journal: Journal, root: Path, config: dict[str, Any], broker_port: int):
         self.config_file = root / "gateway.json"
         self.config = config
+        self.identity = Path(config["state_dir"]) / "identity"
+        self.broker_port = broker_port
         super().__init__(
             journal, [sys.executable, GATEWAY, "--config", self.config_file], name="gateway"
         )
+
+    def use_identity(self, issued: Issued) -> None:
+        """Give the gateway this device certificate and key."""
+        assert issued.key_pem is not None
+        (self.identity / "device.crt").write_bytes(issued.chain_pem)
+        (self.identity / "device.key").write_bytes(issued.key_pem)
+        os.chmod(self.identity / "device.key", 0o600)
+        (self.identity / "mqtt.json").write_text(
+            json.dumps({"host": "localhost", "port": self.broker_port})
+        )
+
+    def remove_identity(self) -> None:
+        """Make the gateway start as if new from the factory."""
+        shutil.rmtree(self.identity)
+        self.identity.mkdir()
 
     def start(self, **overrides: Any) -> Record:
         self.config.update(overrides)
@@ -136,6 +204,17 @@ def update_server(journal, ca):
 
 
 @pytest.fixture
+def provisioning(journal, ca, factory_ca, device_ca):
+    """The provisioning service. It requires a factory or device certificate."""
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ca.issue_cert("localhost").configure_cert(context)
+    context.load_verify_locations(cadata=(factory_ca.cert_pem + device_ca.cert_pem).decode())
+    context.verify_mode = ssl.CERT_REQUIRED
+    with HttpServer(journal, name="provisioning", ssl_context=context) as server:
+        yield server
+
+
+@pytest.fixture
 def state(journal, tmp_path):
     """The gateway's state directory. Its top-level JSON files are watched."""
     path = tmp_path / "state"
@@ -145,7 +224,7 @@ def state(journal, tmp_path):
 
 
 @pytest.fixture
-def gateway(journal, tmp_path, ca, ca_file, spool, state, link):
+def gateway(journal, tmp_path, ca, ca_file, spool, state, link, factory_ca, provisioning):
     """The gateway with a device certificate, connecting through `link`."""
     identity = state.path / "identity"
     identity.mkdir()
@@ -160,7 +239,22 @@ def gateway(journal, tmp_path, ca, ca_file, spool, state, link):
         "spool_dir": str(spool.path),
         "state_dir": str(state.path),
         "ca_file": str(ca_file),
+        **factory_identity(tmp_path / "factory", factory_ca),
+        "provisioning_url": f"https://localhost:{provisioning.port}",
         **TEST_CONFIG,
     }
-    with Gateway(journal, tmp_path, config) as gateway:
+    with Gateway(journal, tmp_path, config, link.port) as gateway:
         yield gateway
+
+
+def factory_identity(directory: Path, factory_ca: CertificateAuthority) -> dict[str, str]:
+    """Write the factory certificate and key, and return their config fields."""
+    directory.mkdir()
+    issued = factory_ca.issue(f"factory-{DEVICE_ID}")
+    (directory / "factory.crt").write_bytes(issued.chain_pem)
+    (directory / "factory.key").write_bytes(issued.key_pem)
+    os.chmod(directory / "factory.key", 0o600)
+    return {
+        "factory_cert": str(directory / "factory.crt"),
+        "factory_key": str(directory / "factory.key"),
+    }

@@ -7,6 +7,10 @@ and publishes them in batches over MQTT with mutual TLS.
 Stage 2: commands and downloads. The gateway runs commands from the cloud,
 and downloads and installs bundles over HTTPS with mutual TLS.
 
+Stage 3: provisioning and renewal. The gateway enrolls with a factory
+certificate to get its device certificate, renews it before it expires, and
+goes back to the previous one if the broker rejects the new one.
+
 See docs/reference-app.md for the specification.
 
 Known bugs can be switched on with the GATEWAY_BUGS environment variable, a
@@ -39,6 +43,9 @@ from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
 from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 VERSION = "1.0.0"
 
@@ -57,6 +64,11 @@ STAGE_2_BUGS = {
     "ignore-retry-after",
     "restart-download",
 }
+STAGE_3_BUGS = {
+    "world-readable-key",
+    "late-renewal",
+    "no-rollback",
+}
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
 DEFAULTS = {
@@ -69,8 +81,11 @@ DEFAULTS = {
     "keepalive": 30,
     "connect_timeout": 5.0,
     "http_timeout": 10.0,
+    "renew_fraction": 0.33,
 }
 REQUIRED = ("device_id", "spool_dir", "state_dir", "ca_file")
+# Needed only if the gateway has no device certificate, or to renew it.
+PROVISIONING = ("factory_cert", "factory_key", "provisioning_url")
 # Settings that config.json, and so a config bundle, may change.
 SETTINGS = {
     "batch_max_readings": int,
@@ -147,6 +162,71 @@ class DownloadInterrupted(Exception):
     def __init__(self, reason: str, delay: float | None = None):
         super().__init__(reason)
         self.delay = delay  # None means: use backoff
+
+
+class ProvisioningFailed(Exception):
+    """Enrollment or renewal failed, and can be tried again with backoff."""
+
+
+class ProvisioningRejected(ProvisioningFailed):
+    """The provisioning service refused the request with a 4xx status."""
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(f"{status} {reason}")
+        self.status = status
+
+
+class Identity:
+    """The device's key, certificate chain and broker address."""
+
+    FILES = ("device.key", "device.crt", "mqtt.json")
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.previous = path / "previous"
+        self.not_before = self.not_after = None
+
+    def exists(self) -> bool:
+        return all((self.path / name).exists() for name in self.FILES)
+
+    def load(self) -> None:
+        """Read the certificate's validity, for deciding when to renew."""
+        cert = x509.load_pem_x509_certificate((self.path / "device.crt").read_bytes())
+        self.not_before = cert.not_valid_before_utc.timestamp()
+        self.not_after = cert.not_valid_after_utc.timestamp()
+
+    def store(self, key: ec.EllipticCurvePrivateKey, chain: bytes, broker: dict | None) -> None:
+        self.path.mkdir(parents=True, exist_ok=True)
+        key_pem = key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )  # fmt: skip
+        mode = 0o644 if bug("world-readable-key") else 0o600
+        write_atomic(self.path / "device.key", key_pem, mode)
+        write_atomic(self.path / "device.crt", chain)
+        if broker is not None:
+            write_atomic(self.path / "mqtt.json", json.dumps(broker).encode())
+        self.load()
+
+    def back_up(self) -> None:
+        self.previous.mkdir(exist_ok=True)
+        for name in self.FILES:
+            write_atomic(self.previous / name, (self.path / name).read_bytes(), 0o600)
+
+    def restore(self) -> None:
+        for name in self.FILES:
+            write_atomic(self.path / name, (self.previous / name).read_bytes(), 0o600)
+        self.load()
+
+
+def new_key_and_csr(device_id: str) -> tuple[ec.EllipticCurvePrivateKey, bytes]:
+    key = ec.generate_private_key(ec.SECP256R1())
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, device_id)]))
+        .sign(key, hashes.SHA256())
+    )
+    return key, csr.public_bytes(serialization.Encoding.PEM)
 
 
 class CommandResults:
@@ -250,7 +330,14 @@ class Gateway:
         self.settings_lock = threading.Lock()
         self.base_config = {**DEFAULTS, **config}
         self.config = {**self.base_config, **self._load_settings()}
-        self.identity = self.state / "identity"
+        self.identity = Identity(self.state / "identity")
+        missing = [key for key in PROVISIONING if key not in config]
+        if missing and not self.identity.exists():
+            raise ValueError(f"no device certificate, and missing fields to enroll: {missing}")
+        self.can_renew = not missing
+        self.renew_attempt = 0
+        self.next_renewal = 0.0  # monotonic time of the next renewal attempt
+        self.just_renewed = False
         self.pending_file = self.state / "pending_batch.json"
         self.topics = {
             "telemetry": f"devices/{self.device_id}/telemetry",
@@ -275,9 +362,15 @@ class Gateway:
         self.installer.start()
         attempt = 0
         while not self.stopping:
+            if not self.identity.exists():
+                self.enroll()
+                continue
             try:
                 client = self.connect()
             except ConnectFailed as error:
+                if self.just_renewed and not isinstance(error.__cause__, ConnectionRefusedError):
+                    self.roll_back(str(error))
+                    continue
                 cap = min(self.config["backoff_max"], self.config["backoff_base"] * 2**attempt)
                 delay = cap if bug("no-jitter") else random.uniform(0, cap)
                 log("mqtt_connect_failed", "warning", reason=str(error), attempt=attempt,
@@ -286,7 +379,10 @@ class Gateway:
                 self.offline(delay)
                 continue
             attempt = 0
+            self.just_renewed = False
             reason = self.serve(client)
+            if reason == "renewed":
+                continue  # connect again at once, with the new certificate
             if not self.stopping:
                 # Wait a little before reconnecting, so that a broker that
                 # accepts and then drops every connection is not flooded.
@@ -301,11 +397,13 @@ class Gateway:
     def connect(self) -> mqtt.Client:
         """Connect to the broker, and return once it has accepted the connection."""
         self.trim_spool()
+        identity = self.identity.path
         try:
-            broker = json.loads((self.identity / "mqtt.json").read_text())
+            broker = json.loads((identity / "mqtt.json").read_text())
             context = ssl.create_default_context(cafile=self.config["ca_file"])
             context.check_hostname = not bug("no-hostname-check")
-            context.load_cert_chain(self.identity / "device.crt", self.identity / "device.key")
+            context.load_cert_chain(identity / "device.crt", identity / "device.key")
+            self.identity.load()
         except (OSError, ValueError, ssl.SSLError) as error:
             raise ConnectFailed(f"no usable identity: {error}") from error
 
@@ -363,6 +461,9 @@ class Gateway:
                 return self.lost_reason
             self.handle_commands()
             self.publish_replies(client)
+            if self.renewal_due() and self.renew():
+                client.disconnect()
+                return "renewed"
             if in_flight and in_flight[0] in self.acked:
                 mid, batch_id, names = in_flight
                 self.spool.delete(names)
@@ -454,6 +555,145 @@ class Gateway:
             )
         retain = not bug("status-not-retained")
         return client.publish(self.topics["status"], json.dumps(status), qos=1, retain=retain)
+
+    # Provisioning
+
+    def enroll(self) -> None:
+        """Get a device certificate with the factory identity. Returns once
+        enrolled, or when the gateway stops."""
+        key, csr = new_key_and_csr(self.device_id)
+        attempt = 0
+        while not self.stopping:
+            try:
+                response = self.provision(
+                    "/v1/enroll", csr, self.config["factory_cert"], self.config["factory_key"]
+                )
+                chain, broker = self.check_provisioned(response, key, need_broker=True)
+            except ProvisioningRejected as error:
+                delay = self.config["backoff_max"]
+                log("enrollment_rejected", "warning", reason=str(error), status=error.status,
+                    delay=delay)  # fmt: skip
+                self.offline(delay)
+                continue
+            except ProvisioningFailed as error:
+                cap = min(self.config["backoff_max"], self.config["backoff_base"] * 2**attempt)
+                delay = cap if bug("no-jitter") else random.uniform(0, cap)
+                log("enrollment_failed", "warning", reason=str(error), attempt=attempt,
+                    delay=round(delay, 3))  # fmt: skip
+                attempt += 1
+                self.offline(delay)
+                continue
+            self.identity.store(key, chain, broker)
+            log("enrolled", certificate_expires=self._certificate_expires())
+            return
+
+    def renewal_due(self) -> bool:
+        if not self.can_renew or self.identity.not_after is None:
+            return False
+        if time.monotonic() < self.next_renewal:
+            return False
+        now = time.time()
+        if bug("late-renewal"):
+            return now >= self.identity.not_after
+        lifetime = self.identity.not_after - self.identity.not_before
+        return self.identity.not_after - now < self.config["renew_fraction"] * lifetime
+
+    def renew(self) -> bool:
+        """Get a new certificate with a new key. Return True if it is stored."""
+        key, csr = new_key_and_csr(self.device_id)
+        identity = self.identity.path
+        try:
+            response = self.provision(
+                "/v1/renew", csr, identity / "device.crt", identity / "device.key"
+            )
+            chain, broker = self.check_provisioned(response, key, need_broker=False)
+        except ProvisioningFailed as error:
+            cap = min(self.config["backoff_max"],
+                      self.config["backoff_base"] * 2**self.renew_attempt)  # fmt: skip
+            delay = random.uniform(0, cap)
+            log("renewal_failed", "warning", reason=str(error), attempt=self.renew_attempt,
+                delay=round(delay, 3))  # fmt: skip
+            self.renew_attempt += 1
+            self.next_renewal = time.monotonic() + delay
+            return False
+        self.identity.back_up()
+        self.identity.store(key, chain, broker)
+        self.renew_attempt = 0
+        self.just_renewed = True
+        log("renewed", certificate_expires=self._certificate_expires())
+        return True
+
+    def roll_back(self, reason: str) -> None:
+        """The broker rejected the new certificate: use the previous one."""
+        self.just_renewed = False
+        if bug("no-rollback"):
+            return
+        self.identity.restore()
+        # The previous certificate still needs renewing, but not at once.
+        self.next_renewal = time.monotonic() + self.config["backoff_max"]
+        log("renewal_rolled_back", "warning", reason=reason,
+            certificate_expires=self._certificate_expires())  # fmt: skip
+
+    def provision(self, path: str, csr: bytes, certfile: Any, keyfile: Any) -> dict[str, Any]:
+        """Send a CSR to the provisioning service, and return its JSON reply."""
+        parts = urlsplit(self.config["provisioning_url"].rstrip("/") + path)
+        try:
+            context = ssl.create_default_context(cafile=self.config["ca_file"])
+            context.check_hostname = not bug("no-hostname-check")
+            context.load_cert_chain(certfile, keyfile)
+            connection = http.client.HTTPSConnection(
+                parts.hostname, parts.port or 443, context=context,
+                timeout=self.config["http_timeout"],
+            )  # fmt: skip
+            try:
+                connection.request(
+                    "POST", parts.path, body=csr, headers={"Content-Type": "application/pkcs10"}
+                )
+                response = connection.getresponse()
+                body = response.read()
+            finally:
+                connection.close()
+        except ssl.SSLCertVerificationError as error:
+            raise ProvisioningFailed(f"certificate verification failed: {error.verify_message}")
+        except (OSError, http.client.HTTPException) as error:
+            raise ProvisioningFailed(f"{type(error).__name__}: {error}") from error
+        if 400 <= response.status < 500:
+            raise ProvisioningRejected(response.status, response.reason)
+        if response.status != 200:
+            raise ProvisioningFailed(f"{response.status} {response.reason}")
+        try:
+            reply = json.loads(body)
+            if not isinstance(reply, dict):
+                raise ValueError("not a JSON object")
+        except ValueError as error:
+            raise ProvisioningFailed(f"invalid reply: {error}") from error
+        return reply
+
+    def check_provisioned(
+        self, reply: dict[str, Any], key: ec.EllipticCurvePrivateKey, *, need_broker: bool
+    ) -> tuple[bytes, dict[str, Any] | None]:
+        """Check that the certificate is for this key and device."""
+        try:
+            chain = reply["certificate"].encode()
+            cert = x509.load_pem_x509_certificate(chain)
+        except (KeyError, AttributeError, ValueError) as error:
+            raise ProvisioningFailed(f"no usable certificate in the reply: {error}") from error
+        raw = serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        if cert.public_key().public_bytes(*raw) != key.public_key().public_bytes(*raw):
+            raise ProvisioningFailed("the certificate is not for the gateway's key")
+        names = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+        if not names or names[0].value != self.device_id:
+            raise ProvisioningFailed(f"the certificate is not for {self.device_id}")
+        broker = reply.get("mqtt")
+        if broker is None and not need_broker:
+            return chain, None
+        if (
+            not isinstance(broker, dict)
+            or not isinstance(broker.get("host"), str)
+            or not isinstance(broker.get("port"), int)
+        ):
+            raise ProvisioningFailed("the reply has no valid broker address")
+        return chain, {"host": broker["host"], "port": broker["port"]}
 
     # Commands
 
@@ -668,7 +908,7 @@ class Gateway:
     def https_context(self) -> ssl.SSLContext:
         context = ssl.create_default_context(cafile=self.config["ca_file"])
         context.check_hostname = not bug("no-hostname-check")
-        context.load_cert_chain(self.identity / "device.crt", self.identity / "device.key")
+        context.load_cert_chain(self.identity.path / "device.crt", self.identity.path / "device.key")
         return context
 
     def wait(self, delay: float) -> None:
@@ -712,7 +952,7 @@ class Gateway:
 
     def _certificate_expires(self) -> str | None:
         try:
-            pem = (self.identity / "device.crt").read_bytes()
+            pem = (self.identity.path / "device.crt").read_bytes()
         except FileNotFoundError:
             return None
         expires = x509.load_pem_x509_certificate(pem).not_valid_after_utc
@@ -758,7 +998,7 @@ def main() -> int:
     parser.add_argument("--config", required=True, type=Path)
     args = parser.parse_args()
 
-    unknown = BUGS - STAGE_1_BUGS - STAGE_2_BUGS
+    unknown = BUGS - STAGE_1_BUGS - STAGE_2_BUGS - STAGE_3_BUGS
     if unknown:
         log("config_invalid", "error", reason=f"unknown bugs: {sorted(unknown)}")
         return 2
