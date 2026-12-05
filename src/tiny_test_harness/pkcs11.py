@@ -49,8 +49,13 @@ def find_provider() -> str:
     """The path of OpenSSL's pkcs11-provider module."""
     import glob
 
-    for pattern in ("/usr/lib/*/ossl-modules/pkcs11.so", "/usr/lib*/ossl-modules/pkcs11.so",
-                    "/usr/local/lib*/ossl-modules/pkcs11.so", "/opt/homebrew/lib/ossl-modules/pkcs11.dylib"):  # fmt: skip
+    patterns = (
+        "/usr/lib/*/ossl-modules/pkcs11.so",
+        "/usr/lib*/ossl-modules/pkcs11.so",
+        "/usr/local/lib*/ossl-modules/pkcs11.so",
+        "/opt/homebrew/lib/ossl-modules/pkcs11.dylib",
+    )
+    for pattern in patterns:
         found = glob.glob(pattern)
         if found:
             return found[0]
@@ -143,8 +148,7 @@ class SoftToken(Channel):
         self.label = label
         self.config_file = self.workdir / "softhsm2.conf"
         self.config_file.write_text(
-            f"directories.tokendir = {self.workdir / 'objects'}\nobjectstore.backend = file\n"
-            "log.level = ERROR\n"
+            f"directories.tokendir = {self.workdir / 'objects'}\nobjectstore.backend = file\nlog.level = ERROR\n"
         )
         self.pin = secrets.token_hex(8)
         so_pin = secrets.token_hex(8)
@@ -257,9 +261,12 @@ def _list(session: Any) -> list[dict[str, Any]]:
     for obj in session.get_objects():
         kind = get(obj, Attribute.CLASS)
         entry: dict[str, Any] = {
-            "class": {ObjectClass.PRIVATE_KEY: "private_key", ObjectClass.PUBLIC_KEY: "public_key",
-                      ObjectClass.CERTIFICATE: "certificate", ObjectClass.DATA: "data",
-                      }.get(kind, str(kind)),  # fmt: skip
+            "class": {
+                ObjectClass.PRIVATE_KEY: "private_key",
+                ObjectClass.PUBLIC_KEY: "public_key",
+                ObjectClass.CERTIFICATE: "certificate",
+                ObjectClass.DATA: "data",
+            }.get(kind, str(kind)),  # fmt: skip
             "label": get(obj, Attribute.LABEL),
             "id": (get(obj, Attribute.ID) or b"").hex(),
         }

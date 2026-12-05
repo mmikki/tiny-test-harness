@@ -8,12 +8,20 @@ a connection, refusing or losing a SUBACK, or sending packets unprompted.
 
 from __future__ import annotations
 
+import itertools
+
 from tiny_test_harness.mqtt_codec import Packet
 
 from .conftest import TEST_CONFIG
 from .helpers import (
-    COMMANDS, DEVICE_ID, STATUS, collect_batches, send_command, wait_for_reply,
-    wait_until_online, write_readings,
+    COMMANDS,
+    DEVICE_ID,
+    STATUS,
+    collect_batches,
+    send_command,
+    wait_for_reply,
+    wait_until_online,
+    write_readings,
 )  # fmt: skip
 
 NOT_AUTHORIZED = 0x87
@@ -107,8 +115,9 @@ def test_t25_after_six_failures_the_gateway_reconnects(gateway, mqtt_proxy, clou
 
     # The retries wait as logged, measured from the SUBSCRIBE packets.
     subscribes = mqtt_proxy.packets("SUBSCRIBE")[:attempts]
-    gaps = [b.record.mono_time - a.record.mono_time for a, b in zip(subscribes, subscribes[1:])]
-    for attempt, (gap, failure) in enumerate(zip(gaps, failures)):
+    gaps = [b.record.mono_time - a.record.mono_time for a, b in itertools.pairwise(subscribes)]
+    # The last failure has no retry after it, so there is one gap fewer.
+    for attempt, (gap, failure) in enumerate(zip(gaps, failures, strict=False)):
         cap = min(TEST_CONFIG["backoff_max"], TEST_CONFIG["backoff_base"] * 2**attempt)
         assert failure["delay"] <= cap
         assert failure["delay"] - 0.01 <= gap <= failure["delay"] + 0.3, (attempt, gap, failure["delay"])
@@ -179,5 +188,5 @@ def test_t29_server_keep_alive_overrides_the_configured_one(gateway, mqtt_proxy,
     wait_for_status(cloud, state="online")
     # Idle now: the gateway must ping every second, not every keepalive (5 s).
     pings = [mqtt_proxy.wait_for_packet("PINGREQ", sender="client", timeout=3) for _ in range(3)]
-    gaps = [b.record.mono_time - a.record.mono_time for a, b in zip(pings, pings[1:])]
+    gaps = [b.record.mono_time - a.record.mono_time for a, b in itertools.pairwise(pings)]
     assert all(0.7 <= gap <= 1.5 for gap in gaps), gaps

@@ -10,7 +10,13 @@ import time
 import pytest
 
 from tiny_test_harness import (
-    Directory, DutProcess, ExpectationFailed, HarnessError, Journal, TcpProxy, expect_data_at_most,
+    Directory,
+    DutProcess,
+    ExpectationFailed,
+    HarnessError,
+    Journal,
+    TcpProxy,
+    expect_data_at_most,
 )  # fmt: skip
 from tiny_test_harness.files import MAX_CONTENT_BYTES
 from tiny_test_harness.journal import Record
@@ -125,9 +131,7 @@ def test_changes_made_by_others_are_seen_and_large_files_are_truncated(journal, 
         assert directory.names() == ["big.json"]
 
 
-def test_a_file_the_test_replaces_and_the_dut_deletes_at_once_is_still_recorded(
-    journal, tmp_path, monkeypatch
-):
+def test_a_file_the_test_replaces_and_the_dut_deletes_at_once_is_still_recorded(journal, tmp_path, monkeypatch):
     with Directory(journal, tmp_path, name="dir", poll_interval=60) as directory:
         directory.write("a.json", {"v": 1})
         directory.wait_for_change("a.json", "created")

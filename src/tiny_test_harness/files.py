@@ -117,14 +117,10 @@ class Directory(Channel):
 
         attributes = {"name": name, "atomic": atomic}
         if not atomic:
-            return self._action(
-                lambda: target.write_bytes(content), "file.write", attributes, content
-            )
+            return self._action(lambda: target.write_bytes(content), "file.write", attributes, content)
         temporary = target.with_name(f".{name}.tmp")
         temporary.write_bytes(content)
-        return self._action(
-            lambda: temporary.replace(target), "file.write", attributes, content
-        )
+        return self._action(lambda: temporary.replace(target), "file.write", attributes, content)
 
     def delete(self, name: str) -> Record:
         return self._action(self._file(name).unlink, "file.delete", {"name": name})
@@ -133,9 +129,7 @@ class Directory(Channel):
         """Return the names of the matching files that exist now."""
         return sorted(self._scan())
 
-    def wait_for_changes(
-        self, names: Iterable[str], change: str, timeout: float = DEFAULT_TIMEOUT
-    ) -> list[FileChange]:
+    def wait_for_changes(self, names: Iterable[str], change: str, timeout: float = DEFAULT_TIMEOUT) -> list[FileChange]:
         """Wait until each named file has changed in this way, in any order.
 
         The time limit applies to the whole wait. Returns the changes in the
@@ -146,12 +140,7 @@ class Directory(Channel):
         names = list(names)
         found = self._all(
             "change",
-            {
-                f"file {n} {change}": (
-                    lambda r, n=n: r.type == f"file.{change}" and r.attributes["name"] == n
-                )
-                for n in names
-            },
+            {f"file {n} {change}": _changed(n, change) for n in names},
             timeout,
         )
         changes = [FileChange(found[f"file {n} {change}"]) for n in names]
@@ -184,9 +173,7 @@ class Directory(Channel):
         self._result(True, what, record)
         return FileChange(record)
 
-    def expect_no_change(
-        self, name: str | None = None, change: str | None = None, *, duration: float
-    ) -> None:
+    def expect_no_change(self, name: str | None = None, change: str | None = None, *, duration: float) -> None:
         """Fail if a matching change is observed within `duration` seconds.
 
         Changes already observed, but not yet returned by wait_for_change(),
@@ -307,9 +294,7 @@ class Directory(Channel):
                 self._observed("modified", name, replaced=before[0] != now[0])
         self._known = current
 
-    def _observed(
-        self, change: str, name: str, content: bytes | None = None, **attributes: Any
-    ) -> None:
+    def _observed(self, change: str, name: str, content: bytes | None = None, **attributes: Any) -> None:
         attributes = {"name": name, **attributes}
         if change != "deleted" and content is None:
             try:
@@ -328,3 +313,8 @@ class Directory(Channel):
             attributes=attributes,
             body=content,
         )
+
+
+def _changed(name: str, change: str) -> Callable[[Record], bool]:
+    """Match a record of this change to the file `name`."""
+    return lambda r: r.type == f"file.{change}" and r.attributes["name"] == name

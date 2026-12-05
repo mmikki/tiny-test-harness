@@ -1,6 +1,8 @@
 # Test environment: Python, Mosquitto and the project's dependencies.
 # Run tests with scripts/podman-test.sh, which mounts the repository at /work.
-FROM docker.io/library/python:3.13-slim-trixie
+# The Python version can be chosen: --build-arg PYTHON=3.11 (CI tests 3.11 to 3.13).
+ARG PYTHON=3.13
+FROM docker.io/library/python:${PYTHON}-slim-trixie
 
 # Tests start their own brokers, so the Mosquitto service is never started.
 #

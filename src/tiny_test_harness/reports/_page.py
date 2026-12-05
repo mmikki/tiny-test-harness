@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from html import escape
 
 FONTS = (
@@ -103,12 +104,12 @@ def page(title: str, eyebrow: str, heading: str, lede: str, body: str) -> str:
         '<meta name="claude:viewport-fit-sides" content="cover">\n'
         f"{FONTS}\n<style>{CSS}</style>\n"
         f'<div class="wrap">\n<header><div class="eyebrow">{escape(eyebrow)}</div>'
-        f"<h1>{escape(heading)}</h1><p class=\"lede\">{lede}</p></header>\n{body}\n</div>\n"
+        f'<h1>{escape(heading)}</h1><p class="lede">{lede}</p></header>\n{body}\n</div>\n'
         f"{TOOLTIP_JS}"
     )
 
 
-def table(headers: list[str], rows: list[list[str]], numeric: set[int] = frozenset()) -> str:
+def table(headers: list[str], rows: list[list[str]], numeric: Collection[int] = ()) -> str:
     """An HTML table. Cells are already escaped HTML."""
     head = "".join(f'<th class="{"n" if i in numeric else ""}">{h}</th>' for i, h in enumerate(headers))
     body = "".join(

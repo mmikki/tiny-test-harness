@@ -73,8 +73,11 @@ def expect_sequence(
             limits.append((start_time + total, f"{total:g} s of the start (total)"))
         deadline, limit_text = min(limits) if limits else (time.monotonic() + timeout, None)
 
+        def wanted(r: Record, selector: dict[str, Any] = s.selector) -> bool:
+            return r.kind != "result" and selectors.matches(r, selector)
+
         record = journal.wait(
-            lambda r: r.kind != "result" and selectors.matches(r, s.selector),
+            wanted,
             after=after,
             timeout=max(0.0, deadline - time.monotonic()),
         )

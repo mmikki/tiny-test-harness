@@ -13,10 +13,15 @@ import pytest
 
 from tiny_test_harness import ExpectationFailed, HarnessError
 from tiny_test_harness import pkcs11 as pkcs11_module
-from tiny_test_harness import tls_hello
 from tiny_test_harness.pkcs11 import SoftToken, TokenObject, uri_attribute
 from tiny_test_harness.tls_hello import (
-    MAX_HELLO, ClientHello, HelloReader, NotTls, parse_client_hello, parse_server_hello, peek_client_hello,
+    MAX_HELLO,
+    ClientHello,
+    HelloReader,
+    NotTls,
+    parse_client_hello,
+    parse_server_hello,
+    peek_client_hello,
 )  # fmt: skip
 
 

@@ -70,7 +70,11 @@ def grid(runs: list[_dataset.Run], tests: list[str]) -> str:
             tip = f"{short_name(test_id)}\n{run.label} · {run.path.name}\n{outcome}"
             if test and test.message:
                 tip += "\n" + test.message.strip().splitlines()[0][:160]
-            stroke = ' style="fill:var(--bg);stroke:var(--line)"' if outcome == "missing" else f' style="fill:var({_COLORS[outcome]})"'
+            stroke = (
+                ' style="fill:var(--bg);stroke:var(--line)"'
+                if outcome == "missing"
+                else f' style="fill:var({_COLORS[outcome]})"'
+            )
             out.append(f'<rect data-tip="{escape(tip)}" tabindex="0" x="{cx}" y="{y}" width="{cell_w}" '
                        f'height="{cell_h}" rx="2"{stroke}/>')  # fmt: skip
         if failures:
@@ -114,10 +118,14 @@ def render(runs: list[_dataset.Run]) -> str:
         chip = '<span class="chip warn">also in clean runs</span> ' if CLEAN in labels else ""
         drill = (f"python -m tiny_test_harness.reports.sequence {run.path.name} "
                  f"{test_id.split('::')[-1].split('[')[0]}")  # fmt: skip
-        cluster_rows.append([
-            escape(short_name(test_id).split(" ")[0]), str(len(items)), chip + where,
-            f'<span class="mono">{escape(sig)}</span><br><span class="mono" style="color:var(--muted)">{escape(drill)}</span>',
-        ])
+        cluster_rows.append(
+            [
+                escape(short_name(test_id).split(" ")[0]),
+                str(len(items)),
+                chip + where,
+                f'<span class="mono">{escape(sig)}</span><br><span class="mono" style="color:var(--muted)">{escape(drill)}</span>',
+            ]
+        )
 
     duration_rows = []
     for test_id in tests:
@@ -136,9 +144,11 @@ def render(runs: list[_dataset.Run]) -> str:
         described[run.label].append(run)
     run_rows = []
     for label, label_runs in described.items():
-        def values(key: str) -> str:  # noqa: E306
-            found = sorted({str(r.metadata.get(key))[:12] for r in label_runs if r.metadata.get(key)})
+
+        def values(key: str, runs: list = label_runs) -> str:  # noqa: E306
+            found = sorted({str(r.metadata.get(key))[:12] for r in runs if r.metadata.get(key)})
             return escape(", ".join(found)) if found else "–"
+
         run_rows.append([escape(label), str(len(label_runs)), values("dut_version"), values("commit"),
                          values("host"), "metadata" if any(r.metadata for r in label_runs) else "file name"])  # fmt: skip
 
@@ -161,26 +171,26 @@ def render(runs: list[_dataset.Run]) -> str:
         '<span><i style="background:var(--ink)"></i>did not finish</span></div>'
     )
     body = (
-        tiles
-        + '<section class="card"><h2>Every test in every run</h2>'
-        "<p class=\"lede\">One column per run, grouped by the bug injected into the gateway. A red cell in the "
+        tiles + '<section class="card"><h2>Every test in every run</h2>'
+        '<p class="lede">One column per run, grouped by the bug injected into the gateway. A red cell in the '
         "clean group is a flaky test; a red column under a bug shows which tests catch it.</p>"
-        + legend + f'<div class="scroll">{grid(runs, tests)}</div></section>'
+        + legend
+        + f'<div class="scroll">{grid(runs, tests)}</div></section>'
         + '<section class="card"><h2>Which tests catch each bug</h2>'
-        "<p class=\"lede\">Failures that clean runs also show at a similar rate are left out.</p>"
+        '<p class="lede">Failures that clean runs also show at a similar rate are left out.</p>'
         + _page.table(["Bug", "", "Caught by (runs failed)"], caught_rows)
         + "</section>"
         + '<section class="card"><h2>Why tests failed</h2>'
-        "<p class=\"lede\">Failures grouped by test and by the first line of their message, with numbers "
+        '<p class="lede">Failures grouped by test and by the first line of their message, with numbers '
         "and paths replaced. The command below each draws the first failing run.</p>"
         + _page.table(["Test", "Runs", "Labels", "Message"], cluster_rows, {1})
         + "</section>"
         + '<section class="card"><h2>What the runs tested</h2>'
-        "<p class=\"lede\">From each run's metadata. Runs recorded before metadata existed are labelled by their file name.</p>"
+        '<p class="lede">From each run\'s metadata. Runs recorded before metadata existed are labelled by their file name.</p>'
         + _page.table(["Label", "Runs", "Device version", "Commit", "Host", "Label from"], run_rows, {1})
         + "</section>"
         + '<section class="card"><h2>How much test durations vary</h2>'
-        "<p class=\"lede\">Whole-test durations in clean runs that passed. Spread is (max − min) / median; "
+        '<p class="lede">Whole-test durations in clean runs that passed. Spread is (max − min) / median; '
         "a large spread points at timing that depends on jitter or on the machine.</p>"
         + _page.table(["Test", "Min", "Median", "Max", "Spread"], duration_rows, {1, 2, 3})
         + "</section>"

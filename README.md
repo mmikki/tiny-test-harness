@@ -100,7 +100,7 @@ The pytest plugin records every run in `harness.db`. To see the latest run's
 tests and records:
 
 ```sh
-podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test python -m tiny_test_harness
+podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 python -m tiny_test_harness
 ```
 
 ## Sample applications

@@ -116,9 +116,7 @@ class Mosquitto(Channel):
                 lines = [r.attributes["line"] for r in self.log_lines()][-10:]
                 raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines))
             time.sleep(0.01)
-        return self.journal.append(
-            "lifecycle", "broker.started", channel=self.name, attributes={"port": self.port}
-        )
+        return self.journal.append("lifecycle", "broker.started", channel=self.name, attributes={"port": self.port})
 
     def stop(self) -> Record:
         """Stop the broker cleanly, so it saves its persistent state.
@@ -250,7 +248,8 @@ class MqttClient(Channel):
         )
         if ssl_context:
             self._client.tls_set_context(ssl_context)
-        self._client.reconnect_delay_set(min_delay=0.05, max_delay=0.5)
+        # The stubs say int, but paho takes fractions of a second, and tests need them.
+        self._client.reconnect_delay_set(min_delay=0.05, max_delay=0.5)  # type: ignore[arg-type]
         self._client.on_connect = self._guard(self._on_connect)
         self._client.on_subscribe = self._guard(self._on_subscribe)
         self._client.on_message = self._guard(self._on_message)
@@ -276,9 +275,7 @@ class MqttClient(Channel):
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def publish(
-        self, topic: str, payload: bytes | str | Any, *, qos: int = 1, retain: bool = False
-    ) -> Record:
+    def publish(self, topic: str, payload: bytes | str | Any, *, qos: int = 1, retain: bool = False) -> Record:
         """Publish a message, and wait until the broker has it.
 
         The message is recorded when it is handed to the MQTT library, before
@@ -309,9 +306,7 @@ class MqttClient(Channel):
         except (RuntimeError, ValueError):
             pass
         if not info.is_published():
-            self.journal.append(
-                "lifecycle", "mqtt.publish_failed", channel=self.name, related_to=record.seq
-            )
+            self.journal.append("lifecycle", "mqtt.publish_failed", channel=self.name, related_to=record.seq)
             raise HarnessError(f"{self.name}: the broker did not take the message to {topic}")
         return record
 
@@ -396,8 +391,4 @@ def _free_port() -> int:
 
 def _running(channel: str) -> Callable[[Record], bool]:
     """Match Mosquitto's log line that says it accepts connections."""
-    return lambda r: (
-        r.channel == channel
-        and r.type == "log.text"
-        and r.attributes["line"].endswith(" running")
-    )
+    return lambda r: r.channel == channel and r.type == "log.text" and r.attributes["line"].endswith(" running")

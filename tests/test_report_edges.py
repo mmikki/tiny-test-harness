@@ -17,8 +17,7 @@ from cryptography.x509.oid import NameOID
 
 from tiny_test_harness.journal import Journal, Record
 from tiny_test_harness.pki import CertificateAuthority
-from tiny_test_harness.reports import _charts, _dataset, _db, _page, coverage, performance, sequence
-from tiny_test_harness.reports import stability, timing
+from tiny_test_harness.reports import _charts, _dataset, _db, _page, coverage, performance, sequence, stability, timing
 
 GALLERY = "tests/test_gallery.py::test_t42_every_kind_of_record[v1]"
 
@@ -82,7 +81,8 @@ def gallery(tmp_path):
       attributes={"versions": ["TLS 1.3"], "ciphers": ["TLS_AES_256_GCM_SHA384"], "groups": ["x25519"],
                   "key_shares": [], "signature_algorithms": [], "server_name": "localhost", "alpn": []})  # fmt: skip
     a("lifecycle", "tls.server_hello", channel="link", connection_id="link-1", direction="outbound",
-      attributes={"version": "TLS 1.3", "cipher": "TLS_AES_256_GCM_SHA384", "group": "x25519", "hello_retry": True})  # fmt: skip
+      attributes={"version": "TLS 1.3", "cipher": "TLS_AES_256_GCM_SHA384", "group": "x25519",
+                  "hello_retry": True})  # fmt: skip
     a("lifecycle", "tcp.refused", channel="link", connection_id="link-2")
     a("lifecycle", "tcp.upstream_failed", channel="link", connection_id="link-3", attributes={"error": "refused"})
     a("lifecycle", "tcp.closed", channel="link", connection_id="link-1",
@@ -276,7 +276,8 @@ def runs_dir(tmp_path):
              {ids[0]: 3.0, ids[1]: 2.1})  # fmt: skip
     make_run(directory, "bug-a-0", "bug-a", {**passed, ids[0]: ("failed", "AssertionError: wrong 42"),
                                              ids[1]: ("unfinished", None), ids[3]: ("missing", None)}, {})  # fmt: skip
-    make_run(directory, "bug-b-0", "bug-b", {**passed, ids[2]: ("failed", "AssertionError: /tmp/abc/x 0xdeadbeef01 took 1.5 s")}, {})  # fmt: skip
+    same_failure = ("failed", "AssertionError: /tmp/abc/x 0xdeadbeef01 took 1.5 s")
+    make_run(directory, "bug-b-0", "bug-b", {**passed, ids[2]: same_failure}, {})
     return directory
 
 

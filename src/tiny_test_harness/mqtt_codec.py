@@ -452,7 +452,7 @@ class Decoder:
         if self.broken:
             return []
         self.buffer += data
-        packets = []
+        packets: list[Packet] = []
         while len(self.buffer) >= 2:
             length, size = 0, 0
             for i in range(1, 5):

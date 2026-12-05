@@ -213,9 +213,7 @@ def parse_client_hello(data: bytes) -> dict[str, Any]:
         "ciphers": _names(ciphers, CIPHERS),
         "groups": _names(_u16s(_Reader(ext[10]).vector(2)) if 10 in ext else [], GROUPS),
         "key_shares": _names(key_shares, GROUPS),
-        "signature_algorithms": _names(
-            _u16s(_Reader(ext[13]).vector(2)) if 13 in ext else [], SIGNATURES
-        ),
+        "signature_algorithms": _names(_u16s(_Reader(ext[13]).vector(2)) if 13 in ext else [], SIGNATURES),
         "server_name": server_name,
         "alpn": alpn,
     }

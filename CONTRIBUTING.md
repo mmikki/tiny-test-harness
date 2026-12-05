@@ -15,6 +15,17 @@ scripts/podman-test.sh                       # all tests
 scripts/podman-test.sh tests/test_mqtt.py    # some of them; arguments go to pytest
 scripts/coverage.sh                          # the harness's coverage, with the 90% gate
 GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway   # keys in a token
+PYTHON=3.11 scripts/podman-test.sh           # another Python version (3.11 to 3.13)
+scripts/check-package.sh                     # build the package, install it, run a smoke test
+```
+
+**Style and types.** The code is formatted and linted with ruff, and type
+checked with mypy. The configuration is in `pyproject.toml`, and CI checks
+both:
+
+```sh
+podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 \
+    sh -c "ruff format src tests examples scripts && ruff check src tests examples scripts && mypy"
 ```
 
 **Coverage.** A change to the harness must keep every module at 90% line and

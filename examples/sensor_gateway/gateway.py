@@ -74,7 +74,7 @@ def _openssl_config() -> str | None:
     if policy:
         with open(os.path.join(here, "tls.cnf")) as file:
             policy_text = file.read()
-        text += policy_text[policy_text.index("[gateway_ssl]"):]
+        text += policy_text[policy_text.index("[gateway_ssl]") :]
     os.makedirs(config["state_dir"], exist_ok=True)
     path = os.path.join(config["state_dir"], "openssl.cnf")
     with open(path, "w") as file:
@@ -105,18 +105,18 @@ import uuid
 import warnings
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
-from paho.mqtt.packettypes import PacketTypes
-from paho.mqtt.reasoncodes import ReasonCode
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 
 VERSION = "1.0.0"
 
@@ -181,7 +181,7 @@ _log_lock = threading.Lock()
 
 def log(event: str, level: str = "info", **fields: Any) -> None:
     """Write one event of the log contract to stderr, as one line."""
-    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    now = datetime.now(UTC).isoformat(timespec="milliseconds")
     line = {"time": now.replace("+00:00", "Z"), "level": level, "event": event, **fields}
     with _log_lock:  # the installer thread logs too
         sys.stderr.write(json.dumps(line) + "\n")
@@ -417,9 +417,7 @@ def _openssl(*arguments: str) -> bytes:
 
 
 def _spki(public_key: Any) -> bytes:
-    return public_key.public_bytes(
-        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
+    return public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
 URI_BEGIN, URI_END = "-----BEGIN PKCS#11 PROVIDER URI-----", "-----END PKCS#11 PROVIDER URI-----"
@@ -503,9 +501,7 @@ class Spool:
             return sorted(
                 e.name
                 for e in entries
-                if e.name.endswith(".json")
-                and not e.name.startswith(".")
-                and e.is_file(follow_symlinks=False)
+                if e.name.endswith(".json") and not e.name.startswith(".") and e.is_file(follow_symlinks=False)
             )
 
     def load(self, name: str) -> dict[str, Any] | None:
@@ -643,9 +639,7 @@ class Gateway:
         except (OSError, ValueError, ssl.SSLError) as error:
             raise ConnectFailed(f"no usable identity: {error}") from error
 
-        client = mqtt.Client(
-            mqtt.CallbackAPIVersion.VERSION2, client_id=self.device_id, protocol=mqtt.MQTTv5
-        )
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.device_id, protocol=mqtt.MQTTv5)
         client.tls_set_context(context)
         client.connect_timeout = self.config["connect_timeout"]
         client.will_set(self.topics["status"], json.dumps({"state": "offline"}), qos=1, retain=True)
@@ -914,9 +908,7 @@ class Gateway:
         key = self.keys.new(self.device_id)
         identity = self.identity.path
         try:
-            response = self.provision(
-                "/v1/renew", key.csr, identity / "device.crt", identity / "device.key"
-            )
+            response = self.provision("/v1/renew", key.csr, identity / "device.crt", identity / "device.key")
             chain, broker = self.check_provisioned(response, key, need_broker=False)
         except ProvisioningFailed as error:
             self.keys.discard(key.pem)
@@ -963,15 +955,13 @@ class Gateway:
                 timeout=self.config["http_timeout"],
             )  # fmt: skip
             try:
-                connection.request(
-                    "POST", parts.path, body=csr, headers={"Content-Type": "application/pkcs10"}
-                )
+                connection.request("POST", parts.path, body=csr, headers={"Content-Type": "application/pkcs10"})
                 response = connection.getresponse()
                 body = response.read()
             finally:
                 connection.close()
         except ssl.SSLCertVerificationError as error:
-            raise ProvisioningFailed(f"certificate verification failed: {error.verify_message}")
+            raise ProvisioningFailed(f"certificate verification failed: {error.verify_message}") from error
         except (OSError, http.client.HTTPException) as error:
             raise ProvisioningFailed(f"{type(error).__name__}: {error}") from error
         if 400 <= response.status < 500:
@@ -1134,9 +1124,7 @@ class Gateway:
                 break
             except DownloadInterrupted as error:
                 if attempt == DOWNLOAD_ATTEMPTS:
-                    raise InstallFailed(
-                        f"download failed after {attempt} attempts: {error}"
-                    ) from error
+                    raise InstallFailed(f"download failed after {attempt} attempts: {error}") from error
                 if error.delay is None:
                     cap = min(self.config["backoff_max"],
                               self.config["backoff_base"] * 2 ** (attempt - 1))  # fmt: skip
@@ -1215,7 +1203,7 @@ class Gateway:
             if expected is not None and received < int(expected):
                 raise DownloadInterrupted(f"connection closed after {received} of {expected} bytes")
         except ssl.SSLCertVerificationError as error:
-            raise DownloadInterrupted(f"certificate verification failed: {error.verify_message}")
+            raise DownloadInterrupted(f"certificate verification failed: {error.verify_message}") from error
         except (OSError, http.client.HTTPException) as error:
             raise DownloadInterrupted(f"{type(error).__name__}: {error}") from error
         finally:

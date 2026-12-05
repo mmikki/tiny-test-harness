@@ -18,11 +18,13 @@ The device's own performance is in performance.py, from declared latencies.
 from __future__ import annotations
 
 import argparse
+import itertools
 import math
 import statistics
 from collections import defaultdict
 from html import escape
 from pathlib import Path
+from typing import Any
 
 from . import _charts, _dataset, _page
 from ._dataset import CLEAN, TestRun, brief, short_name, test_number
@@ -30,7 +32,7 @@ from ._dataset import CLEAN, TestRun, brief, short_name, test_number
 WAIT = 0.2
 
 
-def measure(test: TestRun) -> dict | None:
+def measure(test: TestRun) -> dict[str, Any] | None:
     records = test.records
     start = next((r for r in records if r.type == "test.call_started"), None)
     end = next((r for r in records if r.type == "test.call_finished"), None)
@@ -38,7 +40,7 @@ def measure(test: TestRun) -> dict | None:
         return None
     observed = [r for r in records if start.seq <= r.seq <= end.seq and r.kind != "result"]
     gaps = []
-    for before, after in zip(observed, observed[1:]):
+    for before, after in itertools.pairwise(observed):
         gap = after.mono_time - before.mono_time
         if gap >= WAIT:
             gaps.append((gap, brief(before), brief(after)))
@@ -89,7 +91,9 @@ def time_budget_chart(rows: list[dict]) -> str:
         out.append(f'<g data-tip="{escape(tip)}" tabindex="0">')
         out.append(f'<rect class="hit" x="0" y="{y}" width="{width}" height="{row_h}"/>')
         name = r["name"] if len(r["name"]) <= 50 else r["name"][:49] + "…"
-        out.append(f'<text x="{label_w - 12}" y="{y + row_h / 2 + 4}" text-anchor="end" font-size="12.5">{escape(name)}</text>')
+        out.append(
+            f'<text x="{label_w - 12}" y="{y + row_h / 2 + 4}" text-anchor="end" font-size="12.5">{escape(name)}</text>'
+        )
         x = label_w
         visible = [(k, c) for k, c in parts if r[k] * scale >= 0.5]
         for j, (key, color) in enumerate(visible):
@@ -105,7 +109,7 @@ def time_budget_chart(rows: list[dict]) -> str:
 
 def render(runs: list[_dataset.Run]) -> str:
     per_test, clean_runs = aggregate(runs)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for test_id in sorted(per_test, key=test_number):
         ms = per_test[test_id]
         body, waiting = med([m["body"] for m in ms]), med([m["waiting"] for m in ms])
@@ -125,7 +129,7 @@ def render(runs: list[_dataset.Run]) -> str:
     # Waits that recur across tests, such as the DUT's start-up, are the best
     # places to shorten the whole suite.
     recurring: dict[tuple[str, str], list[float]] = defaultdict(list)
-    for test_id, ms in per_test.items():
+    for ms in per_test.values():
         per_kind: dict[tuple[str, str], list[float]] = defaultdict(list)
         for m in ms:
             for gap, before, after in m["gaps"]:
@@ -156,21 +160,22 @@ def render(runs: list[_dataset.Run]) -> str:
           f"and <span class=\"mono\">{escape(r['longest'][2])}</span>") if r["longest"] else "–"]
         for r in sorted(rows, key=lambda r: -r["waiting"]) if r["waiting"] >= WAIT
     ]  # fmt: skip
-    body = (
-        tiles
-        + '<section class="card"><h2>Where each test\'s time goes</h2>'
-        "<p class=\"lede\">Median over clean runs. Waiting is time inside the test function when "
+    content = (
+        tiles + '<section class="card"><h2>Where each test\'s time goes</h2>'
+        '<p class="lede">Median over clean runs. Waiting is time inside the test function when '
         f"nothing was recorded for {WAIT:g} s or more: usually a timer in the device that the test has to sit out.</p>"
         '<div class="legend"><span><i style="background:var(--neutral)"></i>setup and teardown</span>'
         '<span><i style="background:var(--s1)"></i>active</span><span><i style="background:var(--s2)"></i>waiting</span></div>'
         f'<div class="scroll">{time_budget_chart(rows)}</div></section>'
         + '<section class="card"><h2>Waits that recur across tests</h2>'
-        "<p class=\"lede\">The same wait in many tests, named by the records before and after it. "
+        '<p class="lede">The same wait in many tests, named by the records before and after it. '
         "Shortening one of these shortens every test that has it.</p>"
         + _page.table(["Waiting between", "Tests", "Time per suite run", "Share of suite"], recurring_rows, {1, 2, 3})
         + "</section>"
         + '<section class="card"><h2>Longest wait in each test</h2>'
-        + _page.table(["Test", "Test function", "Waiting", "Share", "Longest wait (slowest run)"], waste_rows, {1, 2, 3})
+        + _page.table(
+            ["Test", "Test function", "Waiting", "Share", "Longest wait (slowest run)"], waste_rows, {1, 2, 3}
+        )
         + "</section>"
         + '<section class="card"><h2>Reading these numbers</h2><ul class="notes">'
         "<li>Times are when the harness received or sent something, on one machine over loopback.</li>"
@@ -183,7 +188,7 @@ def render(runs: list[_dataset.Run]) -> str:
         f"{len(runs)} runs · {sum(len(r.tests) for r in runs)} test results",
         "Where the test time goes",
         "How long each test takes, and how much of it is spent waiting for the device, from the clean runs.",
-        body,
+        content,
     )
 
 

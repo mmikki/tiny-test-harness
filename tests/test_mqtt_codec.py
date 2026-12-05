@@ -10,7 +10,15 @@ import time
 import pytest
 
 from tiny_test_harness.mqtt_codec import (
-    V5, V311, Decoder, Packet, Session, decode_packet, encode, encode_varint, reason_name,
+    V5,
+    V311,
+    Decoder,
+    Packet,
+    Session,
+    decode_packet,
+    encode,
+    encode_varint,
+    reason_name,
 )  # fmt: skip
 
 
@@ -42,27 +50,62 @@ def test_every_other_packet_type_round_trips():
     cases = {
         V311: [
             Packet("CONNACK", {"session_present": True, "reason_code": 0}),
-            Packet("PUBLISH", {"topic": "a/b", "qos": 2, "packet_id": 7, "retain": True, "dup": True,
-                               "payload": b"\x00\x01"}),  # fmt: skip
+            Packet(
+                "PUBLISH",
+                {"topic": "a/b", "qos": 2, "packet_id": 7, "retain": True, "dup": True, "payload": b"\x00\x01"},
+            ),  # fmt: skip
             Packet("PUBLISH", {"topic": "a/b", "qos": 0, "payload": b""}),
             *[Packet(kind, {"packet_id": 7}) for kind in ("PUBACK", "PUBREC", "PUBREL", "PUBCOMP")],
             Packet("SUBSCRIBE", {"packet_id": 8, "subscriptions": [{"topic_filter": "a/#", "qos": 1}]}),
             Packet("SUBACK", {"packet_id": 8, "reason_codes": [1, 0x80]}),
             Packet("UNSUBSCRIBE", {"packet_id": 9, "topic_filters": ["a/#", "b/+"]}),
             Packet("UNSUBACK", {"packet_id": 9}),
-            Packet("PINGREQ"), Packet("PINGRESP"), Packet("DISCONNECT"),
+            Packet("PINGREQ"),
+            Packet("PINGRESP"),
+            Packet("DISCONNECT"),
         ],
         V5: [
-            Packet("CONNACK", {"session_present": False, "reason_code": 0x87,
-                               "properties": {"reason_string": "no", "maximum_qos": 1}}),  # fmt: skip
-            Packet("PUBLISH", {"topic": "", "qos": 1, "packet_id": 3, "payload": b"x", "properties": {
-                "topic_alias": 2, "subscription_identifier": [1, 300], "correlation_data": b"id",
-                "message_expiry_interval": 10}}),  # fmt: skip
+            Packet(
+                "CONNACK",
+                {
+                    "session_present": False,
+                    "reason_code": 0x87,
+                    "properties": {"reason_string": "no", "maximum_qos": 1},
+                },
+            ),  # fmt: skip
+            Packet(
+                "PUBLISH",
+                {
+                    "topic": "",
+                    "qos": 1,
+                    "packet_id": 3,
+                    "payload": b"x",
+                    "properties": {
+                        "topic_alias": 2,
+                        "subscription_identifier": [1, 300],
+                        "correlation_data": b"id",
+                        "message_expiry_interval": 10,
+                    },
+                },
+            ),  # fmt: skip
             Packet("PUBACK", {"packet_id": 3, "reason_code": 0x10, "properties": {"reason_string": "none"}}),
             Packet("PUBREL", {"packet_id": 3, "reason_code": 0x92}),
-            Packet("SUBSCRIBE", {"packet_id": 4, "properties": {"subscription_identifier": [5]},
-                                 "subscriptions": [{"topic_filter": "c/+", "qos": 2, "no_local": True,
-                                                    "retain_as_published": True, "retain_handling": 2}]}),  # fmt: skip
+            Packet(
+                "SUBSCRIBE",
+                {
+                    "packet_id": 4,
+                    "properties": {"subscription_identifier": [5]},
+                    "subscriptions": [
+                        {
+                            "topic_filter": "c/+",
+                            "qos": 2,
+                            "no_local": True,
+                            "retain_as_published": True,
+                            "retain_handling": 2,
+                        }
+                    ],
+                },
+            ),  # fmt: skip
             Packet("SUBACK", {"packet_id": 4, "reason_codes": [2, 0x8F]}),
             Packet("UNSUBACK", {"packet_id": 4, "reason_codes": [0x11]}),
             Packet("DISCONNECT", {"reason_code": 0x8E, "properties": {"server_reference": "other"}}),
@@ -185,8 +228,8 @@ class Recorder:
 @pytest.mark.parametrize("version", [V311, V5])
 def test_paho_and_mosquitto_traffic_decodes_without_violations(plain_mosquitto, version):
     paho = pytest.importorskip("paho.mqtt.client")
-    from paho.mqtt.properties import Properties
     from paho.mqtt.packettypes import PacketTypes
+    from paho.mqtt.properties import Properties
 
     recorder = Recorder(plain_mosquitto)
     protocol = paho.MQTTv5 if version == V5 else paho.MQTTv311
@@ -242,14 +285,31 @@ def test_packets_from_mqtt5_decode_with_the_same_fields():
     m = pytest.importorskip("mqtt5")
     will = m.Will("w/t", payload=b"bye", qos=m.QoS.AT_LEAST_ONCE, retain=True, will_delay_interval=5)
     packets = [
-        m.ConnectPacket("dev-1", username="u", password=b"p", clean_start=True, will=will,
-                        keep_alive=45, session_expiry_interval=120, receive_max=10,
-                        user_properties=[("a", "b")]),  # fmt: skip
+        m.ConnectPacket(
+            "dev-1",
+            username="u",
+            password=b"p",
+            clean_start=True,
+            will=will,
+            keep_alive=45,
+            session_expiry_interval=120,
+            receive_max=10,
+            user_properties=[("a", "b")],
+        ),  # fmt: skip
         m.ConnAckPacket(session_present=True, assigned_client_id="x", server_keep_alive=20),
-        m.PublishPacket("p/t", b"data", qos=m.QoS.EXACTLY_ONCE, packet_id=9, retain=True,
-                        message_expiry_interval=30, correlation_data=b"c", subscription_ids=[4]),  # fmt: skip
-        m.SubscribePacket(5, [m.TopicFilter("s/#", max_qos=m.QoS.AT_LEAST_ONCE, no_local=True)],
-                          subscription_id=4),  # fmt: skip
+        m.PublishPacket(
+            "p/t",
+            b"data",
+            qos=m.QoS.EXACTLY_ONCE,
+            packet_id=9,
+            retain=True,
+            message_expiry_interval=30,
+            correlation_data=b"c",
+            subscription_ids=[4],
+        ),  # fmt: skip
+        m.SubscribePacket(
+            5, [m.TopicFilter("s/#", max_qos=m.QoS.AT_LEAST_ONCE, no_local=True)], subscription_id=4
+        ),  # fmt: skip
         m.SubAckPacket(5, [m.SubAckReasonCode.GRANTED_QOS_AT_LEAST_ONCE]),
         m.PubAckPacket(9),
         m.DisconnectPacket(),

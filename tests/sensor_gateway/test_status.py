@@ -9,9 +9,7 @@ from tiny_test_harness.mqtt import MqttClient
 from .helpers import STATUS
 
 
-def test_t5_status_is_retained_and_offline_is_announced(
-    journal, gateway, cloud, broker, cloud_context
-):
+def test_t5_status_is_retained_and_offline_is_announced(journal, gateway, cloud, broker, cloud_context):
     gateway.start()
     online = cloud.wait_for_publish(STATUS)
     assert online.json()["state"] == "online"

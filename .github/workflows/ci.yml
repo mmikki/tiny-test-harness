@@ -1,0 +1,67 @@
+# The release gates of docs/productization.md, section 3. Every job runs the
+# same scripts as a developer does, in the same test container (Podman).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-types:
+    name: Lint, format and types
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the test container
+        run: podman build --quiet --build-arg PYTHON=3.13 --tag localhost/tiny-test-harness-test:py3.13 --file Containerfile .
+      - name: ruff
+        run: >-
+          podman run --rm --volume "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13
+          sh -c "ruff check src tests examples scripts && ruff format --check src tests examples scripts"
+      - name: mypy
+        run: podman run --rm --volume "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 mypy
+
+  harness-tests:
+    name: Harness tests and coverage, Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests with the coverage gate (90% for every module)
+        run: scripts/coverage.sh
+        env:
+          PYTHON: ${{ matrix.python }}
+
+  sample-suites:
+    name: Sample applications, keys in ${{ matrix.key_storage }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        key_storage: [file, pkcs11]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sensor gateway, comparison and telemetry uploader suites
+        run: scripts/podman-test.sh tests/sensor_gateway tests/comparison tests/test_telemetry_uploader.py
+        env:
+          GATEWAY_KEY_STORAGE: ${{ matrix.key_storage }}
+
+  package:
+    name: Package builds, installs and loads
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, install into a clean environment, and run a smoke test
+        run: scripts/check-package.sh

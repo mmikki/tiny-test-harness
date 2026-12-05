@@ -80,9 +80,7 @@ class Subscriber:
 
     def __init__(self, port: int, ca: trustme.CA):
         self.messages: queue.Queue[mqtt.MQTTMessage] = queue.Queue()
-        self.client = mqtt.Client(
-            mqtt.CallbackAPIVersion.VERSION2, client_id="cloud", protocol=mqtt.MQTTv5
-        )
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="cloud", protocol=mqtt.MQTTv5)
         context = ssl.create_default_context()
         ca.configure_trust(context)
         ca.issue_cert("cloud", common_name="cloud").configure_cert(context)

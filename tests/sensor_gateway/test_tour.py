@@ -15,8 +15,18 @@ from datetime import timedelta
 from tiny_test_harness import expect_data_at_most, expect_sequence, step
 
 from .helpers import (
-    DEVICE_ID, STATUS, bundle, check_batches, collect_batches, expires, provisioned, send_command,
-    wait_for_deleted, wait_for_reply, wait_until_online, write_readings,
+    DEVICE_ID,
+    STATUS,
+    bundle,
+    check_batches,
+    collect_batches,
+    expires,
+    provisioned,
+    send_command,
+    wait_for_deleted,
+    wait_for_reply,
+    wait_until_online,
+    write_readings,
 )  # fmt: skip
 
 # Renewal starts when a third of the certificate's lifetime is left, so a
@@ -65,9 +75,7 @@ def test_tour_of_a_gateway_from_first_start_to_stop(
     send_command(cloud, "c-2", "install_bundle",
                  **bundle(update_server, "/bundles/c2.json", content, "config"))  # fmt: skip
     assert wait_for_reply(cloud, "c-2")["status"] == "accepted"
-    update_server.wait_for_http_request().respond(
-        200, body=content, headers={"Content-Type": "application/json"}
-    )
+    update_server.wait_for_http_request().respond(200, body=content, headers={"Content-Type": "application/json"})
     assert wait_for_reply(cloud, "c-2")["status"] == "done"
     assert state.wait_for_change("config.json", "created").content == content
 

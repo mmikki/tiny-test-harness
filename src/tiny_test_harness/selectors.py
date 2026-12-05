@@ -78,6 +78,5 @@ def matches(r: Record, selector: dict[str, Any]) -> bool:
 
 def describe(selector: dict[str, Any]) -> str:
     return " ".join(
-        f"{k}={json.dumps(v, separators=(',', ':')) if isinstance(v, dict) else v}"
-        for k, v in selector.items()
+        f"{k}={json.dumps(v, separators=(',', ':')) if isinstance(v, dict) else v}" for k, v in selector.items()
     )

@@ -55,7 +55,9 @@ def observe(runs: list[_dataset.Run]) -> tuple[dict, dict, dict, list[str]]:
                     topic = re.sub(r"^devices/[^/]+/", "devices/<id>/", str(r.attributes.get("topic")))
                     surface[f"MQTT {topic}"].add(test.test_id)
                 if started and (label := stimulus_label(r)):
-                    stimuli[re.sub(r"^process restarted$", "process restarted (after stop or kill)", label)].add(test.test_id)
+                    stimuli[re.sub(r"^process restarted$", "process restarted (after stop or kill)", label)].add(
+                        test.test_id
+                    )
     return stimuli, events, surface, sorted(tests, key=test_number)
 
 
@@ -64,20 +66,26 @@ def matrix(rows: list[tuple[str, set[str], str]], tests: list[str], label_w: int
     cell, top = 24, 64
     width = label_w + len(tests) * cell + 90
     height = top + len(rows) * cell + 8
-    out = [f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="Coverage matrix">']
+    out = [
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="Coverage matrix">'
+    ]
     for j, test_id in enumerate(tests):
         x = label_w + j * cell + cell / 2
         number = short_name(test_id).split(" ")[0]
         param = re.search(r"\[(.+)\]", test_id)
         tip = short_name(test_id)
-        out.append(f'<g data-tip="{escape(tip)}" tabindex="0"><rect class="hit" x="{x - cell / 2}" y="0" width="{cell}" height="{height}"/>')
+        out.append(
+            f'<g data-tip="{escape(tip)}" tabindex="0"><rect class="hit" x="{x - cell / 2}" y="0" width="{cell}" height="{height}"/>'
+        )
         out.append(f'<text transform="translate({x + 4:.1f},{top - 10}) rotate(-60)" font-size="11.5">'
                    f'{escape(number + ("·" + param.group(1)[:8] if param else ""))}</text></g>')  # fmt: skip
     for i, (label, seen, missing) in enumerate(rows):
         y = top + i * cell
         if i % 2 == 0:
             out.append(f'<rect x="0" y="{y}" width="{width}" height="{cell}" style="fill:var(--bg)" opacity="0.6"/>')
-        out.append(f'<text x="{label_w - 10}" y="{y + 16}" text-anchor="end" font-size="12" class="mono">{escape(label[:44])}</text>')
+        out.append(
+            f'<text x="{label_w - 10}" y="{y + 16}" text-anchor="end" font-size="12" class="mono">{escape(label[:44])}</text>'
+        )
         for j, test_id in enumerate(tests):
             if test_id in seen:
                 cx = label_w + j * cell + cell / 2
@@ -87,7 +95,9 @@ def matrix(rows: list[tuple[str, set[str], str]], tests: list[str], label_w: int
         count = len(seen & set(tests))
         note = f"{count} test{'s' if count != 1 else ''}" if count else missing
         style = "fill:var(--muted)" if count else "fill:var(--critical);font-weight:600"
-        out.append(f'<text x="{label_w + len(tests) * cell + 10}" y="{y + 16}" font-size="11.5" style="{style}">{escape(note)}</text>')
+        out.append(
+            f'<text x="{label_w + len(tests) * cell + 10}" y="{y + 16}" font-size="11.5" style="{style}">{escape(note)}</text>'
+        )
     out.append("</svg>")
     return "".join(out)
 
@@ -106,33 +116,34 @@ def render(runs: list[_dataset.Run], catalogue_events: list[str], sources: list[
         '<div class="tiles">'
         f'<div class="tile"><span class="label">Kinds of stimulus</span><span class="value">{len(stimuli)}</span>'
         f'<span class="sub">faults, HTTP statuses, commands and restarts the tests used</span></div>'
-        + (f'<div class="tile"><span class="label">Device log events seen</span><span class="value">'
-           f'{len(catalogue_events) - len(never)} of {len(catalogue_events)}</span>'
-           f'<span class="sub">events in {escape(", ".join(p.name for p in sources))} that some test triggered</span></div>'
-           if catalogue_events else "")
+        + (
+            f'<div class="tile"><span class="label">Device log events seen</span><span class="value">'
+            f"{len(catalogue_events) - len(never)} of {len(catalogue_events)}</span>"
+            f'<span class="sub">events in {escape(", ".join(p.name for p in sources))} that some test triggered</span></div>'
+            if catalogue_events
+            else ""
+        )
         + f'<div class="tile"><span class="label">Interfaces seen</span><span class="value">{len(surface)}</span>'
         f'<span class="sub">HTTP endpoints and MQTT topics the device used</span></div>'
         "</div>"
     )
     never_html = ""
     if catalogue_events:
-        items = "".join(f"<li><span class=\"mono\">{escape(e)}</span></li>" for e in never) or "<li>None</li>"
+        items = "".join(f'<li><span class="mono">{escape(e)}</span></li>' for e in never) or "<li>None</li>"
         extra = (f"<p>Seen but not found in the source: <span class=\"mono\">{escape(', '.join(unknown))}</span></p>"
                  if unknown else "")  # fmt: skip
         never_html = (
             '<section class="card"><h2>Device events no test triggered</h2>'
-            "<p class=\"lede\">These events are in the device's code but never appeared in a clean run. "
+            '<p class="lede">These events are in the device\'s code but never appeared in a clean run. '
             "Each is a code path that the tests do not reach, or reach without checking.</p>"
             f'<ul class="notes">{items}</ul>{extra}</section>'
         )
     body = (
-        tiles
-        + never_html
-        + '<section class="card"><h2>What the tests did to the device</h2>'
-        "<p class=\"lede\">Actions taken inside test functions. Columns are tests; hover a column for its name.</p>"
+        tiles + never_html + '<section class="card"><h2>What the tests did to the device</h2>'
+        '<p class="lede">Actions taken inside test functions. Columns are tests; hover a column for its name.</p>'
         f'<div class="scroll">{matrix(stimulus_rows, tests)}</div></section>'
         + '<section class="card"><h2>Which device behaviour the tests saw</h2>'
-        "<p class=\"lede\">Log events, sorted so that events no test triggered come first.</p>"
+        '<p class="lede">Log events, sorted so that events no test triggered come first.</p>'
         f'<div class="scroll">{matrix(event_rows, tests)}</div>'
         "<h3>Interfaces the device used</h3>"
         f'<div class="scroll">{matrix(surface_rows, tests)}</div></section>'

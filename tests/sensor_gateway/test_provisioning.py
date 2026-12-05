@@ -18,14 +18,10 @@ HOUR = timedelta(hours=1)
 
 
 def public_key(key) -> bytes:
-    return key.public_bytes(
-        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-    )
+    return key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
 
 
-def test_t13_first_start_enrolls_with_a_new_key(
-    journal, gateway, provisioning, device_ca, cloud, broker, link, keys
-):
+def test_t13_first_start_enrolls_with_a_new_key(journal, gateway, provisioning, device_ca, cloud, broker, link, keys):
     gateway.remove_identity()
     with Directory(journal, gateway.identity, name="identity") as identity:
         gateway.start()
@@ -40,9 +36,7 @@ def test_t13_first_start_enrolls_with_a_new_key(
         request.respond(200, json_body=provisioned(issued, link.port))
 
         gateway.wait_for_log("enrolled", certificate_expires=expires(issued))
-        key, cert, _ = identity.wait_for_changes(
-            ["device.key", "device.crt", "mqtt.json"], "created"
-        )
+        key, cert, _ = identity.wait_for_changes(["device.key", "device.crt", "mqtt.json"], "created")
         assert cert.content == issued.chain_pem
         if keys.token is None:
             assert key.record.attributes["removed"] == ["private key"]  # REC-9
@@ -97,9 +91,7 @@ def test_t15_certificate_is_renewed_before_it_expires(gateway, provisioning, dev
     assert (request.method, request.target) == ("POST", "/v1/renew")
     assert request.peer_certificate["serial"] == format(short.certificate.serial_number, "x")
     csr = load_csr(request.body)
-    assert public_key(csr.public_key()) != public_key(short.certificate.public_key()), (
-        "the renewal reuses the old key"
-    )
+    assert public_key(csr.public_key()) != public_key(short.certificate.public_key()), "the renewal reuses the old key"
     renewed = device_ca.sign_csr(request.body, valid_for=HOUR)
     request.respond(200, json_body=provisioned(renewed))
 

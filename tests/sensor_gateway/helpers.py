@@ -62,15 +62,12 @@ def check_batches(batches: list[Publish], expected: Iterable[int]) -> None:
     for batch_id, numbers in by_id.items():
         for i in numbers:
             if i in seen:
-                raise ExpectationFailed(
-                    f"reading {i} was published in batch {seen[i]} and again in {batch_id}"
-                )
+                raise ExpectationFailed(f"reading {i} was published in batch {seen[i]} and again in {batch_id}")
             seen[i] = batch_id
     expected = set(expected)
     if set(seen) != expected:
         raise ExpectationFailed(
-            f"missing readings {sorted(expected - set(seen))}, "
-            f"unexpected readings {sorted(set(seen) - expected)}"
+            f"missing readings {sorted(expected - set(seen))}, unexpected readings {sorted(set(seen) - expected)}"
         )
 
 

@@ -52,8 +52,8 @@ def expect_data_at_most(
     """
     if not channels:
         raise HarnessError("name the channels that carry the device's traffic")
-    limits = {"total": total, "sent": sent, "received": received}
-    limits = {k: v for k, v in limits.items() if v is not None}
+    given = {"total": total, "sent": sent, "received": received}
+    limits: dict[str, int] = {k: v for k, v in given.items() if v is not None}
     if not limits:
         raise HarnessError("give a limit: total, sent or received")
     used = Traffic()
@@ -65,8 +65,7 @@ def expect_data_at_most(
     if over:
         details = ", ".join(f"{k} {v:,} B > {limits[k]:,} B" for k, v in over.items())
         raise ExpectationFailed(
-            f"the device used too much data on {', '.join(c.name for c in channels)}: "
-            f"{details} (#{record.seq})"
+            f"the device used too much data on {', '.join(c.name for c in channels)}: {details} (#{record.seq})"
         )
     return used
 

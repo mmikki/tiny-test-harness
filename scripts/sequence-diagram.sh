@@ -15,9 +15,11 @@ journal=".reports/$name.db"
 mkdir -p .reports
 rm -f "$journal" "$journal-wal" "$journal-shm"
 
-image=localhost/tiny-test-harness-test
+# PYTHON chooses the Python version, for example PYTHON=3.11. Default: 3.13.
+python="${PYTHON:-3.13}"
+image="localhost/tiny-test-harness-test:py$python"
 echo "Building the test container (quick after the first time)..."
-if ! output=$(podman build --quiet --tag "$image" --file Containerfile . 2>&1); then
+if ! output=$(podman build --quiet --build-arg "PYTHON=$python" --tag "$image" --file Containerfile . 2>&1); then
     echo "$output" >&2
     exit 1
 fi

@@ -69,6 +69,7 @@ class Uploader:
         command += ["--url", url, "--interval", "0.1"]
         if ca_file:
             command += ["--ca-file", str(ca_file)]
+
         def launch() -> None:
             self._process = subprocess.Popen(command)
 

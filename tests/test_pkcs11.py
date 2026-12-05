@@ -85,8 +85,10 @@ def test_a_key_generated_by_openssl_is_protected_and_works_for_tls(journal, toke
     # Python's ssl, in a child process with the provider, uses the key in a handshake.
     csr = subprocess.run(["openssl", "req", "-new", "-key", str(keyfile), "-subj", "/CN=gw-1"],
                          env=env, check=True, capture_output=True).stdout  # fmt: skip
-    from tiny_test_harness.pki import CertificateAuthority, load_csr
     from datetime import timedelta
+
+    from tiny_test_harness.pki import CertificateAuthority, load_csr
+
     assert spki_sha256(load_csr(csr).public_key()) == key["public_key_sha256"]
     device_ca = CertificateAuthority("Token test CA")
     (tmp_path / "device.crt").write_bytes(device_ca.sign_csr(csr, valid_for=timedelta(hours=1)).chain_pem)
@@ -111,8 +113,9 @@ def test_a_key_generated_by_openssl_is_protected_and_works_for_tls(journal, toke
     client = f"""
 import socket, ssl
 c = ssl.create_default_context(cafile={str(ca_file)!r})
-c.load_cert_chain({str(tmp_path / 'device.crt')!r}, {str(keyfile)!r})
-with c.wrap_socket(socket.create_connection(("127.0.0.1", {listener.getsockname()[1]})), server_hostname="localhost") as t:
+c.load_cert_chain({str(tmp_path / "device.crt")!r}, {str(keyfile)!r})
+sock = socket.create_connection(("127.0.0.1", {listener.getsockname()[1]}))
+with c.wrap_socket(sock, server_hostname="localhost") as t:
     t.sendall(b"x")
 """
     subprocess.run([sys.executable, "-c", client], env=env, check=True, timeout=20)

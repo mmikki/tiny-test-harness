@@ -19,8 +19,8 @@ from tiny_test_harness import (
     HarnessError,
     HttpServer,
     Journal,
+    http_server,
 )
-from tiny_test_harness import http_server
 from tiny_test_harness.journal import _MIGRATIONS
 
 
@@ -69,9 +69,7 @@ def test_records_are_in_the_database_when_a_wait_returns(server, db_path):
 def test_finds_events_that_happened_before_the_wait(server, own_journal):
     with connect(server) as client:
         client.sendall(b"GET / HTTP/1.1\r\nHost: h\r\n\r\n")
-        arrived = own_journal.wait(
-            lambda r: r.type == "http.request", after=0, timeout=5
-        )
+        arrived = own_journal.wait(lambda r: r.type == "http.request", after=0, timeout=5)
         assert arrived
         server.wait_for_connection(timeout=0)
         server.wait_for_http_request(timeout=0).respond(204)
@@ -332,9 +330,7 @@ def test_directory_records_actions_and_changes(own_journal, tmp_path):
             directory.write("../escape.json", b"")
 
     observed = [
-        (r.type, r.attributes.get("name"))
-        for r in own_journal.records()
-        if r.channel == "dir" and r.kind != "result"
+        (r.type, r.attributes.get("name")) for r in own_journal.records() if r.channel == "dir" and r.kind != "result"
     ]
     assert observed == [
         ("file.snapshot", None),

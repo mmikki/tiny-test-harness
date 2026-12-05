@@ -101,9 +101,7 @@ class TcpProxy(Channel):
         directions = DIRECTIONS if direction == "both" else (direction,)
         if not set(directions) <= set(DIRECTIONS):
             raise ValueError(f"direction must be one of {DIRECTIONS} or 'both'")
-        return self._action(
-            lambda: self._set(held=directions), "fault.hold", direction=direction
-        )
+        return self._action(lambda: self._set(held=directions), "fault.hold", direction=direction)
 
     def release(self) -> Record:
         """Forward held bytes, and stop holding."""
@@ -137,17 +135,13 @@ class TcpProxy(Channel):
 
     def wait_for_client_hello(self, timeout: float = DEFAULT_TIMEOUT) -> ClientHello:
         """Return the next TLS ClientHello: what the DUT offered."""
-        record = self._next(
-            "client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout
-        )
+        record = self._next("client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout)
         self._result(True, "a TLS ClientHello", record)
         return ClientHello(record)
 
     def wait_for_server_hello(self, timeout: float = DEFAULT_TIMEOUT) -> Record:
         """Return the next TLS ServerHello: the version and cipher suite agreed."""
-        record = self._next(
-            "server_hello", "a TLS ServerHello", lambda r: r.type == "tls.server_hello", timeout
-        )
+        record = self._next("server_hello", "a TLS ServerHello", lambda r: r.type == "tls.server_hello", timeout)
         self._result(True, "a TLS ServerHello", record)
         return record
 
@@ -162,10 +156,7 @@ class TcpProxy(Channel):
     def traffic(self) -> Traffic:
         """Bytes forwarded since the proxy started, on open and closed connections."""
         with self._lock:
-            open_links = [
-                Traffic(link.sent["to_server"], link.sent["to_client"])
-                for link in self._links.values()
-            ]
+            open_links = [Traffic(link.sent["to_server"], link.sent["to_client"]) for link in self._links.values()]
             return sum(open_links, self._closed_traffic)
 
     def close(self) -> None:

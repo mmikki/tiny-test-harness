@@ -22,8 +22,8 @@ import ast
 import json
 import re
 from collections import defaultdict
-from http import HTTPStatus
 from dataclasses import asdict, dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -100,9 +100,7 @@ def describe_pem(pem: str) -> str | None:
             chain = x509.load_pem_x509_certificates(data)
             cert = chain[0]
             valid = (cert.not_valid_after_utc - cert.not_valid_before_utc).total_seconds()
-            return (
-                f"certificate {_cn(cert.subject)} from {_cn(cert.issuer)}, valid {_duration(valid)}"
-            )
+            return f"certificate {_cn(cert.subject)} from {_cn(cert.issuer)}, valid {_duration(valid)}"
     except ValueError:
         return None
     return None
@@ -153,19 +151,20 @@ def find_participants(records: list[Record]) -> tuple[dict[str, Participant], di
     broker_ports = {r.attributes.get("port"): r.channel for r in records if r.type == "broker.started"}
     # A proxy in front of a broker is drawn as the broker, also through a
     # chain of proxies (link -> MQTT proxy -> broker).
-    upstream, listening = {}, {}
+    upstream: dict[str, int] = {}  # proxy channel -> the port it forwards to
+    listening: dict[Any, str] = {}  # port -> the proxy that listens on it
     for r in records:
-        if r.type == "proxy.listening":
-            port = str(r.attributes.get("upstream", "")).rpartition(":")[2]
-            if port.isdigit():
-                upstream[r.channel] = int(port)
+        if r.type == "proxy.listening" and r.channel:
+            address = str(r.attributes.get("upstream", "")).rpartition(":")[2]
+            if address.isdigit():
+                upstream[r.channel] = int(address)
             listening[r.attributes.get("port")] = r.channel
     alias: dict[str, str] = {}
     changed = True
     while changed:
         changed = False
-        for channel, port in upstream.items():
-            target = broker_ports.get(port) or alias.get(listening.get(port, ""))
+        for channel, upstream_port in upstream.items():
+            target = broker_ports.get(upstream_port) or alias.get(listening.get(upstream_port, ""))
             if target and alias.get(channel) != target:
                 alias[channel] = target
                 changed = True
@@ -221,6 +220,8 @@ class _Builder:
         return "test"
 
     def channel(self, r: Record) -> str | None:
+        if r.channel is None:
+            return None
         return self.alias.get(r.channel, r.channel)
 
     def add(self, r: Record, kind: str, source: str | None, **fields: Any) -> Step:
@@ -284,7 +285,7 @@ class _Builder:
         if r.attributes.get("problem"):
             check["expected"] += f": {r.attributes['problem']}"
         evidence = self.step_of.get(r.related_to) if r.related_to else None
-        if evidence is not None:
+        if evidence is not None and r.related_to is not None:
             evidence_record = self.by_seq[r.related_to]
             check["after_ms"] = round((r.mono_time - evidence_record.mono_time) * 1000, 2)
             evidence.checks.append(check)
@@ -466,8 +467,8 @@ class _Builder:
             parts.insert(0, f"cut after {a['cut_after']:,} of {a.get('length', 0):,} B")
         status = a.get("status")
         try:
-            label = f"{status} {HTTPStatus(status).phrase}"
-        except ValueError:
+            label = f"{status} {HTTPStatus(int(status or 0)).phrase}"
+        except (TypeError, ValueError):  # no status, or not a standard one
             label = str(status)
         self.add(r, "arrow", r.channel, target=self.dut, label=label, detail=", ".join(parts),
                  style="stimulus", reply=True)  # fmt: skip
@@ -628,10 +629,13 @@ def mqtt_label(kind: str, f: dict[str, Any], version: int | None, payload: int) 
             parts.append("clean start")
         will = f.get("will")
         if will:
-            parts.append(f"will {will.get('topic')} QoS {will.get('qos')}" + (" retained" if will.get("retain") else ""))
+            parts.append(
+                f"will {will.get('topic')} QoS {will.get('qos')}" + (" retained" if will.get("retain") else "")
+            )
         if f.get("username") is not None:
             parts.append(f"user {f['username']}")
-        level = {3: "3.1", 4: "3.1.1", 5: "5.0"}.get(f.get("protocol_level"), str(f.get("protocol_level")))
+        names = {3: "3.1", 4: "3.1.1", 5: "5.0"}
+        level = names.get(int(f.get("protocol_level") or 0), str(f.get("protocol_level")))
         return f"CONNECT · MQTT {level}", " · ".join(parts)
     if kind == "CONNACK":
         detail = "session present" if f.get("session_present") else "new session"
@@ -675,9 +679,9 @@ def _span(first: str, last: str) -> str:
     a, b = list(_NUMBER.finditer(first)), list(_NUMBER.finditer(last))
     if len(a) != len(b):
         return f"{first} … {last}"
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=True):  # same length, checked above
         if x.group() != y.group():
-            return f"{first[: x.end()]}…{y.group()}{first[x.end():]}"
+            return f"{first[: x.end()]}…{y.group()}{first[x.end() :]}"
     return first
 
 
@@ -773,7 +777,7 @@ def data_use(records: list[Record], alias: dict[str, str]) -> list[dict[str, Any
     use: dict[str, dict[str, Any]] = {}
     for r in records:
         if r.type == "tcp.closed" and "bytes_to_server" in r.attributes:
-            channel = alias.get(r.channel, r.channel)
+            channel = alias.get(r.channel or "", r.channel or "")
             row = use.setdefault(channel, {"participant": channel, "connections": 0,
                                            "sent": 0, "received": 0})  # fmt: skip
             row["connections"] += 1
@@ -783,7 +787,7 @@ def data_use(records: list[Record], alias: dict[str, str]) -> list[dict[str, Any
 
 
 def _count(n: int, noun: str) -> str:
-    """"1 CBC cipher suite", "6 CBC cipher suites"."""
+    """ "1 CBC cipher suite", "6 CBC cipher suites"."""
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
@@ -805,7 +809,9 @@ def tls_notes(offer: dict[str, Any]) -> list[dict[str, Any]]:
     weak = [x for x in offer.get("signature_algorithms") or []
             if re.search(r"sha1|md5|sha224|^dsa_", x)]  # fmt: skip
     if weak:
-        notes.append({"legacy": True, "text": f"accepts {_count(len(weak), 'legacy signature algorithm')}: {', '.join(weak)}"})
+        notes.append(
+            {"legacy": True, "text": f"accepts {_count(len(weak), 'legacy signature algorithm')}: {', '.join(weak)}"}
+        )
     hybrid = [g for g in offer.get("groups") or [] if "MLKEM" in g]
     if hybrid:
         notes.append({"legacy": False, "text": f"offers post-quantum key exchange: {', '.join(hybrid)}"})
@@ -820,7 +826,7 @@ def tls_summary(records: list[Record], alias: dict[str, str]) -> list[dict[str, 
     for r in records:
         if r.type not in ("tls.client_hello", "tls.server_hello", "tls.handshake"):
             continue
-        channel = alias.get(r.channel, r.channel)
+        channel = alias.get(r.channel or "", r.channel or "")
         a = r.attributes
         if r.type == "tls.client_hello":
             offer = {k: a.get(k) for k in ("versions", "ciphers", "groups", "key_shares",
@@ -871,7 +877,8 @@ def data_budgets(records: list[Record], alias: dict[str, str]) -> list[dict[str,
     ]
 
 
-def title_of(test_id: str) -> str:
+def title_of(test_id: str) -> tuple[str, str]:
+    """(title, subtitle) for a test's page."""
     name = test_id.split("::")[-1].split("[")[0].removeprefix("test_")
     number, _, rest = name.partition("_")
     if re.fullmatch(r"t\d+", number):
@@ -884,10 +891,7 @@ def render(model: dict[str, Any]) -> str:
     title, subtitle = title_of(model["test"]["id"])
     model["title"], model["subtitle"] = title, subtitle
     page = TEMPLATE.read_text()
-    return (
-        page.replace("{{TITLE}}", title)
-        .replace("{{DATA}}", _db.embed_json(model))
-    )
+    return page.replace("{{TITLE}}", title).replace("{{DATA}}", _db.embed_json(model))
 
 
 def mermaid(model: dict[str, Any]) -> str:

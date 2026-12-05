@@ -11,7 +11,13 @@ import time
 import pytest
 
 from tiny_test_harness import (
-    Directory, DutProcess, ExpectationFailed, HttpServer, TcpProxy, Traffic, expect_data_at_most,
+    Directory,
+    DutProcess,
+    ExpectationFailed,
+    HttpServer,
+    TcpProxy,
+    Traffic,
+    expect_data_at_most,
 )  # fmt: skip
 
 
@@ -178,9 +184,7 @@ def test_http_server_counts_bytes_on_the_wire(journal):
             response = b""
             while not response.endswith(b"k" * 300):
                 response += client.recv(4096)
-        closed = journal.wait(
-            lambda r: r.type == "tcp.closed" and r.channel == "api", after=0, timeout=2
-        )
+        closed = journal.wait(lambda r: r.type == "tcp.closed" and r.channel == "api", after=0, timeout=2)
         assert closed.attributes["bytes_to_server"] == len(request)
         assert closed.attributes["bytes_to_client"] == len(response)
         assert server.traffic() == Traffic(sent=len(request), received=len(response))

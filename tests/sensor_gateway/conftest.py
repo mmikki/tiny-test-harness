@@ -35,7 +35,13 @@ import trustme
 from cryptography.hazmat.primitives import serialization
 
 from tiny_test_harness import (
-    Directory, DutProcess, ExpectationFailed, HttpServer, Journal, Record, TcpProxy,
+    Directory,
+    DutProcess,
+    ExpectationFailed,
+    HttpServer,
+    Journal,
+    Record,
+    TcpProxy,
 )  # fmt: skip
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
 from tiny_test_harness.mqtt_proxy import MqttProxy
@@ -71,7 +77,9 @@ def describe_dut(run_journal):
     version = re.search(r'^VERSION = "(.+)"', GATEWAY.read_text(), re.MULTILINE)
     bugs = [b for b in os.environ.get("GATEWAY_BUGS", "").split(",") if b]
     run_journal.set_metadata(
-        dut="sensor gateway", dut_version=version.group(1) if version else None, bugs=bugs,
+        dut="sensor gateway",
+        dut_version=version.group(1) if version else None,
+        bugs=bugs,
         key_storage=os.environ.get("GATEWAY_KEY_STORAGE", "file"),
     )
 
@@ -270,9 +278,7 @@ def link(journal, broker, request):
 class Gateway(DutProcess):
     """The gateway process. start() takes configuration overrides."""
 
-    def __init__(
-        self, journal: Journal, root: Path, config: dict[str, Any], broker_port: int, keys: Keys
-    ):
+    def __init__(self, journal: Journal, root: Path, config: dict[str, Any], broker_port: int, keys: Keys):
         self.config_file = root / "gateway.json"
         self.config = config
         self.identity = Path(config["state_dir"]) / "identity"
@@ -291,9 +297,7 @@ class Gateway(DutProcess):
         stored = self.keys.install(
             issued.key_pem, self.identity / "device.key", f"installed-{issued.certificate.serial_number:x}"
         )
-        (self.identity / "mqtt.json").write_text(
-            json.dumps({"host": "localhost", "port": self.broker_port})
-        )
+        (self.identity / "mqtt.json").write_text(json.dumps({"host": "localhost", "port": self.broker_port}))
         return stored
 
     def remove_identity(self) -> None:

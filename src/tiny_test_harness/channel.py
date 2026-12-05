@@ -44,10 +44,7 @@ class Channel:
         if record is None:
             self._result(False, what, None)
             timeline = format_timeline(self.journal.records()[-20:])
-            raise ExpectationFailed(
-                f"{self.name}: no sign of {what} within {timeout:g} s\n"
-                f"Latest records:\n{timeline}"
-            )
+            raise ExpectationFailed(f"{self.name}: no sign of {what} within {timeout:g} s\nLatest records:\n{timeline}")
         self._positions[position] = record.seq
         return record
 
@@ -83,11 +80,11 @@ class Channel:
                     f"{self.name}: no sign of {', '.join(missing)} within {timeout:g} s "
                     f"(found {len(found)} of {len(what)})\nLatest records:\n{timeline}"
                 )
-            found[unmatched(record)] = record
+            key = unmatched(record)
+            assert key is not None  # the wait matched only records that some matcher wants
+            found[key] = record
             after = record.seq
-        self._positions[position] = max(
-            self._positions.get(position, self._start), *(r.seq for r in found.values())
-        )
+        self._positions[position] = max(self._positions.get(position, self._start), *(r.seq for r in found.values()))
         return found
 
     def _absent(

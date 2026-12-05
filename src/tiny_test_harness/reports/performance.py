@@ -128,17 +128,20 @@ def render(runs: list[_dataset.Run], latencies: list[Latency], source: str) -> s
                     if missing else "")  # fmt: skip
     body = (
         '<section class="card"><h2>Declared latencies</h2>'
-        f"<p class=\"lede\">Each row is a latency declared in <span class=\"mono\">{escape(source)}</span>, "
+        f'<p class="lede">Each row is a latency declared in <span class="mono">{escape(source)}</span>, '
         "measured wherever it occurs in any test. Each dot is one occurrence; the bar is the median. Log scale.</p>"
         f'<div class="scroll">{_charts.strip_chart(chart_rows, label_w=300)}</div>'
         + missing_html
         + _page.table(["Latency", "n", "Min", "Median", "p95", "Max", "Seen in"], table_rows, {1, 2, 3, 4, 5})
         + "</section>"
         + '<section class="card"><h2>What each test makes the device send</h2>'
-        "<p class=\"lede\">Median bytes on the device's MQTT connections (through the proxy, TLS included) and "
+        '<p class="lede">Median bytes on the device\'s MQTT connections (through the proxy, TLS included) and '
         "in HTTP bodies, and MQTT messages the test received and sent.</p>"
-        + _page.table(["Test", "MQTT up", "MQTT down", "HTTP up", "HTTP down", "Messages from device", "Commands to device"],
-                      volume_rows, {1, 2, 3, 4, 5, 6})  # fmt: skip
+        + _page.table(
+            ["Test", "MQTT up", "MQTT down", "HTTP up", "HTTP down", "Messages from device", "Commands to device"],
+            volume_rows,
+            {1, 2, 3, 4, 5, 6},
+        )  # fmt: skip
         + "</section>"
         + '<section class="card"><h2>Reading these numbers</h2><ul class="notes">'
         "<li>Times are when the harness received or sent something, on one machine over loopback. They show "

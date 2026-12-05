@@ -138,9 +138,7 @@ class Request:
 
         # Build the whole response first, so that a mistake in the test raises
         # an error before anything is recorded or sent.
-        response = h11.Response(
-            status_code=status, headers=list(all_headers.items()), reason=_reason(status)
-        )
+        response = h11.Response(status_code=status, headers=list(all_headers.items()), reason=_reason(status))
         if cut_after is not None and not 0 <= cut_after < len(body):
             raise ValueError(f"cut_after must be from 0 to {len(body) - 1}")
         with self._lock:
@@ -217,9 +215,7 @@ class Request:
         with self._lock:
             if not self._answered:
                 self._answered = True
-                self._peer.log(
-                    "lifecycle", "http.unanswered", related_to=self.record.seq
-                )
+                self._peer.log("lifecycle", "http.unanswered", related_to=self.record.seq)
             self.done.set()
 
 
@@ -294,9 +290,7 @@ class HttpServer(Channel):
         """Return the next TLS ClientHello: what the client offered."""
         if self.ssl_context is None:
             raise HarnessError(f"{self.name} does not use TLS")
-        record = self._next(
-            "client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout
-        )
+        record = self._next("client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout)
         self._result(True, "a TLS ClientHello", record)
         return ClientHello(record)
 
@@ -314,9 +308,7 @@ class HttpServer(Channel):
         """
         failed = "http.invalid_request"
         types = {"http.request", failed}
-        record = self._next(
-            "request", "an HTTP request", lambda r: r.type in types, timeout
-        )
+        record = self._next("request", "an HTTP request", lambda r: r.type in types, timeout)
         if record.type == failed:
             self._result(False, "an HTTP request", record)
             raise ExpectationFailed(f"invalid request: {record.attributes['error']}")
@@ -393,9 +385,7 @@ class HttpServer(Channel):
 class _Peer:
     """One client connection, handled by its own thread."""
 
-    def __init__(
-        self, server: HttpServer, id: str, sock: socket.socket, address: tuple
-    ):
+    def __init__(self, server: HttpServer, id: str, sock: socket.socket, address: tuple):
         self.server = server
         self.id = id
         self.sock = sock
@@ -407,13 +397,9 @@ class _Peer:
         self.thread = threading.Thread(target=self._run, name=id)
 
     def log(self, kind: str, type: str, **fields: Any) -> Record:
-        return self.server.journal.append(
-            kind, type, channel=self.server.name, connection_id=self.id, **fields
-        )
+        return self.server.journal.append(kind, type, channel=self.server.name, connection_id=self.id, **fields)
 
-    def log_after(
-        self, action: Callable[[], object], kind: str, type: str, **fields: Any
-    ) -> Record:
+    def log_after(self, action: Callable[[], object], kind: str, type: str, **fields: Any) -> Record:
         return self.server.journal.append_after(
             action,
             kind,
@@ -489,9 +475,7 @@ class _Peer:
         self._peek_client_hello()
         try:
             # Wrapping the socket can itself fail if the client has already gone.
-            tls = self.server.ssl_context.wrap_socket(
-                self.sock, server_side=True, do_handshake_on_connect=False
-            )
+            tls = self.server.ssl_context.wrap_socket(self.sock, server_side=True, do_handshake_on_connect=False)
             self.sock = tls
             tls.settimeout(HANDSHAKE_TIMEOUT)
             tls.do_handshake()
@@ -617,10 +601,8 @@ _FIN_RECEIVED = {6, 8, 9, 11}  # TIME_WAIT, CLOSE_WAIT, LAST_ACK, CLOSING
 _FIN_ACKED = {5, 6}  # FIN_WAIT2, TIME_WAIT
 
 
-def _remember_server_name(
-    sock: ssl.SSLSocket, name: str | None, _context: ssl.SSLContext
-) -> None:
-    sock.requested_name = name  # type: ignore[attr-defined]
+def _remember_server_name(sock: Any, name: str | None, _context: ssl.SSLContext) -> None:
+    sock.requested_name = name
 
 
 def _headers(headers: Any) -> list[list[str]]:

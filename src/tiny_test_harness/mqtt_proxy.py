@@ -212,10 +212,14 @@ class _Link:
         self._wake_r.setblocking(False)
 
     def reader(self, direction: str) -> socket.socket:
-        return self.client if direction == "to_server" else self.server
+        sock = self.client if direction == "to_server" else self.server
+        assert sock is not None  # only used once both sides are connected
+        return sock
 
     def writer(self, direction: str) -> socket.socket:
-        return self.server if direction == "to_server" else self.client
+        sock = self.server if direction == "to_server" else self.client
+        assert sock is not None
+        return sock
 
     def wake(self) -> None:
         try:
@@ -274,9 +278,7 @@ class MqttProxy(Channel):
         """Return the next packet of this type, from "client" (the DUT) or
         "server" (the broker), whose fields match `where`."""
         what = f"MQTT {type}" + (f" from the {sender}" if sender else "")
-        record = self._next(
-            f"packet:{type}:{sender}", what, lambda r: _is_packet(r, type, sender, where), timeout
-        )
+        record = self._next(f"packet:{type}:{sender}", what, lambda r: _is_packet(r, type, sender, where), timeout)
         self._result(True, what, record)
         return MqttPacket(record)
 
@@ -293,9 +295,7 @@ class MqttProxy(Channel):
         what = f"no MQTT {type}" + (f" from the {sender}" if sender else "")
         self._absent(f"packet:{type}:{sender}", what, lambda r: _is_packet(r, type, sender, None), duration)
 
-    def intercept(
-        self, type: str, *, sender: str | None = None, where: Any = None, count: int = 1
-    ) -> Rule:
+    def intercept(self, type: str, *, sender: str | None = None, where: Any = None, count: int = 1) -> Rule:
         """Hold the next `count` packets of this type until the test decides.
 
         `where` is a dictionary of field values, or a function that takes a
@@ -443,6 +443,7 @@ class MqttProxy(Channel):
                 link._wake_w.close()
 
     def _loop(self, link: _Link) -> None:
+        assert link.server is not None
         selector = selectors.DefaultSelector()
         selector.register(link.client, selectors.EVENT_READ, "to_server")
         selector.register(link.server, selectors.EVENT_READ, "to_client")

@@ -13,8 +13,8 @@ from datetime import timedelta
 
 from cryptography.hazmat.primitives import serialization
 
-from tiny_test_harness.pki import load_csr
 from tiny_test_harness.pkcs11 import uri_attribute, uri_from_pem
+from tiny_test_harness.pki import load_csr
 
 from .helpers import DEVICE_ID, provisioned, wait_until_online
 
@@ -32,9 +32,7 @@ def label_of(keyfile) -> str:
     return uri_attribute(uri, "object")
 
 
-def test_t30_first_start_generates_its_key_in_the_token(
-    gateway, token, provisioning, device_ca, cloud, broker, link
-):
+def test_t30_first_start_generates_its_key_in_the_token(gateway, token, provisioning, device_ca, cloud, broker, link):
     gateway.remove_identity()
     gateway.start()
     request = provisioning.wait_for_http_request()

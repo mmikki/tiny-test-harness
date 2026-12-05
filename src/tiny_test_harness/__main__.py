@@ -28,16 +28,12 @@ def main() -> None:
         sys.exit("no runs found")
 
     records = defaultdict(list)
-    for row in db.execute(
-        "SELECT * FROM records WHERE run_id = ? ORDER BY seq", (run["run_id"],)
-    ):
+    for row in db.execute("SELECT * FROM records WHERE run_id = ? ORDER BY seq", (run["run_id"],)):
         values = dict(row)
         del values["run_id"]
         values["attributes"] = json.loads(values["attributes"])
         records[values["test_id"]].append(Record(**values))
-    tests = db.execute(
-        "SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run["run_id"],)
-    ).fetchall()
+    tests = db.execute("SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run["run_id"],)).fetchall()
 
     status = "finished" if run["finished_at"] else "INCOMPLETE"
     counts = Counter(test["outcome"] or "unfinished" for test in tests)

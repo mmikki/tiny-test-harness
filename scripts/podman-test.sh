@@ -4,8 +4,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-image=localhost/tiny-test-harness-test
-podman build --quiet --tag "$image" --file Containerfile . >/dev/null
+# PYTHON chooses the Python version, for example PYTHON=3.11. Default: 3.13.
+python="${PYTHON:-3.13}"
+image="localhost/tiny-test-harness-test:py$python"
+podman build --quiet --build-arg "PYTHON=$python" --tag "$image" --file Containerfile . >/dev/null
 
 tty=""
 if [ -t 1 ]; then tty="--tty"; fi

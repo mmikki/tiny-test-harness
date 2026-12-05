@@ -58,9 +58,7 @@ def load(paths: list[Path]) -> list[Run]:
             metadata = json.loads(row["metadata"]) if "metadata" in row.keys() else {}
             label = metadata.get("label") or label_of(path)
             run = Run(path, CLEAN if label == "none" else label, row["run_id"], row["started_at"], metadata)
-            for t in db.execute(
-                "SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run.run_id,)
-            ):
+            for t in db.execute("SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run.run_id,)):
                 run.tests[t["test_id"]] = TestRun(
                     t["test_id"], t["outcome"] or "unfinished", t["message"],
                     t["started_at"], t["finished_at"],

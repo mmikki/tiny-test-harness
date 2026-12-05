@@ -141,34 +141,37 @@ passed twice.
 
 ## 3. Quality actions for each release
 
-The release gates. All of them run in CI, and a release needs all of them
-green.
+The release gates. A release needs all of them green. Most run in CI
+(`.github/workflows/ci.yml`), on every pull request and every push to `main`.
+Each CI job runs the same script a developer runs locally, in the same test
+container.
 
-| Gate | What | Today |
+| Gate | What | State |
 |---|---|---|
-| Lint and format | ruff, for lint and format | Not set up. The code already has `# fmt: skip` markers, but there's no configuration. |
-| Types | mypy on `src/` | Not set up. The code has type hints throughout. |
-| Unit tests and coverage | Section 2 | 169 tests, 97.4%, every module at 90% or more. `scripts/coverage.sh` checks it, run by hand until CI exists. |
-| Sample application suites | The telemetry uploader; the sensor gateway with key files and with keys in a PKCS#11 token; the comparison tests | All pass (121 tests, plus 40 in token mode), run by hand |
-| Bug matrix | Every injected bug (18 today) is caught by the tests expected to catch it, and no clean run fails | `scripts/bug_matrix.py` runs it. The expected tests are in a Markdown table and compared by hand. They should become machine-readable and be checked automatically. |
-| Stability | The whole suite five times in a row, with no failure | Done by hand for new tests. The stability report can show the result. |
-| Python versions | 3.11, 3.12 and 3.13, as `requires-python` promises | Only 3.13 is tested |
-| Platforms | Linux x86-64 and arm64. Arm boards are common in embedded labs. | Only x86-64 is tested |
-| Package | Build the sdist and wheel, install them into a clean environment, and check that the plugin loads | Not done |
-| Documentation | Follow the README's quick start in a clean container (QUA-5: a first test within 15 minutes). Draw the tour diagram and the reports from a run, and screenshot them. | No README yet |
-| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Never measured |
-| Security | `pip-audit` on the dependencies, a secrets scan, and the REC-9 tests | REC-9 tests exist |
-| Release notes | A changelog entry, and the breaking changes listed | No changelog yet |
+| Lint and format | ruff check and ruff format (`[tool.ruff]` in `pyproject.toml`) | **In CI.** The code was formatted once, and the findings were fixed. Two exemptions, each with its reason in the configuration: the gateway's imports after its OpenSSL setup, and long HTML lines in the reports. |
+| Types | mypy on `src/` (`[tool.mypy]`) | **In CI.** 73 errors fixed. Two were wrong annotations, `title_of()` and `table()`. One targeted ignore remains, for paho-mqtt's stubs. |
+| Unit tests and coverage | Section 2: 90% for every module | **In CI**, on Python 3.11, 3.12 and 3.13: `scripts/coverage.sh` |
+| Sample application suites | The sensor gateway, with key files and with keys in a PKCS#11 token; the comparison tests; the telemetry uploader | **In CI**, both key storage modes: `scripts/podman-test.sh` |
+| Python versions | 3.11, 3.12 and 3.13, as `requires-python` promises | **In CI.** All pass. The Containerfile takes `--build-arg PYTHON=`, and the scripts take `PYTHON=`. |
+| Package | Build the sdist and wheel, install the wheel into a clean environment, and run a test that uses the plugin | **In CI:** `scripts/check-package.sh` |
+| Bug matrix | Every injected bug (18 today) is caught by the tests expected to catch it, and no clean run fails | By hand: `scripts/bug_matrix.py`. The expected tests are in a Markdown table. They should become machine-readable, and be checked nightly and before a release, because the matrix takes about half an hour. |
+| Stability | The whole suite five times in a row, with no failure | By hand, before a release |
+| Platforms | Linux x86-64 and arm64 | Only x86-64 is tested. An arm64 runner can be added later. |
+| Documentation | Follow the README's quick start in a clean container (QUA-5: a first test within 15 minutes), and check the reports from a run | By hand, before a release. The README's example is a test (`tests/test_readme_example.py`). |
+| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Never measured. Planned for 0.3.0. |
+| Security | `pip-audit` on the dependencies, a secrets scan, and the REC-9 tests | REC-9 tests are in CI. pip-audit and the secrets scan are to be added. |
+| Release notes | A changelog entry, and the breaking changes listed | `CHANGELOG.md` exists |
 
-**CI.** GitHub Actions runs the same container as `scripts/podman-test.sh`,
-so the gates behave the same locally and in CI. Jobs:
-- lint and types;
-- unit tests with coverage;
-- the sample suites;
-- the bug matrix, on release branches and nightly, because it takes about
-  half an hour: one run of about 90 s for each of the 18 bugs, plus clean
-  runs;
-- the Python and platform matrix.
+**What the CI work found.** `zip(..., strict=True)` showed that T7 measured
+only 9 of the 10 retry delays it claimed to check. Its wait for "the attempt
+after the last failure" returned the first attempt instead, and `zip()`
+silently dropped the unmatched delay. T7 now waits for all 11 attempts and
+checks every delay.
+
+**Settings on GitHub**, for the owner, when `main` exists:
+- **Branch protection:** require these checks, and disallow force pushes.
+- **Security:** enable private vulnerability reporting, Dependabot alerts,
+  and secret scanning with push protection.
 
 ## 4. Requirements review
 

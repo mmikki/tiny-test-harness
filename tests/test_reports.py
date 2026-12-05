@@ -122,7 +122,9 @@ def test_tls_summary_groups_identical_offers_and_notes_legacy_options():
 
     records = [
         record(1, "tls.client_hello", "link", offer),
-        record(2, "tls.server_hello", "link", {"version": "TLS 1.3", "cipher": "TLS_AES_128_GCM_SHA256", "group": "x25519"}),
+        record(
+            2, "tls.server_hello", "link", {"version": "TLS 1.3", "cipher": "TLS_AES_128_GCM_SHA256", "group": "x25519"}
+        ),
         record(3, "tls.client_hello", "prov", offer),
         record(4, "tls.handshake", "prov", {"version": "TLSv1.3", "cipher": "TLS_AES_128_GCM_SHA256"}),
     ]

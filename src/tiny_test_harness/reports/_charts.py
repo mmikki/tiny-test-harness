@@ -64,7 +64,9 @@ def strip_chart(rows: list[dict], label_w: int = 420) -> str:
             out.append(f'<circle cx="{px(v):.1f}" cy="{cy}" r="4" style="fill:var(--s1);stroke:var(--panel)" '
                        f'stroke-width="2" fill-opacity="0.75"/>')  # fmt: skip
         m = px(statistics.median(values))
-        out.append(f'<line x1="{m:.1f}" y1="{cy - 8}" x2="{m:.1f}" y2="{cy + 8}" style="stroke:var(--ink)" stroke-width="2"/>')
+        out.append(
+            f'<line x1="{m:.1f}" y1="{cy - 8}" x2="{m:.1f}" y2="{cy + 8}" style="stroke:var(--ink)" stroke-width="2"/>'
+        )
         out.append("</g>")
     out.append("</svg>")
     return "".join(out)

@@ -65,9 +65,7 @@ ALTER TABLE runs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
 OUTCOMES = ("passed", "failed", "error", "skipped")
-_PRIVATE_KEY = re.compile(
-    rb"-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----.*?-----END \1PRIVATE KEY-----", re.DOTALL
-)
+_PRIVATE_KEY = re.compile(rb"-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----.*?-----END \1PRIVATE KEY-----", re.DOTALL)
 
 
 class HarnessError(Exception):
@@ -120,9 +118,7 @@ class Journal:
         if version > SCHEMA_VERSION:
             raise HarnessError(f"{path}: unsupported schema version {version}")
         for new in range(version + 1, SCHEMA_VERSION + 1):
-            self._db.executescript(
-                f"BEGIN; {_MIGRATIONS[new]} PRAGMA user_version = {new}; COMMIT;"
-            )
+            self._db.executescript(f"BEGIN; {_MIGRATIONS[new]} PRAGMA user_version = {new}; COMMIT;")
         self._db.execute("PRAGMA journal_mode = WAL")
         self._db.execute("PRAGMA synchronous = NORMAL")
 
@@ -153,13 +149,9 @@ class Journal:
 
     def _scrub_value(self, value: Any, removed: set[str]) -> Any:
         if isinstance(value, str):
-            if "PRIVATE KEY" not in value and not any(
-                s.decode("utf-8", "ignore") in value for s, _ in self._secrets
-            ):
+            if "PRIVATE KEY" not in value and not any(s.decode("utf-8", "ignore") in value for s, _ in self._secrets):
                 return value
-            return self._scrub(value.encode("utf-8", "surrogateescape"), removed).decode(
-                "utf-8", "surrogateescape"
-            )
+            return self._scrub(value.encode("utf-8", "surrogateescape"), removed).decode("utf-8", "surrogateescape")
         if isinstance(value, bytes):
             return self._scrub(value, removed)
         if isinstance(value, dict):
@@ -200,9 +192,7 @@ class Journal:
             self._changed.notify_all()
             return r
 
-    def append_after(
-        self, action: Callable[[], object], kind: str, type: str, **fields: Any
-    ) -> Record:
+    def append_after(self, action: Callable[[], object], kind: str, type: str, **fields: Any) -> Record:
         """Carry out an action, then record it if it succeeded.
 
         No other record can be added while the action runs, so nothing that
@@ -249,8 +239,7 @@ class Journal:
             if self.test_id is None:
                 raise HarnessError("no test has been started")
             self._execute(
-                "UPDATE tests SET finished_at = ?, outcome = ?, message = ? "
-                "WHERE run_id = ? AND test_id = ?",
+                "UPDATE tests SET finished_at = ?, outcome = ?, message = ? WHERE run_id = ? AND test_id = ?",
                 (time.time(), outcome, message, self.run_id, self.test_id),
             )
             self.test_id = None
@@ -281,9 +270,7 @@ class Journal:
         with self._changed:
             return self._records[after:]
 
-    def wait(
-        self, match: Callable[[Record], bool], *, after: int, timeout: float
-    ) -> Record | None:
+    def wait(self, match: Callable[[Record], bool], *, after: int, timeout: float) -> Record | None:
         """Return the first match after seq `after`, or None on timeout.
 
         Matching does not remove the record. The timeout starts at this call.
@@ -322,9 +309,7 @@ def format_timeline(records: list[Record]) -> str:
     lines = []
     for r in records:
         details = " ".join(
-            f"{key}={value}"
-            for key, value in r.attributes.items()
-            if key != "headers" and value is not None
+            f"{key}={value}" for key, value in r.attributes.items() if key != "headers" and value is not None
         )
         if r.body:
             details += f" body={r.body[:80]!r}" + ("..." if len(r.body) > 80 else "")

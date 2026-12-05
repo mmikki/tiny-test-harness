@@ -114,9 +114,7 @@ class DutProcess(Channel):
             )
             attributes["pid"] = self._process.pid
 
-        record = self.journal.append_after(
-            launch, "lifecycle", "dut.started", channel=self.name, attributes=attributes
-        )
+        record = self.journal.append_after(launch, "lifecycle", "dut.started", channel=self.name, attributes=attributes)
         process, run = self._process, self._run
         assert process and process.stdout and process.stderr
         readers = [
@@ -125,9 +123,7 @@ class DutProcess(Channel):
         ]
         for reader in readers:
             reader.start()
-        self._waiter = threading.Thread(
-            target=self._wait, args=(process, run, readers), name=f"{self.name}-wait"
-        )
+        self._waiter = threading.Thread(target=self._wait, args=(process, run, readers), name=f"{self.name}-wait")
         self._waiter.start()
         return record
 
@@ -159,15 +155,12 @@ class DutProcess(Channel):
             self._result(passed, what, record)
             if not passed:
                 raise ExpectationFailed(
-                    f"{self.name}: expected {what}, but it exited with code "
-                    f"{record.attributes['exit_code']}"
+                    f"{self.name}: expected {what}, but it exited with code {record.attributes['exit_code']}"
                 )
             self._exits_expected_by_test.add(run)
         return Exit(record)
 
-    def wait_for_log(
-        self, event: str | None = None, timeout: float = DEFAULT_TIMEOUT, **fields: Any
-    ) -> LogEvent:
+    def wait_for_log(self, event: str | None = None, timeout: float = DEFAULT_TIMEOUT, **fields: Any) -> LogEvent:
         """Return the next log event with this name and these field values.
 
         Like other waits, this skips events that do not match.
@@ -177,9 +170,11 @@ class DutProcess(Channel):
         record = self._next(
             "log",
             what,
-            lambda r: r.type == "log.event"
-            and event in (None, r.attributes["event"])
-            and all(r.attributes.get(k) == v for k, v in fields.items()),
+            lambda r: (
+                r.type == "log.event"
+                and event in (None, r.attributes["event"])
+                and all(r.attributes.get(k) == v for k, v in fields.items())
+            ),
             timeout,
         )
         self._result(True, what, record)
@@ -190,9 +185,7 @@ class DutProcess(Channel):
         return [
             LogEvent(r)
             for r in self.journal.records(self._start)
-            if r.channel == self.name
-            and r.type == "log.event"
-            and event in (None, r.attributes["event"])
+            if r.channel == self.name and r.type == "log.event" and event in (None, r.attributes["event"])
         ]
 
     def expect_no_log(self, event: str, duration: float) -> None:
@@ -226,7 +219,7 @@ class DutProcess(Channel):
             problems.append(f"exited without being asked to, with code {codes}")
         invalid = [r for r in records if r.type == "log.invalid"]
         if invalid:
-            lines = "\n".join(f"    {r.body.decode(errors='replace')}" for r in invalid[:20])
+            lines = "\n".join(f"    {(r.body or b'').decode(errors='replace')}" for r in invalid[:20])
             problems.append(f"wrote {len(invalid)} log lines that break the contract:\n{lines}")
         if problems:
             raise ExpectationFailed(f"{self.name} " + "; ".join(problems))

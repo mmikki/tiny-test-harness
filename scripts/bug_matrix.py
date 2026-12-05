@@ -2,7 +2,7 @@
 
 Run it in the test container:
 
-    podman run --rm --init -v "$PWD:/work:Z" localhost/tiny-test-harness-test \
+    podman run --rm --init -v "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 \
         python scripts/bug_matrix.py [--runs N] [--bugs a,b] [tests...]
 
 With --runs N, the suite runs N times for each bug, which also shows flaky
@@ -80,8 +80,7 @@ def main() -> None:
             outcomes = run(bug, number, args.out, args.tests)
             failures.update(t for t, outcome in outcomes.items() if outcome != "passed")
         caught = ", ".join(
-            f"{short(t)}" + (f" ({n}/{args.runs})" if args.runs > 1 else "")
-            for t, n in sorted(failures.items())
+            f"{short(t)}" + (f" ({n}/{args.runs})" if args.runs > 1 else "") for t, n in sorted(failures.items())
         )
         print(f"{bug or '(no bug)':<22} {caught or '-'}", flush=True)
 

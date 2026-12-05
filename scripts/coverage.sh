@@ -10,8 +10,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-image=localhost/tiny-test-harness-test
-podman build --quiet --tag "$image" --file Containerfile . >/dev/null
+# PYTHON chooses the Python version, for example PYTHON=3.11. Default: 3.13.
+python="${PYTHON:-3.13}"
+image="localhost/tiny-test-harness-test:py$python"
+podman build --quiet --build-arg "PYTHON=$python" --tag "$image" --file Containerfile . >/dev/null
 rm -rf .coverage-data && mkdir -p .coverage-data
 exec podman run --rm --init --volume "$PWD:/work:Z" "$image" sh -c '
     coverage run -m pytest -q -p no:cacheprovider tests \

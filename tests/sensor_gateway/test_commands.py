@@ -7,8 +7,16 @@ import json
 import random
 
 from .helpers import (
-    COMMANDS, RESPONSES, TELEMETRY, bundle, collect_batches, send_command, values, wait_for_reply,
-    wait_until_online, write_readings,
+    COMMANDS,
+    RESPONSES,
+    TELEMETRY,
+    bundle,
+    collect_batches,
+    send_command,
+    values,
+    wait_for_reply,
+    wait_until_online,
+    write_readings,
 )  # fmt: skip
 
 
@@ -69,9 +77,7 @@ def test_t10_config_bundle_is_installed_end_to_end(gateway, cloud, spool, state,
     wait_until_online(cloud)
 
     content = json.dumps({"batch_max_readings": 3, "batch_interval": 0.2}).encode()
-    send_command(
-        cloud, "c-1", "install_bundle", **bundle(update_server, "/bundles/c2.json", content, "config")
-    )
+    send_command(cloud, "c-1", "install_bundle", **bundle(update_server, "/bundles/c2.json", content, "config"))
     assert wait_for_reply(cloud, "c-1")["status"] == "accepted"
     request = update_server.wait_for_http_request()
     assert (request.method, request.target) == ("GET", "/bundles/c2.json")

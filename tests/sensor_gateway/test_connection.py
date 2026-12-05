@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import ssl
 from datetime import timedelta
 
@@ -29,26 +30,26 @@ def test_t7_retry_delays_grow_stay_within_limits_and_vary(gateway, link):
     link.refuse_connections()
     gateway.start(backoff_base=base, backoff_max=maximum)
     failures = [gateway.wait_for_log("mqtt_connect_failed") for _ in range(10)]
-    link.wait_for_attempt()  # the attempt after the last failure
-    attempts = link.attempts()[:11]
+    # Each failure is followed by a delay and another attempt: 11 attempts in
+    # all. Waits return attempts in order, so the last one waited for is the
+    # attempt after the last failure.
+    attempts = [link.wait_for_attempt() for _ in range(11)]
 
     assert [f["attempt"] for f in failures] == list(range(10))
     caps = [min(maximum, base * 2 ** f["attempt"]) for f in failures]
     delays = [f["delay"] for f in failures]
-    for attempt, (delay, cap) in enumerate(zip(delays, caps)):
+    for attempt, (delay, cap) in enumerate(zip(delays, caps, strict=True)):
         assert 0 <= delay <= cap + 0.001, f"attempt {attempt}: delay {delay} is over {cap}"
 
     # The proxy measures the actual delays, so the logs cannot hide them.
-    gaps = [b.mono_time - a.mono_time for a, b in zip(attempts, attempts[1:])]
-    for attempt, (gap, delay) in enumerate(zip(gaps, delays)):
+    gaps = [b.mono_time - a.mono_time for a, b in itertools.pairwise(attempts)]
+    for attempt, (gap, delay) in enumerate(zip(gaps, delays, strict=True)):
         assert delay - 0.01 <= gap <= delay + 0.25, (
             f"attempt {attempt}: logged a delay of {delay} s, but waited {gap:.3f} s"
         )
 
-    ratios = [delay / cap for delay, cap in zip(delays, caps)]
-    assert min(ratios) < 0.9 and len({round(r, 2) for r in ratios}) > 1, (
-        f"delays do not vary: {delays}"
-    )
+    ratios = [delay / cap for delay, cap in zip(delays, caps, strict=True)]
+    assert min(ratios) < 0.9 and len({round(r, 2) for r in ratios}) > 1, f"delays do not vary: {delays}"
     assert any(d > base * 2 for d in delays[3:]), f"delays do not grow: {delays}"
 
     # After a successful connection, delays start again from the base.
@@ -58,7 +59,6 @@ def test_t7_retry_delays_grow_stay_within_limits_and_vary(gateway, link):
     link.drop_connections()
     gateway.wait_for_log("mqtt_disconnected")
     assert gateway.wait_for_log("mqtt_connect_failed")["attempt"] == 0
-
 
 
 # The gateway's TLS policy (docs/reference-app.md, "TLS policy").

@@ -44,9 +44,7 @@ def test_uploads_over_https(https_server1, spool, uploader, ca_file):
     spool.wait_for_change("001.json", "deleted")
 
 
-def test_does_not_send_data_to_untrusted_server(
-    journal, https_server1, spool, uploader, tmp_path
-):
+def test_does_not_send_data_to_untrusted_server(journal, https_server1, spool, uploader, tmp_path):
     start = journal.last_seq
     other_ca = tmp_path / "other-ca.pem"
     trustme.CA().cert_pem.write_to_path(other_ca)
