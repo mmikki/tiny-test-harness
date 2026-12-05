@@ -299,7 +299,9 @@ what follows from it.
 - **The harness as the MQTT server.** This gives full control, but conformance
   becomes our problem.
 
-The proxy that ends TLS is the preferred option.
+The proxy that ends TLS is the preferred option. The full assessment,
+including existing codecs and a plan in steps, is in `docs/architecture.md`,
+section 5.1, "Decision proposal". Step 1, the codec, has started.
 
 ### 9.1 What was done
 

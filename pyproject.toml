@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["h11>=0.16"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "trustme>=1.2", "paho-mqtt>=2.1", "cryptography>=44"]
+test = ["pytest>=8", "trustme>=1.2", "paho-mqtt>=2.1", "cryptography>=44", "mqtt5>=0.8"]
 gateway = ["paho-mqtt>=2.1", "cryptography>=44"]
 
 [tool.setuptools.packages.find]

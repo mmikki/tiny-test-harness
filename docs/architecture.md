@@ -345,6 +345,88 @@ the broker, option D becomes more attractive. Before choosing, a short
 prototype should handle MQTT 3.1.1 over mutual TLS, packets that arrive split
 or combined, and a delayed acknowledgement.
 
+#### Decision proposal (2026-12-05)
+
+The demo reviewers asked to see inside MQTT: CONNECT, the MQTT version,
+subscriptions, and unhappy cases (`docs/analytics-evaluation.md`, section 9).
+
+**The split.**
+- **The packet layer is small.** It has 15 packet types,
+  variable-length integers and length-prefixed strings, plus 27 property
+  types and reason codes in 5.0.
+- **A broker's behaviour is large.** Sessions, QoS 1 and 2 redelivery,
+  retained messages, wills, wildcard matching, shared subscriptions, flow
+  control and routing between clients.
+- **A test server is not a broker.** It serves one DUT, and the test decides
+  every answer, as with the HTTP server. So it needs the packet layer and a
+  scripted API, but none of the broker's behaviour. Mosquitto stays the
+  reference for broker behaviour and for plain messaging tests.
+
+**Existing codecs** (checked 2026-12-05):
+- **mqtt5** (BSD, Rust core, 0.8) and **mqttproto** support MQTT 5.0 only,
+  and validate what they read.
+- **Eclipse paho.mqtt.testing** covers 3.1.1 and 5.0 and includes a test
+  broker. It has no releases, and its packet code hasn't been reviewed for
+  this use.
+
+None of them offers what a test harness needs most:
+- **both versions,** because embedded devices often still use 3.1.1;
+- **permissive decoding,** which records a protocol violation instead of
+  rejecting the packet;
+- **deliberately invalid encoding,** for unhappy-path tests.
+
+**Proposed steps.** Each step is useful on its own.
+
+1. **A codec of our own** for 3.1.1 and 5.0, in
+   `tiny_test_harness.mqtt_codec`.
+   - It decodes permissively and lists violations.
+   - It encodes any fields, including invalid ones.
+   - It's checked against traffic from paho-mqtt and Mosquitto, so a codec
+     bug doesn't blame the DUT. (2–4 days.)
+
+   **Status: first version done** (about 590 lines, 11 tests).
+   - **Packets:** all 15 types in both versions, with every 5.0 property and
+     reason code names.
+   - **Framing:** bytes that arrive split or combined.
+   - **Violations it lists,** such as:
+     - wrong reserved flags;
+     - QoS 3;
+     - wildcards in topic names;
+     - invalid UTF-8;
+     - properties in the wrong packet, or repeated;
+     - 3.1.1-only rules;
+     - non-minimal lengths;
+     - packets that end early.
+   - **Encoding:** any fields, with overrides for flags, body and length.
+   - **How it's checked:**
+     - Real paho-mqtt and Mosquitto exchanges, in 3.1.1 and 5.0, decode with
+       no violations. They cover CONNECT with a will, subscriptions, QoS 0,
+       1 and 2 in both directions, unsubscribe and disconnect.
+     - The independent codec mqtt5, a test-only dependency, reads our packets
+       and we read its packets, with the same fields.
+   - **Not done yet:** decoding enhanced authentication beyond the AUTH
+     packet itself, and limits such as maximum packet size. Those belong to
+     the proxy and server steps.
+2. **Option C as a TLS-ending recording proxy** in front of Mosquitto, used
+   only when a test asks for it.
+   - **What it records:** every packet in both directions, which answers
+     MQTT-3.
+   - **Faults it can inject:** dropping or delaying acknowledgements, failing
+     a subscription, refusing a connection. This answers part of MQTT-6.
+   - **Mutual TLS** then ends at the proxy, so the proxy must check client
+     certificates itself. Tests of the broker's own certificate checks, such
+     as T16, keep the plain byte proxy.
+   - **Pinning:** a DUT that pins the broker's certificate needs the direct
+     path. (3–5 days.)
+3. **Option D as a scripted server, not a broker.** Decide after step 2, for
+   the unhappy cases that step 2 can't express:
+   - a false `session_present`;
+   - server-initiated DISCONNECT with reason codes;
+   - keep-alive abuse;
+   - malformed packets from the server.
+
+   (4–6 days.)
+
 ### 5.2 HTTP
 
 When the DUT is a client, the harness runs an HTTP server, and the test handles
