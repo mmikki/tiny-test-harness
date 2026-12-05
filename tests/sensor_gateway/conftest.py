@@ -11,10 +11,15 @@ accepts the factory certificate, signed by `factory_ca`, for enrollment. The
 broker trusts device certificates from both `ca` and `device_ca`.
 
 After each test, the journal is checked for private keys (REC-9).
+
+Keys are files by default. With GATEWAY_KEY_STORAGE=pkcs11, every test keeps
+the gateway's keys in a SoftHSM2 token instead (`token`), and the gateway
+reaches them through PKCS#11. Tests that ask for `token` always do.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -27,12 +32,14 @@ from typing import Any
 
 import pytest
 import trustme
+from cryptography.hazmat.primitives import serialization
 
 from tiny_test_harness import (
     Directory, DutProcess, ExpectationFailed, HttpServer, Journal, Record, TcpProxy,
 )  # fmt: skip
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
 from tiny_test_harness.mqtt_proxy import MqttProxy
+from tiny_test_harness.pkcs11 import SoftToken, uri_attribute, uri_from_pem, uri_pem
 from tiny_test_harness.pki import CertificateAuthority, Issued
 
 from .helpers import DEVICE_ID
@@ -64,8 +71,66 @@ def describe_dut(run_journal):
     version = re.search(r'^VERSION = "(.+)"', GATEWAY.read_text(), re.MULTILINE)
     bugs = [b for b in os.environ.get("GATEWAY_BUGS", "").split(",") if b]
     run_journal.set_metadata(
-        dut="sensor gateway", dut_version=version.group(1) if version else None, bugs=bugs
+        dut="sensor gateway", dut_version=version.group(1) if version else None, bugs=bugs,
+        key_storage=os.environ.get("GATEWAY_KEY_STORAGE", "file"),
     )
+
+
+@pytest.fixture
+def key_storage(request) -> str:
+    """Where the gateway keeps its keys: "file" or "pkcs11"."""
+    if "token" in request.fixturenames:
+        return "pkcs11"
+    storage = os.environ.get("GATEWAY_KEY_STORAGE", "file")
+    if storage not in ("file", "pkcs11"):
+        raise ValueError(f"GATEWAY_KEY_STORAGE must be file or pkcs11, not {storage!r}")
+    return storage
+
+
+@pytest.fixture
+def token(journal, tmp_path):
+    """The gateway's PKCS#11 token: SoftHSM2, standing in for a TPM or OP-TEE."""
+    return SoftToken(journal, tmp_path / "token", label="gateway")
+
+
+class Keys:
+    """Puts keys where the gateway keeps them: files, or the token with a
+    URI file. Keys installed this way were made outside the token, as a
+    factory or an earlier test step would."""
+
+    def __init__(self, token: SoftToken | None):
+        self.token = token
+
+    def install(self, key_pem: bytes, keyfile: Path, label: str) -> bytes:
+        """Install a key, and return what the key file holds."""
+        if self.token is None:
+            data = key_pem
+        else:
+            self.token.import_key(key_pem, label)
+            data = uri_pem(self.token.uri(label))
+        keyfile.write_bytes(data)
+        os.chmod(keyfile, 0o600)
+        return data
+
+    def public_key_sha256(self, keyfile: Path) -> str:
+        """The SHA-256 of the public key of the key that `keyfile` stands for."""
+        data = keyfile.read_bytes()
+        uri = uri_from_pem(data)
+        if uri is None:
+            key = serialization.load_pem_private_key(data, password=None)
+            der = key.public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+            return hashlib.sha256(der).hexdigest()
+        assert self.token is not None, "a URI key file, but no token"
+        label = uri_attribute(uri, "object")
+        [key] = [k for k in self.token.private_keys() if k.label == label]
+        return key["public_key_sha256"]
+
+
+@pytest.fixture
+def keys(key_storage, request) -> Keys:
+    return Keys(request.getfixturevalue("token") if key_storage == "pkcs11" else None)
 
 
 @pytest.fixture(scope="session")
@@ -205,24 +270,31 @@ def link(journal, broker, request):
 class Gateway(DutProcess):
     """The gateway process. start() takes configuration overrides."""
 
-    def __init__(self, journal: Journal, root: Path, config: dict[str, Any], broker_port: int):
+    def __init__(
+        self, journal: Journal, root: Path, config: dict[str, Any], broker_port: int, keys: Keys
+    ):
         self.config_file = root / "gateway.json"
         self.config = config
         self.identity = Path(config["state_dir"]) / "identity"
         self.broker_port = broker_port
+        self.keys = keys
         super().__init__(
-            journal, [sys.executable, GATEWAY, "--config", self.config_file], name="gateway"
-        )
+            journal, [sys.executable, GATEWAY, "--config", self.config_file], name="gateway",
+            env=keys.token.env if keys.token else None,
+        )  # fmt: skip
 
-    def use_identity(self, issued: Issued) -> None:
-        """Give the gateway this device certificate and key."""
+    def use_identity(self, issued: Issued) -> bytes:
+        """Give the gateway this device certificate and key. Returns what
+        device.key holds: the key, or its URI if keys are in the token."""
         assert issued.key_pem is not None
         (self.identity / "device.crt").write_bytes(issued.chain_pem)
-        (self.identity / "device.key").write_bytes(issued.key_pem)
-        os.chmod(self.identity / "device.key", 0o600)
+        stored = self.keys.install(
+            issued.key_pem, self.identity / "device.key", f"installed-{issued.certificate.serial_number:x}"
+        )
         (self.identity / "mqtt.json").write_text(
             json.dumps({"host": "localhost", "port": self.broker_port})
         )
+        return stored
 
     def remove_identity(self) -> None:
         """Make the gateway start as if new from the factory."""
@@ -269,36 +341,42 @@ def state(journal, tmp_path):
 
 
 @pytest.fixture
-def gateway(journal, tmp_path, ca, ca_file, spool, state, link, factory_ca, provisioning):
+def gateway(journal, tmp_path, ca, ca_file, spool, state, link, factory_ca, provisioning, keys):
     """The gateway with a device certificate, connecting through `link`."""
     identity = state.path / "identity"
     identity.mkdir()
-    write_identity(
-        ca.issue_cert(DEVICE_ID, common_name=DEVICE_ID),
-        identity / "device.crt",
-        identity / "device.key",
-    )
+    initial = ca.issue_cert(DEVICE_ID, common_name=DEVICE_ID)
+    (identity / "device.crt").write_bytes(b"".join(pem.bytes() for pem in initial.cert_chain_pems))
+    keys.install(initial.private_key_pem.bytes(), identity / "device.key", "initial")
     (identity / "mqtt.json").write_text(json.dumps({"host": "localhost", "port": link.port}))
     config = {
         "device_id": DEVICE_ID,
         "spool_dir": str(spool.path),
         "state_dir": str(state.path),
         "ca_file": str(ca_file),
-        **factory_identity(tmp_path / "factory", factory_ca),
+        **factory_identity(tmp_path / "factory", factory_ca, keys),
         "provisioning_url": f"https://localhost:{provisioning.port}",
         **TEST_CONFIG,
     }
-    with Gateway(journal, tmp_path, config, link.port) as gateway:
+    if keys.token is not None:
+        config.update(
+            key_storage="pkcs11",
+            pkcs11_module=keys.token.module,
+            pkcs11_token=keys.token.label,
+            pkcs11_pin_file=str(keys.token.pin_file),
+            # SoftHSM2 uses OpenSSL itself: it must not be finalised while OpenSSL exits.
+            pkcs11_quirks="no-deinit no-operation-state",
+        )
+    with Gateway(journal, tmp_path, config, link.port, keys) as gateway:
         yield gateway
 
 
-def factory_identity(directory: Path, factory_ca: CertificateAuthority) -> dict[str, str]:
-    """Write the factory certificate and key, and return their config fields."""
+def factory_identity(directory: Path, factory_ca: CertificateAuthority, keys: Keys) -> dict[str, str]:
+    """Install the factory certificate and key, and return their config fields."""
     directory.mkdir()
     issued = factory_ca.issue(f"factory-{DEVICE_ID}")
     (directory / "factory.crt").write_bytes(issued.chain_pem)
-    (directory / "factory.key").write_bytes(issued.key_pem)
-    os.chmod(directory / "factory.key", 0o600)
+    keys.install(issued.key_pem, directory / "factory.key", "factory")
     return {
         "factory_cert": str(directory / "factory.crt"),
         "factory_key": str(directory / "factory.key"),

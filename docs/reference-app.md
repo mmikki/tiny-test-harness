@@ -67,6 +67,9 @@ values so that scenarios run in seconds.
 | `max_spool_files` | Readings kept while offline before the oldest are dropped | 1000 |
 | `http_timeout` | Time limit for each HTTPS connection and read, in seconds | 10 |
 | `renew_fraction` | Renew when less than this fraction of the certificate's lifetime is left | 0.33 |
+| `key_storage` | Where the private keys are kept: `file`, or `pkcs11` for a PKCS#11 token (see "Key storage") | `file` |
+| `pkcs11_module`, `pkcs11_token`, `pkcs11_pin_file` | The PKCS#11 library, the token's label, and a file that holds the user PIN | Required with `pkcs11` |
+| `pkcs11_provider`, `pkcs11_quirks` | The pkcs11-provider module for OpenSSL, if not found automatically, and its module quirks | Found automatically; none |
 
 ## 4. State directory
 
@@ -292,6 +295,29 @@ for the whole system.
 A server without post-quantum key exchange would also be refused. A real
 policy might allow `x25519` as a fallback during a transition period.
 
+### Key storage
+
+The gateway keeps its private keys in files, or in a PKCS#11 token
+(`key_storage`). A token is the usual way to protect device keys: PKCS#11 is
+the standard interface in front of a TPM, OP-TEE or a secure element. Tests
+use SoftHSM2, a software token, behind the same interface.
+
+**With a token:**
+- **New keys:** every key the gateway creates, at enrollment and at each
+  renewal, is generated in the token, as an EC P-256 key that is sensitive
+  and not extractable. The certificate request is signed in the token.
+- **What's on disk:** `device.key` holds only the key's PKCS#11 URI, in the
+  PEM format of OpenSSL's pkcs11-provider. No private key is ever written to
+  disk. The factory key can be in the token too: `factory_key` is then such
+  a URI file.
+- **Using the keys:** every TLS connection reaches the token key through
+  OpenSSL's pkcs11-provider. That covers the broker, the provisioning
+  service and the update server.
+- **Which keys are kept:** the current key, and the previous one for
+  rollback (stage 3). When a renewal is stored, the key before the previous
+  one is deleted from the token. When a new key is rejected or not used, it
+  is deleted too.
+
 ### Logs
 
 The gateway writes one JSON object per line to stderr:
@@ -358,6 +384,8 @@ and their fields, but not on any other output.
 | T27 | 1 | When the server disconnects the gateway with "Server shutting down" (`0x8B`, sent by the test), the gateway logs `mqtt_disconnected` with that reason and reconnects after a short delay. | MQTT packets, logs |
 | T28 | 2 | A command delivered again with DUP set, as QoS 1 allows, is not run again: the gateway logs `command_repeated` and resends the stored result. | MQTT packets, logs |
 | T29 | 1 | When the CONNACK sets a Server Keep Alive of 1 s, the gateway pings every second instead of every `keepalive` seconds. Measured from the PINGREQ packets. | MQTT packets |
+| T30 | 3 | With keys in a token: at first start, the gateway generates its key in the token. The key is sensitive, never extractable and generated in the token (`CKA_LOCAL`). No private key is in any of the gateway's files. The CSR, the certificate and the token hold the same public key, and TLS works with it. | Token, HTTP, MQTT |
+| T31 | 3 | With keys in a token: after a renewal, the token holds the new key and the previous one. After a renewal that is rolled back, the rejected key and the key before it are deleted. | Token, HTTP, MQTT, files |
 | Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. It also checks the installation sequence and its timing, and a data budget for the whole tour. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
 
 T18 to T20 were added after the coverage report showed that no test triggered
@@ -388,7 +416,13 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16 |
 | B-16 | `ignore-suback` | Assumes that the command subscription worked, without reading the SUBACK. This is how the gateway first behaved. | 3 | T24, T25, T26 |
 | B-17 | `lose-connack-reason` | Logs "connection closed before CONNACK" when the broker refuses the connection, instead of the broker's reason. This is how the gateway first behaved. | 3 | T23 |
+| B-18 | `key-generated-outside` | With keys in a token: creates each key in memory and then puts it into the token. Everything works, but the key existed outside the token. | 3 | T30, T31 |
 | B-15 | `legacy-tls` | Ignores the TLS policy. It offers TLS 1.0 to 1.3, cipher suites without forward secrecy, and SHA-1 signatures. Every connection still works, because the servers choose TLS 1.3. | 3 | T21 only |
+
+B-12 concerns key files, so it applies only with `key_storage` `file`.
+
+The whole gateway suite also runs with every key in a token:
+`GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway`.
 
 B-4 and B-9 are expected to be hard to catch. Whether the harness makes them
 easier to catch is part of the evaluation.

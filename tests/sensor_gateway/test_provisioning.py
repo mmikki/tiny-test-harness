@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import timedelta
 
@@ -23,7 +24,7 @@ def public_key(key) -> bytes:
 
 
 def test_t13_first_start_enrolls_with_a_new_key(
-    journal, gateway, provisioning, device_ca, cloud, broker, link
+    journal, gateway, provisioning, device_ca, cloud, broker, link, keys
 ):
     gateway.remove_identity()
     with Directory(journal, gateway.identity, name="identity") as identity:
@@ -43,14 +44,15 @@ def test_t13_first_start_enrolls_with_a_new_key(
             ["device.key", "device.crt", "mqtt.json"], "created"
         )
         assert cert.content == issued.chain_pem
-        assert key.record.attributes["removed"] == ["private key"]  # REC-9
+        if keys.token is None:
+            assert key.record.attributes["removed"] == ["private key"]  # REC-9
+        else:  # the key is in the token: only its URI is on disk
+            assert key.content.startswith(b"-----BEGIN PKCS#11 PROVIDER URI-----")
 
     mode = os.stat(gateway.identity / "device.key").st_mode & 0o777
     assert mode == 0o600, f"device.key has mode {mode:o}"
-    stored_key = serialization.load_pem_private_key(
-        (gateway.identity / "device.key").read_bytes(), password=None
-    )
-    assert public_key(stored_key.public_key()) == public_key(csr.public_key())
+    stored = keys.public_key_sha256(gateway.identity / "device.key")
+    assert stored == hashlib.sha256(public_key(csr.public_key())).hexdigest()
 
     # MQTT uses the new certificate: the broker takes its user name from it.
     assert wait_until_online(cloud)["certificate_expires"] == expires(issued)
@@ -111,7 +113,7 @@ def test_t16_a_certificate_the_broker_rejects_is_rolled_back(
     gateway, provisioning, device_ca, untrusted_device_ca, cloud
 ):
     short = device_ca.issue(DEVICE_ID, valid_for=timedelta(seconds=6))
-    gateway.use_identity(short)
+    stored_key = gateway.use_identity(short)
     gateway.start()
     wait_until_online(cloud)
 
@@ -123,7 +125,7 @@ def test_t16_a_certificate_the_broker_rejects_is_rolled_back(
 
     assert wait_until_online(cloud)["certificate_expires"] == expires(short)
     assert (gateway.identity / "device.crt").read_bytes() == short.chain_pem
-    assert (gateway.identity / "device.key").read_bytes() == short.key_pem
+    assert (gateway.identity / "device.key").read_bytes() == stored_key
 
 
 def test_t20_a_failed_renewal_is_retried_while_connected(gateway, provisioning, device_ca, cloud):

@@ -8,8 +8,12 @@ FROM docker.io/library/python:3.13-slim-trixie
 # applies inside containers. It allows only the packaged service's fixed paths,
 # so a test broker could not read its own configuration and certificates. The
 # profile is attached by path, so tests run a copy at another path instead.
+#
+# SoftHSM2 is a software PKCS#11 token, pkcs11-provider lets OpenSSL use keys in
+# it, and OpenSC's pkcs11-tool deletes token keys. The sensor gateway uses them
+# when its keys are kept in a token (key_storage "pkcs11").
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends mosquitto \
+    && apt-get install -y --no-install-recommends mosquitto openssl softhsm2 pkcs11-provider opensc \
     && rm -rf /var/lib/apt/lists/* \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 

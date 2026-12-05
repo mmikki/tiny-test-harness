@@ -42,6 +42,7 @@ STAGE_3_BUGS = [
     "legacy-tls",
     "ignore-suback",
     "lose-connack-reason",
+    "key-generated-outside",
 ]
 
 

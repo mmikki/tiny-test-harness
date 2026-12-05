@@ -411,3 +411,57 @@ All three pass on the gateway as it is. T28 also catches B-7
 
 **Tests:** the suite has 87 tests, all passing. 16 are new, for counting,
 budgets, sequences, hello parsing, the report summaries and T21.
+
+## 10. Feedback from the second demo (2026-12-05)
+
+The reviewers felt the harness is close to serving as a verification tool for
+a real project.
+
+**The architect's point.** Modern devices rarely use client keys from files.
+They reach them through PKCS#11, a standard interface in front of a TPM,
+OP-TEE or a similar mechanism that protects secrets.
+
+**The investigation.** A spike settled the uncertain part first: whether a
+Python device can do TLS with a key in a token at all. It can, without
+changing its TLS code.
+- **The packages:** SoftHSM2 2.6.1 and pkcs11-provider 1.0 come from Debian,
+  and python-pkcs11 from a wheel.
+- **How Python's `ssl` uses the key:** it loads a PEM file that holds only
+  the key's PKCS#11 URI. The signature in the TLS 1.3 handshake is then made
+  in the token, under the gateway's strict TLS policy.
+
+**What was built:** option B, dedicated tests plus a switch for the whole
+suite.
+
+- **The harness:** `tiny_test_harness.pkcs11`, with a SoftHSM2 token per
+  test, loading keys, a recorded inspector, and `expect_protected_key()`.
+  The token appears in sequence diagrams as a participant.
+- **The gateway:** `key_storage` `pkcs11`.
+  - **New keys:** generated and used in the token through OpenSSL's
+    pkcs11-provider.
+  - **On disk:** only URI files.
+  - **Kept in the token:** the current and previous keys. Others are
+    deleted with OpenSC's `pkcs11-tool`, with the PIN passed through the
+    environment, not the command line.
+- **New tests:**
+  - **T30:** the key is generated in the token and protected, no private
+    key is in any file, and the CSR, the certificate and the token hold the
+    same key.
+  - **T31:** the token keeps only the keys in use through a renewal and a
+    rollback.
+  - **B-18 `key-generated-outside`:** a key made in memory and then put into
+    the token. With it, exactly T30 and T31 fail. The other 38 gateway tests
+    pass, because every connection still works. Like legacy TLS, it's a
+    weakness only a dedicated check can see.
+- **The whole suite with keys in the token:** with
+  `GATEWAY_KEY_STORAGE=pkcs11`, all 40 gateway tests pass. That covers
+  enrollment, renewal, rollback, and every TLS connection, including the
+  MQTT proxy tests and the tour. The run takes about 115 s, against about
+  70 s with key files.
+
+**Still open:**
+- **Real TPM:** nothing has been tested against a real TPM yet. swtpm with
+  tpm2-pkcs11 would bring that into CI.
+- **Remote embedded DUTs:** the harness can't inspect the token of such a
+  device. Verification then rests on what's visible from outside.
+

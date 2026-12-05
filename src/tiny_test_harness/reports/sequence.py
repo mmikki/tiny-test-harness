@@ -185,6 +185,8 @@ def find_participants(records: list[Record]) -> tuple[dict[str, Participant], di
             role, side = "MQTT client", "right"
         elif any(t.startswith("file.") for t in seen):
             role, side = "directory", "left"
+        elif any(t.startswith("token.") for t in seen):
+            role, side = "PKCS#11 token", "left"
         elif "proxy.listening" in seen:
             role, side = "TCP proxy", "right"
         else:
@@ -559,6 +561,23 @@ class _Builder:
         if removed := r.attributes.get("removed"):
             detail += f" · removed from the record: {', '.join(removed)}"
         self.add(r, "arrow", self.dut, target=r.channel, label=f"{change} {name}", detail=detail)
+
+    # PKCS#11 tokens
+
+    def _token_created(self, r: Record) -> None:
+        self.add(r, "note", r.channel, label=f"token {r.attributes.get('label')} created",
+                 detail=str(r.attributes.get("module", "")), style="infra")  # fmt: skip
+
+    def _token_key_imported(self, r: Record) -> None:
+        self.add(r, "action", r.channel, label=f"test puts key {r.attributes.get('label')} in the token",
+                 style="stimulus")  # fmt: skip
+
+    def _token_objects(self, r: Record) -> None:
+        keys = [o for o in r.attributes.get("objects", []) if o.get("class") == "private_key"]
+        protected = [k for k in keys if k.get("local") and k.get("never_extractable") and k.get("sensitive")]
+        label = f"{len(keys)} private key{'s' if len(keys) != 1 else ''} in the token"
+        detail = ", ".join(f"{k['label']}{' (protected)' if k in protected else ''}" for k in keys)
+        self.add(r, "note", r.channel, label=label, detail=detail, style="infra")
 
     def _fault(self, r: Record) -> None:
         if r.type.startswith("fault.mqtt_"):

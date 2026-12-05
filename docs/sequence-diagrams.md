@@ -110,6 +110,7 @@ Give the script part of a test's name. The part must match only one test.
 | `scripts/sequence-diagram.sh t22` | The gateway's MQTT session, packet by packet: CONNECT with its version, client ID, keep-alive and will, then the subscription and its acknowledgements. Tick "All MQTT packets" to see every PUBLISH and PUBACK. |
 | `scripts/sequence-diagram.sh t23_refused_connection` | The test refuses the gateway's first MQTT connection by answering CONNECT itself. |
 | `scripts/sequence-diagram.sh t25` | The command subscription is refused six times. The gateway retries with growing delays, then disconnects with its will and reconnects. |
+| `scripts/sequence-diagram.sh t30` | With its keys in a PKCS#11 token: the gateway enrolls with a key generated in the token, and the test checks that the key can never leave it. |
 | `scripts/sequence-diagram.sh offers_exactly` | The gateway's TLS offer is checked against its policy: TLS 1.3, one cipher suite, one group, modern signatures. |
 | `scripts/sequence-diagram.sh without_tls_1_3` | A server that allows only TLS 1.2 is refused. |
 | `scripts/sequence-diagram.sh t3_readings_survive_a_lost` | The network drops while a batch is in flight. Nothing is lost or sent twice. |

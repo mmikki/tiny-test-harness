@@ -20,14 +20,73 @@ comma-separated list of names (section 7 of the specification).
 from __future__ import annotations
 
 import os
+import sys
 
-# The TLS policy is in tls.cnf. OpenSSL reads its configuration once, when it
-# starts, so this comes before anything that loads OpenSSL. With the
-# legacy-tls bug, the gateway uses OpenSSL's defaults instead.
-if "legacy-tls" not in os.environ.get("GATEWAY_BUGS", "").split(","):
-    os.environ["OPENSSL_CONF"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tls.cnf")
+
+def _openssl_config() -> str | None:
+    """Choose the OpenSSL configuration, and return its path.
+
+    OpenSSL reads its configuration once, when it starts, so this runs before
+    anything loads OpenSSL. The TLS policy is in tls.cnf; with the legacy-tls
+    bug, the gateway uses OpenSSL's defaults instead. With keys in a PKCS#11
+    token, the gateway writes a configuration that also loads pkcs11-provider,
+    into its state directory.
+    """
+    import glob
+    import json
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    policy = "legacy-tls" not in os.environ.get("GATEWAY_BUGS", "").split(",")
+    try:
+        with open(sys.argv[sys.argv.index("--config") + 1]) as file:
+            config = json.load(file)
+    except (ValueError, IndexError, OSError):
+        config = {}  # main() reports the problem
+    if config.get("key_storage") != "pkcs11":
+        return os.path.join(here, "tls.cnf") if policy else None
+    if "state_dir" not in config:
+        return None
+    candidates = glob.glob("/usr/lib/*/ossl-modules/pkcs11.so") + glob.glob("/usr/lib*/ossl-modules/pkcs11.so")
+    provider = config.get("pkcs11_provider") or (candidates[0] if candidates else "pkcs11.so")
+    lines = [
+        "openssl_conf = gateway_init",
+        "[gateway_init]",
+        "providers = gateway_providers",
+        "alg_section = gateway_algorithms",
+        *(["ssl_conf = gateway_ssl"] if policy else []),
+        "[gateway_algorithms]",
+        "# Only operations with token keys go to the token.",
+        "default_properties = ?provider=default",
+        "[gateway_providers]",
+        "default = gateway_default",
+        "pkcs11 = gateway_pkcs11",
+        "[gateway_default]",
+        "activate = 1",
+        "[gateway_pkcs11]",
+        f"module = {provider}",
+        f"pkcs11-module-path = {config.get('pkcs11_module', '')}",
+        f"pkcs11-module-token-pin = file:{config.get('pkcs11_pin_file', '')}",
+        "pkcs11-module-encode-provider-uri-to-pem = true",
+        *([f"pkcs11-module-quirks = {config['pkcs11_quirks']}"] if config.get("pkcs11_quirks") else []),
+        "activate = 1",
+    ]
+    text = "\n".join(lines) + "\n"
+    if policy:
+        with open(os.path.join(here, "tls.cnf")) as file:
+            policy_text = file.read()
+        text += policy_text[policy_text.index("[gateway_ssl]"):]
+    os.makedirs(config["state_dir"], exist_ok=True)
+    path = os.path.join(config["state_dir"], "openssl.cnf")
+    with open(path, "w") as file:
+        file.write(text)
+    return path
+
+
+if (_conf := _openssl_config()) is not None:
+    os.environ["OPENSSL_CONF"] = _conf
 
 import argparse
+import base64
 import email.utils
 import hashlib
 import http.client
@@ -38,12 +97,14 @@ import random
 import re
 import signal
 import ssl
-import sys
+import subprocess
+import tempfile
 import threading
 import time
 import uuid
 import warnings
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -81,6 +142,7 @@ STAGE_3_BUGS = {
     "legacy-tls",
     "ignore-suback",
     "lose-connack-reason",
+    "key-generated-outside",
 }
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
@@ -98,6 +160,8 @@ DEFAULTS = {
     "renew_fraction": 0.33,
 }
 REQUIRED = ("device_id", "spool_dir", "state_dir", "ca_file")
+# Needed when the keys are in a PKCS#11 token (key_storage "pkcs11").
+PKCS11 = ("pkcs11_module", "pkcs11_token", "pkcs11_pin_file")
 # Needed only if the gateway has no device certificate, or to renew it.
 PROVISIONING = ("factory_cert", "factory_key", "provisioning_url")
 # Settings that config.json, and so a config bundle, may change.
@@ -226,14 +290,10 @@ class Identity:
         self.not_before = cert.not_valid_before_utc.timestamp()
         self.not_after = cert.not_valid_after_utc.timestamp()
 
-    def store(self, key: ec.EllipticCurvePrivateKey, chain: bytes, broker: dict | None) -> None:
+    def store(self, key: NewKey, chain: bytes, broker: dict | None) -> None:
         self.path.mkdir(parents=True, exist_ok=True)
-        key_pem = key.private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )  # fmt: skip
         mode = 0o644 if bug("world-readable-key") else 0o600
-        write_atomic(self.path / "device.key", key_pem, mode)
+        write_atomic(self.path / "device.key", key.pem, mode)
         write_atomic(self.path / "device.crt", chain)
         if broker is not None:
             write_atomic(self.path / "mqtt.json", json.dumps(broker).encode())
@@ -250,14 +310,149 @@ class Identity:
         self.load()
 
 
-def new_key_and_csr(device_id: str) -> tuple[ec.EllipticCurvePrivateKey, bytes]:
-    key = ec.generate_private_key(ec.SECP256R1())
-    csr = (
-        x509.CertificateSigningRequestBuilder()
-        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, device_id)]))
-        .sign(key, hashes.SHA256())
+# Keys (specification, "Key storage")
+
+
+@dataclass
+class NewKey:
+    """A new private key and its certificate request.
+
+    `pem` is what device.key holds: the key itself, or for a key in a token,
+    a PEM file with the key's PKCS#11 URI, which OpenSSL loads like a key.
+    """
+
+    pem: bytes
+    public_der: bytes  # SubjectPublicKeyInfo
+    csr: bytes
+
+
+class FileKeys:
+    """Keys as PEM files (key_storage "file")."""
+
+    def new(self, device_id: str) -> NewKey:
+        key = ec.generate_private_key(ec.SECP256R1())
+        csr = (
+            x509.CertificateSigningRequestBuilder()
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, device_id)]))
+            .sign(key, hashes.SHA256())
+        )
+        pem = key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )  # fmt: skip
+        return NewKey(pem, _spki(key.public_key()), csr.public_bytes(serialization.Encoding.PEM))
+
+    def discard(self, key_pem: bytes) -> None:
+        """Nothing to do: the file is replaced."""
+
+
+class TokenKeys:
+    """Keys in a PKCS#11 token (key_storage "pkcs11").
+
+    OpenSSL's pkcs11-provider generates each key in the token and signs with
+    it there; only the key's URI is ever on disk. OpenSC's pkcs11-tool deletes
+    keys that are no longer needed.
+    """
+
+    def __init__(self, config: dict[str, Any]):
+        self.module = config["pkcs11_module"]
+        self.token = config["pkcs11_token"]
+        self.pin_file = config["pkcs11_pin_file"]
+
+    def new(self, device_id: str) -> NewKey:
+        label = f"{device_id}-{uuid.uuid4().hex[:8]}"
+        uri = f"pkcs11:token={self.token};object={label};type=private"
+        with tempfile.TemporaryDirectory() as tmp:
+            keyfile = Path(tmp) / "key.pem"
+            if bug("key-generated-outside"):
+                self._import_software_key(label, Path(tmp))
+                keyfile.write_bytes(uri_pem(uri))
+            else:
+                _openssl("genpkey", "-propquery", "?provider=pkcs11", "-algorithm", "EC",
+                         "-pkeyopt", "ec_paramgen_curve:P-256", "-pkeyopt", f"pkcs11_uri:{uri}",
+                         "-out", str(keyfile))  # fmt: skip
+            csr = _openssl("req", "-new", "-key", str(keyfile), "-subj", f"/CN={device_id}")
+            public_der = _openssl("pkey", "-in", str(keyfile), "-pubout", "-outform", "DER")
+            return NewKey(keyfile.read_bytes(), public_der, csr)
+
+    def discard(self, key_pem: bytes) -> None:
+        """Delete a key that is no longer needed from the token."""
+        uri = uri_from_pem(key_pem)
+        label = uri_attribute(uri, "object") if uri else None
+        if label is None:
+            return
+        for kind in ("privkey", "pubkey"):
+            self._tool("--delete-object", "--type", kind, "--label", label)
+
+    def _import_software_key(self, label: str, tmp: Path) -> None:
+        """The key-generated-outside bug: make the key in memory, then put it
+        into the token. It works, but the key existed outside the token."""
+        key = ec.generate_private_key(ec.SECP256R1())
+        (tmp / "key.der").write_bytes(key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()))  # fmt: skip
+        (tmp / "pub.der").write_bytes(_spki(key.public_key()))
+        key_id = hashlib.sha1(_spki(key.public_key())).hexdigest()
+        self._tool("--write-object", str(tmp / "key.der"), "--type", "privkey", "--label", label,
+                   "--id", key_id, "--usage-sign", "--sensitive")  # fmt: skip
+        self._tool("--write-object", str(tmp / "pub.der"), "--type", "pubkey", "--label", label,
+                   "--id", key_id)  # fmt: skip
+
+    def _tool(self, *arguments: str) -> None:
+        # pkcs11-tool loads the token library itself, so it must not load
+        # pkcs11-provider too. The PIN goes through the environment, not the
+        # command line, where other processes could see it.
+        env = {k: v for k, v in os.environ.items() if k != "OPENSSL_CONF"}
+        env["GATEWAY_TOKEN_PIN"] = Path(self.pin_file).read_text().strip()
+        subprocess.run(
+            ["pkcs11-tool", "--module", self.module, "--token-label", self.token, "--login",
+             "--pin", "env:GATEWAY_TOKEN_PIN", *arguments],
+            env=env, check=True, capture_output=True, timeout=30,
+        )  # fmt: skip
+
+
+def _openssl(*arguments: str) -> bytes:
+    """Run the openssl command with the gateway's configuration, and return its output."""
+    return subprocess.run(["openssl", *arguments], check=True, capture_output=True, timeout=30).stdout
+
+
+def _spki(public_key: Any) -> bytes:
+    return public_key.public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
-    return key, csr.public_bytes(serialization.Encoding.PEM)
+
+
+URI_BEGIN, URI_END = "-----BEGIN PKCS#11 PROVIDER URI-----", "-----END PKCS#11 PROVIDER URI-----"
+
+
+def uri_pem(uri: str) -> bytes:
+    """pkcs11-provider's PEM file for a token key: SEQUENCE { VisibleString
+    description, UTF8String uri }."""
+
+    def der(tag: int, body: bytes) -> bytes:
+        n = len(body)
+        size = (n.bit_length() + 7) // 8
+        return bytes([tag]) + (bytes([n]) if n < 128 else bytes([0x80 | size]) + n.to_bytes(size, "big")) + body
+
+    blob = der(0x30, der(0x1A, b"PKCS#11 Provider URI v1.0") + der(0x0C, uri.encode()))
+    return f"{URI_BEGIN}\n{base64.encodebytes(blob).decode()}{URI_END}\n".encode()
+
+
+def uri_from_pem(pem: bytes) -> str | None:
+    text = pem.decode("ascii", "replace")
+    if URI_BEGIN not in text or URI_END not in text:
+        return None
+    blob = base64.b64decode(text.split(URI_BEGIN)[1].split(URI_END)[0])
+    marker = blob.rfind(b"pkcs11:")
+    return blob[marker:].decode() if marker >= 0 else None
+
+
+def uri_attribute(uri: str, name: str) -> str | None:
+    for part in uri.removeprefix("pkcs11:").split("?")[0].split(";"):
+        key, _, value = part.partition("=")
+        if key == name:
+            return value
+    return None
 
 
 class CommandResults:
@@ -362,6 +557,16 @@ class Gateway:
         self.base_config = {**DEFAULTS, **config}
         self.config = {**self.base_config, **self._load_settings()}
         self.identity = Identity(self.state / "identity")
+        storage = self.config.get("key_storage", "file")
+        if storage == "pkcs11":
+            missing_pkcs11 = [key for key in PKCS11 if key not in config]
+            if missing_pkcs11:
+                raise ValueError(f"key_storage pkcs11 needs: {missing_pkcs11}")
+            self.keys: FileKeys | TokenKeys = TokenKeys(config)
+        elif storage == "file":
+            self.keys = FileKeys()
+        else:
+            raise ValueError(f"key_storage must be file or pkcs11, not {storage!r}")
         missing = [key for key in PROVISIONING if key not in config]
         if missing and not self.identity.exists():
             raise ValueError(f"no device certificate, and missing fields to enroll: {missing}")
@@ -667,12 +872,12 @@ class Gateway:
     def enroll(self) -> None:
         """Get a device certificate with the factory identity. Returns once
         enrolled, or when the gateway stops."""
-        key, csr = new_key_and_csr(self.device_id)
+        key = self.keys.new(self.device_id)
         attempt = 0
         while not self.stopping:
             try:
                 response = self.provision(
-                    "/v1/enroll", csr, self.config["factory_cert"], self.config["factory_key"]
+                    "/v1/enroll", key.csr, self.config["factory_cert"], self.config["factory_key"]
                 )
                 chain, broker = self.check_provisioned(response, key, need_broker=True)
             except ProvisioningRejected as error:
@@ -706,14 +911,15 @@ class Gateway:
 
     def renew(self) -> bool:
         """Get a new certificate with a new key. Return True if it is stored."""
-        key, csr = new_key_and_csr(self.device_id)
+        key = self.keys.new(self.device_id)
         identity = self.identity.path
         try:
             response = self.provision(
-                "/v1/renew", csr, identity / "device.crt", identity / "device.key"
+                "/v1/renew", key.csr, identity / "device.crt", identity / "device.key"
             )
             chain, broker = self.check_provisioned(response, key, need_broker=False)
         except ProvisioningFailed as error:
+            self.keys.discard(key.pem)
             cap = min(self.config["backoff_max"],
                       self.config["backoff_base"] * 2**self.renew_attempt)  # fmt: skip
             delay = random.uniform(0, cap)
@@ -722,8 +928,12 @@ class Gateway:
             self.renew_attempt += 1
             self.next_renewal = time.monotonic() + delay
             return False
+        oldest = self.identity.previous / "device.key"
+        oldest_pem = oldest.read_bytes() if oldest.exists() else None
         self.identity.back_up()
         self.identity.store(key, chain, broker)
+        if oldest_pem is not None:  # only the current and previous keys are kept
+            self.keys.discard(oldest_pem)
         self.renew_attempt = 0
         self.just_renewed = True
         log("renewed", certificate_expires=self._certificate_expires())
@@ -734,7 +944,9 @@ class Gateway:
         self.just_renewed = False
         if bug("no-rollback"):
             return
+        rejected = (self.identity.path / "device.key").read_bytes()
         self.identity.restore()
+        self.keys.discard(rejected)
         # The previous certificate still needs renewing, but not at once.
         self.next_renewal = time.monotonic() + self.config["backoff_max"]
         log("renewal_rolled_back", "warning", reason=reason,
@@ -775,7 +987,7 @@ class Gateway:
         return reply
 
     def check_provisioned(
-        self, reply: dict[str, Any], key: ec.EllipticCurvePrivateKey, *, need_broker: bool
+        self, reply: dict[str, Any], key: NewKey, *, need_broker: bool
     ) -> tuple[bytes, dict[str, Any] | None]:
         """Check that the certificate is for this key and device."""
         try:
@@ -783,8 +995,7 @@ class Gateway:
             cert = x509.load_pem_x509_certificate(chain)
         except (KeyError, AttributeError, ValueError) as error:
             raise ProvisioningFailed(f"no usable certificate in the reply: {error}") from error
-        raw = serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
-        if cert.public_key().public_bytes(*raw) != key.public_key().public_bytes(*raw):
+        if _spki(cert.public_key()) != key.public_der:
             raise ProvisioningFailed("the certificate is not for the gateway's key")
         names = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
         if not names or names[0].value != self.device_id:

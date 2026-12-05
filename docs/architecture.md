@@ -640,6 +640,51 @@ Holding the server's bytes to the DUT is how stage 1 tests "the broker has the
 batch, but the DUT never heard so" deterministically. Stopping the broker can
 only test that if a batch happens to be in flight at that moment.
 
+### 5.8 PKCS#11 tokens
+
+Devices often keep their keys behind PKCS#11, in front of a TPM, OP-TEE or a
+secure element. On the network, nothing changes: servers see the same
+client certificate. The harness is affected in two ways:
+
+- **Setup:** keys for a test go into the token, not into files.
+- **Verification:** a test can check that a key was generated in the token
+  and can never leave it. With key files, the best available check is the
+  file's mode.
+
+**What the harness provides** (`tiny_test_harness.pkcs11`):
+- **`SoftToken`:** a SoftHSM2 token per test, in its own directory. Its
+  PINs are journal secrets.
+- **`import_key()`:** puts a key into the token, for test setup.
+- **`objects()`:** a recorded snapshot of the token's objects, with their
+  security attributes and public key fingerprints, never key material.
+- **`expect_protected_key()`:** checks `CKA_SENSITIVE`, `CKA_EXTRACTABLE`,
+  `CKA_ALWAYS_SENSITIVE`, `CKA_NEVER_EXTRACTABLE` and `CKA_LOCAL`.
+
+The harness reaches the token from a short-lived subprocess that uses
+python-pkcs11. A PKCS#11 library reads its configuration once per process,
+and each test has its own token.
+
+**How the DUT reaches its keys.** A DUT that uses OpenSSL 3 does so through
+pkcs11-provider. A program that can only load key files, such as Python's
+`ssl` module and so the sample gateway, loads a PEM file that holds just the
+key's URI. The signing in the TLS handshake then happens in the token.
+
+**Two configuration details:**
+- **SoftHSM2 quirks:** SoftHSM2 uses OpenSSL itself, so the provider needs
+  the module quirks `no-deinit no-operation-state`.
+- **Algorithm choice:** a default property query of `?provider=default`
+  keeps all other algorithms out of the token.
+
+**Real hardware.** tpm2-pkcs11 and OP-TEE's libckteec expose the same
+interface. So the inspector works unchanged when the harness runs on the
+same Linux host as the DUT.
+
+For a remote embedded DUT, the harness can't reach the token. It then checks
+what it can see from outside:
+- the CSR's key matches the certificate;
+- the TLS handshake uses that certificate;
+- no private key appears in any file or record.
+
 ## 6. Storage
 
 The rest of the harness uses a small storage interface: start a run, save a

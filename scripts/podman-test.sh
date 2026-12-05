@@ -13,4 +13,7 @@ if [ -t 1 ]; then tty="--tty"; fi
 # Without it, pytest runs as PID 1 and ignores SIGTERM, so the run cannot be
 # interrupted from outside. :Z relabels the mount for SELinux. It has no effect
 # on other systems.
-exec podman run --rm --init $tty --volume "$PWD:/work:Z" "$image" python -m pytest "$@"
+# GATEWAY_BUGS and GATEWAY_KEY_STORAGE pass through when they are set, for
+# example: GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway
+exec podman run --rm --init $tty --volume "$PWD:/work:Z" \
+    --env GATEWAY_BUGS --env GATEWAY_KEY_STORAGE "$image" python -m pytest "$@"
