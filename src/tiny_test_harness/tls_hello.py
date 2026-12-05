@@ -13,7 +13,10 @@ values (RFC 8701), which clients send to keep servers tolerant, are left out.
 
 from __future__ import annotations
 
+import socket
 import struct
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -235,6 +238,38 @@ def parse_server_hello(data: bytes) -> dict[str, Any]:
         "group": GROUPS.get(group, f"0x{group:04X}") if group is not None else None,
         "hello_retry": random == HELLO_RETRY,
     }
+
+
+def peek_client_hello(
+    sock: socket.socket, timeout: float, stopped: Callable[[], bool] = lambda: False
+) -> dict[str, Any] | None:
+    """Parse the ClientHello waiting on a server-side socket without reading
+    it, so the TLS layer still gets all of it. Returns None if the client
+    sends something else, closes, or is too slow."""
+    deadline = time.monotonic() + timeout
+    seen = 0
+    try:
+        while not stopped() and (remaining := deadline - time.monotonic()) > 0:
+            sock.settimeout(remaining)
+            data = sock.recv(MAX_HELLO + 1024, socket.MSG_PEEK)
+            if not data:
+                return None
+            try:
+                return parse_client_hello(data)
+            except Incomplete:
+                if len(data) == seen:
+                    time.sleep(0.005)  # a peek returns at once while data waits
+                seen = len(data)
+            except NotTls:
+                return None
+        return None
+    except OSError:
+        return None  # the handshake that follows reports the problem
+    finally:
+        try:
+            sock.settimeout(None)
+        except OSError:
+            pass
 
 
 class HelloReader:

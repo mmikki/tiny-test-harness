@@ -151,12 +151,24 @@ def find_participants(records: list[Record]) -> tuple[dict[str, Participant], di
             types[r.channel].add(r.type)
             first.setdefault(r.channel, r.seq)
     broker_ports = {r.attributes.get("port"): r.channel for r in records if r.type == "broker.started"}
-    alias = {}
+    # A proxy in front of a broker is drawn as the broker, also through a
+    # chain of proxies (link -> MQTT proxy -> broker).
+    upstream, listening = {}, {}
     for r in records:
         if r.type == "proxy.listening":
             port = str(r.attributes.get("upstream", "")).rpartition(":")[2]
-            if port.isdigit() and int(port) in broker_ports:
-                alias[r.channel] = broker_ports[int(port)]
+            if port.isdigit():
+                upstream[r.channel] = int(port)
+            listening[r.attributes.get("port")] = r.channel
+    alias: dict[str, str] = {}
+    changed = True
+    while changed:
+        changed = False
+        for channel, port in upstream.items():
+            target = broker_ports.get(port) or alias.get(listening.get(port, ""))
+            if target and alias.get(channel) != target:
+                alias[channel] = target
+                changed = True
 
     participants = {}
     for channel, seen in types.items():
@@ -375,7 +387,12 @@ class _Builder:
         channel = self.channel(r)
         data = (f"{a['bytes_to_server']:,} B sent, {a['bytes_to_client']:,} B received"
                 if "bytes_to_server" in a else "")  # fmt: skip
-        if "reason" not in a:  # a proxy connection: its data use is the point
+        if "closed_by" in a:  # the MQTT proxy: it counts packets, not bytes
+            detail = (f"closed by {a['closed_by']} · {a.get('packets_from_client', 0)} packets sent, "
+                      f"{a.get('packets_from_server', 0)} received")  # fmt: skip
+            self.add(r, "arrow", self.dut, target=channel, label="connection closed",
+                     detail=detail, style="dut", group="connections")  # fmt: skip
+        elif "reason" not in a:  # a proxy connection: its data use is the point
             self.add(r, "arrow", self.dut, target=channel, label="connection closed",
                      detail=data, style="dut")  # fmt: skip
         else:
@@ -393,7 +410,7 @@ class _Builder:
     # HTTP services
 
     def _tcp_accepted(self, r: Record) -> None:
-        self.add(r, "arrow", self.dut, target=r.channel, label="TCP connect",
+        self.add(r, "arrow", self.dut, target=self.channel(r), label="TCP connect",
                  style="dut", group="connections")  # fmt: skip
 
     def _tls_handshake(self, r: Record) -> None:
@@ -403,7 +420,7 @@ class _Builder:
         detail = r.attributes.get("version", "")
         if cert:
             detail += f", client certificate {cert.get('common_name') or cert.get('sha256', '')[:12]}"
-        self.add(r, "arrow", self.dut, target=r.channel, label="TLS handshake", detail=detail,
+        self.add(r, "arrow", self.dut, target=self.channel(r), label="TLS handshake", detail=detail,
                  style="dut", group="connections")  # fmt: skip
 
     def _tls_client_hello(self, r: Record) -> None:
@@ -420,7 +437,7 @@ class _Builder:
                  style="dut", reply=True, group="connections")  # fmt: skip
 
     def _tls_handshake_failed(self, r: Record) -> None:
-        self.add(r, "arrow", r.channel, target=self.dut, label="TLS handshake failed",
+        self.add(r, "arrow", self.channel(r), target=self.dut, label="TLS handshake failed",
                  detail=str(r.attributes.get("error", ""))[:80], style="rejected", reply=True)  # fmt: skip
 
     def _http_request(self, r: Record) -> None:
@@ -495,6 +512,28 @@ class _Builder:
             self.add(r, "arrow", self.dut, target=r.channel, via=self.broker, label=label,
                      detail=detail)  # fmt: skip
 
+    def _mqtt_packet(self, r: Record) -> None:
+        """A packet seen by the MQTT proxy. Connection, subscription and
+        disconnection packets are shown by default; the rest are in the
+        "packets" group, because publishes already appear as messages."""
+        a = r.attributes
+        kind, f = a["packet"], a.get("fields", {})
+        label, detail = mqtt_label(kind, f, a.get("version"), len(r.body or b""))
+        violations = a.get("violations") or []
+        if violations:
+            detail = f"⚠ {len(violations)} violation{'s' if len(violations) > 1 else ''}: {violations[0]}"
+        style = "stimulus" if a.get("injected") else ("rejected" if violations else
+                 ("dut" if a["sender"] == "client" else "infra"))  # fmt: skip
+        if kind in ("CONNACK", "SUBACK", "UNSUBACK") and _refused(kind, f):
+            style = "stimulus" if a.get("injected") else "rejected"
+        group = "" if (kind in MQTT_SHOWN or violations or a.get("injected")) else "packets"
+        broker = self.channel(r)
+        if a["sender"] == "client":
+            self.add(r, "arrow", self.dut, target=broker, label=label, detail=detail, style=style, group=group)
+        else:
+            self.add(r, "arrow", broker, target=self.dut, label=label, detail=detail, style=style,
+                     reply=True, group=group)  # fmt: skip
+
     def _mqtt_publish_failed(self, r: Record) -> None:
         self.add(r, "note", r.channel, label="publish failed", style="rejected")
 
@@ -522,6 +561,15 @@ class _Builder:
         self.add(r, "arrow", self.dut, target=r.channel, label=f"{change} {name}", detail=detail)
 
     def _fault(self, r: Record) -> None:
+        if r.type.startswith("fault.mqtt_"):
+            action = r.type.removeprefix("fault.mqtt_")
+            packet = r.attributes.get("packet", "")
+            label = {"intercepting": f"test will intercept {packet}", "held": f"test holds {packet}",
+                     "released": f"test releases {packet}", "dropped": f"test drops {packet}",
+                     "replaced": f"test replaces {packet}", "answered": f"test answers {packet} itself",
+                     }.get(action, f"test fault: {action}")  # fmt: skip
+            self.add(r, "action", self.channel(r), label=label, style="fault")
+            return
         what = r.type.removeprefix("fault.").replace("_", " ")
         detail = ", ".join(f"{k}={v}" for k, v in r.attributes.items() if not isinstance(v, (dict, list)))
         if r.type == "fault.connection_dropped" and r.connection_id:
@@ -538,6 +586,60 @@ class _Builder:
 # --- Folding repeated steps ---------------------------------------------------
 
 _NUMBER = re.compile(r"\d+")
+
+
+MQTT_SHOWN = {"CONNECT", "CONNACK", "SUBSCRIBE", "SUBACK", "UNSUBSCRIBE", "UNSUBACK", "DISCONNECT", "AUTH"}
+
+
+def _refused(kind: str, f: dict[str, Any]) -> bool:
+    if kind == "CONNACK":
+        return bool(f.get("reason_code"))
+    return any(code >= 0x80 for code in f.get("reason_codes", []))
+
+
+def mqtt_label(kind: str, f: dict[str, Any], version: int | None, payload: int) -> tuple[str, str]:
+    """(label, detail) for an MQTT packet arrow."""
+    from ..mqtt_codec import reason_name
+
+    v = version or 4
+    if kind == "CONNECT":
+        parts = [f"client {f.get('client_id')!r}", f"keep-alive {f.get('keep_alive')} s"]
+        if f.get("clean_start"):
+            parts.append("clean start")
+        will = f.get("will")
+        if will:
+            parts.append(f"will {will.get('topic')} QoS {will.get('qos')}" + (" retained" if will.get("retain") else ""))
+        if f.get("username") is not None:
+            parts.append(f"user {f['username']}")
+        level = {3: "3.1", 4: "3.1.1", 5: "5.0"}.get(f.get("protocol_level"), str(f.get("protocol_level")))
+        return f"CONNECT · MQTT {level}", " · ".join(parts)
+    if kind == "CONNACK":
+        detail = "session present" if f.get("session_present") else "new session"
+        return f"CONNACK · {reason_name(kind, f.get('reason_code', 0), v)}", detail
+    if kind == "SUBSCRIBE":
+        subs = f.get("subscriptions", [])
+        return f"SUBSCRIBE {', '.join(s['topic_filter'] for s in subs)}", ", ".join(f"QoS {s['qos']}" for s in subs)
+    if kind in ("SUBACK", "UNSUBACK"):
+        codes = f.get("reason_codes", [])
+        return kind, ", ".join(reason_name("SUBACK" if kind == "SUBACK" else "UNSUBACK", c, v) for c in codes)
+    if kind == "UNSUBSCRIBE":
+        return f"UNSUBSCRIBE {', '.join(f.get('topic_filters', []))}", ""
+    if kind == "PUBLISH":
+        parts = [f"QoS {f.get('qos', 0)}"]
+        if f.get("packet_id"):
+            parts.append(f"id {f['packet_id']}")
+        if f.get("retain"):
+            parts.append("retained")
+        if f.get("dup"):
+            parts.append("DUP")
+        parts.append(f"{payload} B")
+        return f"PUBLISH {f.get('topic', '')}", " · ".join(parts)
+    if kind in ("PUBACK", "PUBREC", "PUBREL", "PUBCOMP"):
+        code = f.get("reason_code", 0)
+        return f"{kind} id {f.get('packet_id')}", reason_name(kind, code, v) if code else ""
+    if kind in ("DISCONNECT", "AUTH") and "reason_code" in f:
+        return kind, reason_name(kind, f["reason_code"], v)
+    return kind, ""
 
 
 def _signature(step: Step) -> tuple | None:

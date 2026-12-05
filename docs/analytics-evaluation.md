@@ -301,7 +301,35 @@ what follows from it.
 
 The proxy that ends TLS is the preferred option. The full assessment,
 including existing codecs and a plan in steps, is in `docs/architecture.md`,
-section 5.1, "Decision proposal". Step 1, the codec, has started.
+section 5.1, "Decision proposal". Steps 1 (the codec) and 2 (the proxy) are done.
+
+The proxy found two problems in the sample gateway, which the existing tests
+had missed.
+
+**1. The wrong refusal reason (T23).**
+- **The problem:** when the broker refused the connection, the gateway logged
+  "connection closed before CONNACK" instead of the broker's reason.
+  paho-mqtt reports the CONNACK and the closed connection in the same
+  `loop()` call, and the gateway checked the closed connection first.
+- **Status:** fixed.
+
+**2. An unchecked subscription (T24 to T26).**
+- **The problem:** the gateway never checked its SUBACK. With its command
+  subscription refused, it reported online but could never receive a
+  command.
+- **What the spec now says:** a combined retry and recovery strategy.
+  - Retry on the same connection with backoff, while telemetry continues and
+    the status says commands are unavailable.
+  - After six failures, log an error, disconnect with the will (reason code
+    `0x04`) and reconnect.
+  - A lost SUBACK counts as a failure.
+- **The tests:** three dedicated tests answer or drop SUBACKs through the
+  proxy. T25 also measures the retry delays from the SUBSCRIBE packets.
+
+**Kept as bugs.** Both original behaviours remain as injected bugs, B-16
+`ignore-suback` and B-17 `lose-connack-reason`.
+- With B-16, exactly T24, T25 and T26 fail.
+- With B-17, exactly T23's reason check fails.
 
 ### 9.1 What was done
 

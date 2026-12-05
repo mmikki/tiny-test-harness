@@ -13,7 +13,6 @@ import socket
 import ssl
 import struct
 import threading
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -23,7 +22,7 @@ import h11
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .tls_hello import ClientHello, Incomplete, NotTls, MAX_HELLO, parse_client_hello
+from .tls_hello import ClientHello, peek_client_hello
 from .traffic import Traffic
 
 HANDSHAKE_TIMEOUT = 10.0
@@ -481,32 +480,9 @@ class _Peer:
     def _peek_client_hello(self) -> None:
         """Record the ClientHello without reading it from the socket, so the
         TLS layer still gets all of it."""
-        deadline = time.monotonic() + HANDSHAKE_TIMEOUT
-        seen = 0
-        try:
-            while not self.stopped and (remaining := deadline - time.monotonic()) > 0:
-                self.sock.settimeout(remaining)
-                data = self.sock.recv(MAX_HELLO + 1024, socket.MSG_PEEK)
-                if not data:
-                    return
-                try:
-                    hello = parse_client_hello(data)
-                except Incomplete:
-                    if len(data) == seen:
-                        time.sleep(0.005)  # a peek returns at once while data waits
-                    seen = len(data)
-                    continue
-                except NotTls:
-                    return
-                self.log("lifecycle", "tls.client_hello", direction="inbound", attributes=hello)
-                return
-        except OSError:
-            return  # the handshake that follows reports the problem
-        finally:
-            try:
-                self.sock.settimeout(None)
-            except OSError:
-                pass
+        hello = peek_client_hello(self.sock, HANDSHAKE_TIMEOUT, lambda: self.stopped)
+        if hello is not None:
+            self.log("lifecycle", "tls.client_hello", direction="inbound", attributes=hello)
 
     def _handshake(self) -> bool:
         assert self.server.ssl_context is not None

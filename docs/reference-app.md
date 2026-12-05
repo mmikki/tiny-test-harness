@@ -62,6 +62,8 @@ values so that scenarios run in seconds.
 | `batch_interval` | Longest time a reading waits for a batch, in seconds | 5 |
 | `status_interval` | How often the status is republished, in seconds | 30 |
 | `backoff_base`, `backoff_max` | Limits for retry delays, in seconds | 1, 60 |
+| `connect_timeout` | Time limit for the broker's CONNACK, and for each SUBACK, in seconds | 5 |
+| `subscribe_attempts` | Command subscription attempts on one connection before reconnecting | 6 |
 | `max_spool_files` | Readings kept while offline before the oldest are dropped | 1000 |
 | `http_timeout` | Time limit for each HTTPS connection and read, in seconds | 10 |
 | `renew_fraction` | Renew when less than this fraction of the certificate's lifetime is left | 0.33 |
@@ -131,8 +133,13 @@ The gateway adds them to the dropped count and logs `readings_dropped`.
 retained message to `devices/{id}/status` with QoS 1:
 
 ```json
-{"state": "online", "version": "1.0.0", "dropped": 0, "certificate_expires": "2027-01-01T00:00:00Z"}
+{"state": "online", "version": "1.0.0", "dropped": 0, "certificate_expires": "2027-01-01T00:00:00Z", "commands": "available"}
 ```
+
+`commands` is `available` once the broker has granted the command
+subscription, and `unavailable` while it is refused (stage 2). The first status
+on a connection waits for the first SUBACK, so it is never sent before the
+gateway knows.
 
 Its will is a retained `{"state": "offline"}` on the same topic, so the broker
 publishes that if the gateway disappears. When it stops cleanly, on SIGTERM, it
@@ -145,8 +152,32 @@ reason and delay.
 
 ### Stage 2: Commands and downloads
 
-The gateway subscribes to `devices/{id}/commands` with QoS 1. A command looks
-like this:
+**Command subscription.** After the broker accepts the connection, the
+gateway subscribes to `devices/{id}/commands` with QoS 1, and waits up to
+`connect_timeout` seconds for the SUBACK. A subscription is never assumed to
+have worked: if it fails, the broker discards every command, because nothing
+subscribes to the topic.
+
+- **Granted,** with any QoS: the gateway logs `subscribed`, with the granted
+  QoS and the attempt number. The status says `"commands": "available"`.
+- **Refused or lost:** the SUBACK has a reason code of `0x80` or more, or
+  doesn't arrive in time. The gateway logs `subscription_failed` as a
+  warning, with the reason, the attempt number and the delay. It stays
+  connected and keeps sending telemetry, and its status says
+  `"commands": "unavailable"`. It subscribes again after a delay computed as
+  for reconnecting: a random time between 0 and
+  `min(backoff_max, backoff_base * 2^attempt)`.
+- **After `subscribe_attempts` failures on one connection:** the last
+  failure is logged as an error, with `"action": "reconnect"`. The gateway
+  then disconnects with reason code `0x04` (Disconnect with Will Message), so
+  the broker publishes the offline will, and connects again as after a lost
+  connection. The count starts again on each connection.
+
+This combines two strategies. Staying connected keeps telemetry flowing
+through a temporary refusal. Reconnecting after repeated failures recovers
+from broker state that only a new session clears.
+
+A command looks like this:
 
 ```json
 {"request_id": "c-1001", "command": "install_bundle", "args": {...}}
@@ -274,7 +305,8 @@ The gateway writes one JSON object per line to stderr:
 | `started`, `stopping` | The process starts or stops. |
 | `reading_rejected`, `readings_dropped` | A reading is invalid or dropped. |
 | `mqtt_connected`, `mqtt_connect_failed` | A connection attempt succeeds or fails. Failures include the reason, the attempt number and the next delay. |
-| `mqtt_disconnected` | An open connection was lost. Includes the reason and the delay before reconnecting. |
+| `mqtt_disconnected` | An open connection was lost or ended by the gateway. Includes the reason and the delay before reconnecting. |
+| `subscribed`, `subscription_failed` | The broker granted the command subscription, or it was refused or its SUBACK was lost (stage 2). |
 | `batch_sent` | A batch was handed to the MQTT client. Includes its ID and files. |
 | `batch_published` | The broker acknowledged a batch. |
 | `command_received`, `command_finished` | A command starts or ends. `command_finished` includes the status and detail. |
@@ -318,6 +350,11 @@ and their fields, but not on any other output.
 | T19 | 2 | Invalid settings in `config.json` make the gateway log `config_invalid` and exit with code 2, without connecting. | Files, logs, DUT control |
 | T20 | 3 | A failed renewal is logged and retried with backoff, while the gateway stays connected with its current certificate. | HTTP, logs, files |
 | T21 | 3 | On HTTPS and MQTT, the gateway offers exactly its TLS policy (section 5), and the policy's version, cipher suite and group are agreed. It refuses a server that allows only TLS 1.2. Checked from the ClientHello and ServerHello. | HTTP, network |
+| T22 | 3 | Seen in the MQTT packets: the gateway connects with MQTT 5.0, its device ID, the configured keep-alive, a clean start and a retained QoS 1 `offline` will. It subscribes to its commands with QoS 1, and publishes its status retained with QoS 1. No packet breaks the specification. | MQTT packets |
+| T23 | 3 | When the broker refuses the connection (CONNACK "Not authorized", sent by the test), the gateway logs `mqtt_connect_failed` with the broker's reason, and connects again. | MQTT packets, logs |
+| T24 | 2 | A refused command subscription is logged and retried on the same connection. Meanwhile, the status says commands are unavailable and telemetry still reaches the cloud. Once it is granted, the status says available and commands work. | MQTT packets, logs |
+| T25 | 2 | After six failed subscription attempts, the last one is logged as an error. The gateway disconnects with reason code `0x04`, so the cloud sees the offline will, and then reconnects and subscribes. The retry delays are measured from the SUBSCRIBE packets and compared with the logged ones. | MQTT packets, logs |
+| T26 | 2 | A lost SUBACK counts as a failure after `connect_timeout`, and the subscription is retried. | MQTT packets, logs |
 | Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. It also checks the installation sequence and its timing, and a data budget for the whole tour. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
 
 T18 to T20 were added after the coverage report showed that no test triggered
@@ -346,6 +383,8 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | B-12 | `world-readable-key` | Creates private keys with mode 0644. | 3 | T13 |
 | B-13 | `late-renewal` | Renews only after the certificate has expired. | 3 | T15 |
 | B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16 |
+| B-16 | `ignore-suback` | Assumes that the command subscription worked, without reading the SUBACK. This is how the gateway first behaved. | 3 | T24, T25, T26 |
+| B-17 | `lose-connack-reason` | Logs "connection closed before CONNACK" when the broker refuses the connection, instead of the broker's reason. This is how the gateway first behaved. | 3 | T23 |
 | B-15 | `legacy-tls` | Ignores the TLS policy. It offers TLS 1.0 to 1.3, cipher suites without forward secrecy, and SHA-1 signatures. Every connection still works, because the servers choose TLS 1.3. | 3 | T21 only |
 
 B-4 and B-9 are expected to be hard to catch. Whether the harness makes them

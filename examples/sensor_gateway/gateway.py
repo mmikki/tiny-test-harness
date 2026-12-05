@@ -50,6 +50,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import paho.mqtt.client as mqtt
+from paho.mqtt.packettypes import PacketTypes
+from paho.mqtt.reasoncodes import ReasonCode
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -77,6 +79,8 @@ STAGE_3_BUGS = {
     "late-renewal",
     "no-rollback",
     "legacy-tls",
+    "ignore-suback",
+    "lose-connack-reason",
 }
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
@@ -89,6 +93,7 @@ DEFAULTS = {
     "max_spool_files": 1000,
     "keepalive": 30,
     "connect_timeout": 5.0,
+    "subscribe_attempts": 6,
     "http_timeout": 10.0,
     "renew_fraction": 0.33,
 }
@@ -378,6 +383,7 @@ class Gateway:
         self.installs: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
         self.installer = threading.Thread(target=self._install_loop, daemon=True)
         self.stopping = False
+        self.commands_state = "pending"  # of the command subscription
         self.dropped = self._load_dropped()
         self.first_seen: dict[str, float] = {}  # file name -> when it was first seen
         self.acked: set[int] = set()
@@ -443,6 +449,8 @@ class Gateway:
         client.on_publish = lambda c, u, mid, code, p: self.acked.add(mid)
         client.on_disconnect = lambda c, u, flags, code, p: self._lost(str(code))
         client.on_message = lambda c, u, message: self.commands.put(message.payload)
+        self.subacks: dict[int, list[ReasonCode]] = {}
+        client.on_subscribe = lambda c, u, mid, codes, p: self.subacks.update({mid: codes})
         try:
             client.connect(broker["host"], broker["port"], keepalive=self.config["keepalive"])
         except ssl.SSLCertVerificationError as error:
@@ -453,16 +461,18 @@ class Gateway:
         deadline = time.monotonic() + self.config["connect_timeout"]
         self.disconnected = False
         while "code" not in result:
-            if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
+            status = client.loop(LOOP_STEP)
+            # A refusing CONNACK also closes the connection, in the same
+            # loop() call. Its reason matters more than the closed connection.
+            if "code" in result and not bug("lose-connack-reason"):
+                break
+            if status != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
                 raise ConnectFailed("connection closed before CONNACK")
             if time.monotonic() > deadline:
                 client.disconnect()
                 raise ConnectFailed("no CONNACK")
         if result["code"].is_failure:
             raise ConnectFailed(f"broker refused the connection: {result['code']}")
-        # The broker handles packets in order, so the subscription is in place
-        # before anyone sees the online status that follows.
-        client.subscribe(self.topics["commands"], qos=1)
         log("mqtt_connected", host=broker["host"], port=broker["port"])
         return client
 
@@ -477,13 +487,25 @@ class Gateway:
         gateway stops. Return why the connection ended."""
         self.acked.clear()
         self.lost_reason = "unknown"
+        self.online_published = False
+        self.start_subscription(client)
+        # The first status says whether commands are available, so it waits
+        # for the first SUBACK, at most connect_timeout.
+        while self.commands_state == "pending" and not self.stopping:
+            if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
+                return self.lost_reason
+            if reason := self.check_subscription(client):
+                return reason
         self.publish_status(client, "online")
+        self.online_published = True
         next_status = time.monotonic() + self.config["status_interval"]
         in_flight: tuple[int, str, list[str]] | None = None  # mid, batch ID, files
 
         while not self.stopping:
             if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
                 return self.lost_reason
+            if reason := self.check_subscription(client):
+                return reason
             self.handle_commands()
             self.publish_replies(client)
             if self.renewal_due() and self.renew():
@@ -509,6 +531,64 @@ class Gateway:
                 break
         client.disconnect()
         return "stopping"
+
+    # The command subscription (specification, stage 2)
+
+    def start_subscription(self, client: mqtt.Client) -> None:
+        self.commands_state = "pending"
+        self.sub_attempt = 0
+        self.send_subscribe(client)
+
+    def send_subscribe(self, client: mqtt.Client) -> None:
+        _, mid = client.subscribe(self.topics["commands"], qos=1)
+        self.sub_mid: int | None = mid
+        self.sub_deadline = time.monotonic() + self.config["connect_timeout"]
+        self.sub_retry_at: float | None = None
+        if bug("ignore-suback"):
+            self.sub_mid = None  # assume the broker granted it
+            self.commands_state = "available"
+
+    def check_subscription(self, client: mqtt.Client) -> str | None:
+        """Follow the command subscription: its SUBACK, retries after a
+        failure, and reconnecting after too many. Return a reason to end the
+        connection, or None."""
+        now = time.monotonic()
+        if self.sub_retry_at is not None:
+            if now >= self.sub_retry_at:
+                self.sub_attempt += 1
+                self.send_subscribe(client)
+            return None
+        if self.sub_mid is None:  # granted
+            return None
+        codes = self.subacks.pop(self.sub_mid, None)
+        if codes is None and now < self.sub_deadline:
+            return None  # still waiting for the SUBACK
+        self.sub_mid = None
+        if codes and not codes[0].is_failure:
+            log("subscribed", topic=self.topics["commands"], qos=codes[0].value, attempt=self.sub_attempt)
+            self.set_commands(client, "available")
+            return None
+        reason = str(codes[0]) if codes else f"no SUBACK within {self.config['connect_timeout']:g} s"
+        attempt = self.sub_attempt
+        if attempt + 1 >= self.config["subscribe_attempts"]:
+            log("subscription_failed", "error", reason=reason, attempt=attempt, action="reconnect")
+            # Reason code 0x04 asks the broker to publish the will, so the
+            # cloud sees the gateway offline while it reconnects.
+            client.disconnect(reasoncode=ReasonCode(PacketTypes.DISCONNECT, identifier=4))
+            return f"command subscription failed {attempt + 1} times: {reason}"
+        cap = min(self.config["backoff_max"], self.config["backoff_base"] * 2**attempt)
+        delay = cap if bug("no-jitter") else random.uniform(0, cap)
+        log("subscription_failed", "warning", reason=reason, attempt=attempt, delay=round(delay, 3))
+        self.sub_retry_at = now + delay
+        self.set_commands(client, "unavailable")
+        return None
+
+    def set_commands(self, client: mqtt.Client, state: str) -> None:
+        """Record whether commands can arrive, and tell the cloud if that changed."""
+        changed = state != self.commands_state
+        self.commands_state = state
+        if changed and self.online_published:
+            self.publish_status(client, "online")
 
     def publish_batch(self, client: mqtt.Client) -> tuple[int, str, list[str]] | None:
         """Publish the next batch if it is due. Return what is in flight.
@@ -577,6 +657,7 @@ class Gateway:
                 version=VERSION,
                 dropped=self.dropped,
                 certificate_expires=self._certificate_expires(),
+                commands=self.commands_state,
             )
         retain = not bug("status-not-retained")
         return client.publish(self.topics["status"], json.dumps(status), qos=1, retain=retain)

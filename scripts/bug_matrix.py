@@ -40,6 +40,8 @@ STAGE_3_BUGS = [
     "late-renewal",
     "no-rollback",
     "legacy-tls",
+    "ignore-suback",
+    "lose-connack-reason",
 ]
 
 

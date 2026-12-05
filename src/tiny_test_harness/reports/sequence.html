@@ -116,6 +116,7 @@ svg .row.sel .hit { fill: var(--select); }
     <label><input type="checkbox" id="opt-setup"> Setup and teardown</label>
     <label><input type="checkbox" id="opt-connections"> Connection details</label>
     <label><input type="checkbox" id="opt-logs"> Broker and process logs</label>
+    <label><input type="checkbox" id="opt-packets"> All MQTT packets</label>
     <div class="legend" aria-label="Legend">
       <span><i style="border-color:var(--dut)"></i>device behaviour</span>
       <span><i class="dash" style="border-color:var(--stim)"></i>sent by the test</span>
@@ -169,7 +170,7 @@ const NS = "http://www.w3.org/2000/svg";
 let COL = 220;  // set in draw() to fit the participants into the visible width
 const GUTTER = 96, HEAD = 70, PAD_R = 40;
 const COLORS = { dut: "--dut", stimulus: "--stim", rejected: "--bad", fault: "--bad", warn: "--warn", infra: "--infra" };
-const opts = { setup: false, connections: false, logs: false };
+const opts = { setup: false, connections: false, logs: false, packets: false };
 let selected = null;
 
 function el(name, attrs = {}, parent) {
@@ -437,16 +438,20 @@ function draw() {
         { "text-anchor": "middle", "font-size": 12.5, "font-weight": r.kind === "action" ? 600 : 500, style: `fill:${color}` });
       fit(label, COL * 1.8);
       let w = textWidth(label);
+      let d = null;
       if (r.detail) {
-        const d = fit(txt(g, cx, top + 37, r.detail, { "text-anchor": "middle", "font-size": 11, class: "mono", style: "fill:var(--muted)" }), COL * 1.8);
+        d = fit(txt(g, cx, top + 37, r.detail, { "text-anchor": "middle", "font-size": 11, class: "mono", style: "fill:var(--muted)" }), COL * 1.8);
         w = Math.max(w, textWidth(d));
       }
       w = Math.max(w + 20, 60);
+      // A wide box on the first lifeline would cover the time column: move it right.
+      const shift = Math.max(0, GUTTER + 2 - (cx - w / 2));
+      if (shift) for (const t of [label, d]) if (t) t.setAttribute("x", cx + shift);
       const tint = { dut: "--dut-tint", stimulus: "--stim-tint", fault: "--bad-tint", rejected: "--bad-tint", warn: "--stim-tint", infra: "--bg" }[r.style] || "--bg";
-      box.setAttribute("x", cx - w / 2); box.setAttribute("width", w);
+      box.setAttribute("x", cx + shift - w / 2); box.setAttribute("width", w);
       box.setAttribute("style", `fill:var(${tint});stroke:${color};stroke-width:${r.kind === "action" ? 1.5 : 1}`);
       if (r.kind === "action") box.setAttribute("stroke-dasharray", "4 3");
-      checkX = cx + w / 2 + 12; checkY = top + h / 2;
+      checkX = cx + shift + w / 2 + 12; checkY = top + h / 2;
     }
     if (r.checks.length) {
       const ok = r.checks.every(c => c.passed);
@@ -492,6 +497,8 @@ function inspect(s) {
   }
 }
 
+// Offer "All MQTT packets" only when the test recorded packets.
+if (!data.steps.some(s => s.group === "packets")) document.getElementById("opt-packets").parentElement.hidden = true;
 for (const name of Object.keys(opts)) {
   const box = document.getElementById("opt-" + name);
   box.addEventListener("change", () => { opts[name] = box.checked; draw(); });

@@ -418,6 +418,33 @@ None of them offers what a test harness needs most:
      as T16, keep the plain byte proxy.
    - **Pinning:** a DUT that pins the broker's certificate needs the direct
      path. (3–5 days.)
+   **Status: first version done.**
+   - **Code:** `tiny_test_harness.mqtt_proxy.MqttProxy`, with tests against
+     paho-mqtt and Mosquitto.
+   - **Event loop:** one thread per connection with non-blocking sockets,
+     because a TLS socket is not safe to read and write from two threads.
+   - **Waits and checks:** `wait_for_packet()`, `packets()` and
+     `expect_no_packet()`.
+   - **Interception:** `intercept(type, sender=, where=, count=)` holds
+     matching packets. Each one is then forwarded, dropped, replaced, or
+     answered by the test in place of the other side.
+   - **Ordering:** holding a packet holds the later packets in its
+     direction, as TCP would.
+   - **Passwords** are never recorded.
+   - **Upstream identity:** the proxy connects upstream with a certificate
+     that has the DUT's common name, so Mosquitto's
+     `use_identity_as_username` still sees the device.
+   - **In the gateway's tests:** `link` leads through the proxy when a test
+     uses `mqtt_proxy`, so TCP faults and data counting still work in front
+     of it.
+   - **In the sequence diagram:** CONNECT, CONNACK, subscriptions and
+     DISCONNECT appear by default; the other packets appear with "All MQTT
+     packets".
+   - **What it found:** two problems in the sample gateway, which 87 tests
+     had missed. Both are now fixed. The original behaviours remain
+     available as the injected bugs B-16 and B-17 in
+     `docs/reference-app.md`.
+
 3. **Option D as a scripted server, not a broker.** Decide after step 2, for
    the unhappy cases that step 2 can't express:
    - a false `session_present`;

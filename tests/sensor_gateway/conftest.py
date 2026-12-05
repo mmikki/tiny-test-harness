@@ -32,6 +32,7 @@ from tiny_test_harness import (
     Directory, DutProcess, ExpectationFailed, HttpServer, Journal, Record, TcpProxy,
 )  # fmt: skip
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
+from tiny_test_harness.mqtt_proxy import MqttProxy
 from tiny_test_harness.pki import CertificateAuthority, Issued
 
 from .helpers import DEVICE_ID
@@ -163,9 +164,41 @@ def cloud(journal, broker, cloud_context):
 
 
 @pytest.fixture
-def link(journal, broker):
-    """The network between the gateway and the broker."""
-    with TcpProxy(journal, "127.0.0.1", broker.port, name="link") as proxy:
+def mqtt_proxy(journal, broker, ca, device_ca):
+    """An MQTT-aware proxy in front of the broker, which ends TLS and records
+    every packet (docs/architecture.md, section 5.1). When a test asks for
+    it, `link` leads to it instead of to the broker:
+
+        gateway -> link (TCP faults) -> mqtt_proxy (packets) -> broker
+
+    The proxy checks device certificates as the broker would, and connects to
+    the broker with a certificate that has the device's common name, so the
+    broker still sees the device's identity. Tests of the broker's own
+    certificate checks, such as T16, must not use it.
+    """
+    server = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ca.issue_cert("localhost").configure_cert(server)
+    server.load_verify_locations(cadata=ca.cert_pem.bytes().decode() + device_ca.cert_pem.decode())
+    server.verify_mode = ssl.CERT_REQUIRED
+
+    def upstream(certificate: dict | None) -> ssl.SSLContext:
+        context = ssl.create_default_context()
+        ca.configure_trust(context)
+        name = (certificate or {}).get("common_name") or "mqtt-proxy"
+        ca.issue_cert(name, common_name=name).configure_cert(context)
+        return context
+
+    with MqttProxy(journal, "localhost", broker.port, name="mqtt", server_context=server,
+                   upstream_context=upstream) as proxy:  # fmt: skip
+        yield proxy
+
+
+@pytest.fixture
+def link(journal, broker, request):
+    """The network between the gateway and the broker, or the MQTT proxy if
+    the test uses `mqtt_proxy`."""
+    port = request.getfixturevalue("mqtt_proxy").port if "mqtt_proxy" in request.fixturenames else broker.port
+    with TcpProxy(journal, "127.0.0.1", port, name="link") as proxy:
         yield proxy
 
 
