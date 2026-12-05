@@ -74,7 +74,10 @@ The tour also makes two checks that product people asked for:
   show as a grey band, such as "7.00 s later" while the gateway waits for
   renewal.
 - **Click any row** to see the full message: headers, body, and the
-  certificate or request inside it.
+  certificate or request inside it. On wide screens, the record appears in a
+  panel beside the diagram. Drag the line between them, or focus it and use
+  the arrow keys, to make the panel wider. Double-click the line to go back
+  to the default width. Your browser remembers the width you choose.
 - **The checkboxes** at the top show what's hidden by default: the test's
   setup and teardown, TCP and TLS connection details, and the broker's log.
 

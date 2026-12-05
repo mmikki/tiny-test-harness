@@ -49,8 +49,17 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
 .legend i.dash { border-top-style: dashed; }
 .legend .tick { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); color: var(--panel); font-size: 10px; font-style: normal; display: inline-grid; place-items: center; border: 0; }
-.main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 1600px) { .main { grid-template-columns: minmax(0, 1fr) 360px; } }
+.main { --inspector-w: 440px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1600px) { .main { gap: 4px; grid-template-columns: minmax(0, 1fr) 12px var(--inspector-w); } }
+/* The splitter between the diagram and the record panel: drag it, use the
+   arrow keys, or double-click it to go back to the default width. */
+.splitter { display: none; }
+@media (min-width: 1600px) {
+  .splitter { display: block; align-self: stretch; cursor: col-resize; border-radius: 4px; touch-action: none;
+    background: linear-gradient(var(--line), var(--line)) center / 2px 40px no-repeat; }
+  .splitter:hover, .splitter:focus-visible, .splitter.dragging {
+    background: linear-gradient(var(--dut), var(--dut)) center / 2px 100% no-repeat; outline: none; }
+}
 .diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
 .diagram svg { display: block; }
 .inspector { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
@@ -128,6 +137,8 @@ svg .row.sel .hit { fill: var(--select); }
 
   <div class="main">
     <div class="diagram" id="diagram"></div>
+    <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" tabindex="0"
+         aria-label="Width of the record panel" title="Drag to resize. Double-click for the default width."></div>
     <aside class="inspector" id="inspector" aria-live="polite">
       <p class="empty">Select a step to see its record: attributes, body and the checks based on it.</p>
     </aside>
@@ -503,6 +514,52 @@ for (const name of Object.keys(opts)) {
   const box = document.getElementById("opt-" + name);
   box.addEventListener("change", () => { opts[name] = box.checked; draw(); });
 }
+// Resizing the record panel: the width is remembered in this browser.
+const main = document.querySelector(".main"), splitter = document.getElementById("splitter");
+const WIDTH_KEY = "tth-inspector-width", DEFAULT_W = 440, MIN_W = 320;
+function inspectorWidth() { return parseInt(getComputedStyle(main).getPropertyValue("--inspector-w")) || DEFAULT_W; }
+function setInspector(w, save) {
+  const max = Math.max(MIN_W, Math.round(main.clientWidth * 0.6));
+  w = Math.round(Math.min(max, Math.max(MIN_W, w)));
+  main.style.setProperty("--inspector-w", w + "px");
+  splitter.setAttribute("aria-valuemin", MIN_W); splitter.setAttribute("aria-valuemax", max);
+  splitter.setAttribute("aria-valuenow", w);
+  if (save) { try { localStorage.setItem(WIDTH_KEY, String(w)); } catch (e) { /* storage may be blocked */ } }
+}
+try { const saved = Number(localStorage.getItem(WIDTH_KEY)); if (saved) setInspector(saved, false); } catch (e) { /* ignore */ }
+let redrawTimer = null;
+const redrawSoon = () => { clearTimeout(redrawTimer); redrawTimer = setTimeout(draw, 60); };
+splitter.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  splitter.setPointerCapture(e.pointerId);
+  splitter.classList.add("dragging");
+  document.body.style.userSelect = "none";
+  const widthAt = ev => main.getBoundingClientRect().right - ev.clientX - 6;
+  const move = ev => { setInspector(widthAt(ev), false); redrawSoon(); };
+  const up = ev => {
+    splitter.removeEventListener("pointermove", move);
+    splitter.removeEventListener("pointerup", up);
+    splitter.classList.remove("dragging");
+    document.body.style.userSelect = "";
+    setInspector(widthAt(ev), true);
+    draw();
+  };
+  splitter.addEventListener("pointermove", move);
+  splitter.addEventListener("pointerup", up);
+});
+splitter.addEventListener("keydown", e => {
+  const step = e.shiftKey ? 80 : 20;
+  if (e.key === "ArrowLeft") setInspector(inspectorWidth() + step, true);
+  else if (e.key === "ArrowRight") setInspector(inspectorWidth() - step, true);
+  else if (e.key === "Home") setInspector(MIN_W, true);
+  else if (e.key === "End") setInspector(Infinity, true);
+  else return;
+  e.preventDefault();
+  draw();
+});
+splitter.addEventListener("dblclick", () => { setInspector(DEFAULT_W, true); draw(); });
+window.addEventListener("resize", redrawSoon);
+setInspector(inspectorWidth(), false);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
 draw();
 const first = data.steps.find(s => s.checks.length && s.phase === "test");
