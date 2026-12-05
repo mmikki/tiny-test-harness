@@ -27,8 +27,8 @@ Records:
   Passwords are never recorded.
 - `fault.mqtt_held`, then `fault.mqtt_released`, `fault.mqtt_dropped`,
   `fault.mqtt_replaced` or `fault.mqtt_answered`, for packets a test
-  intercepts. Packets that a test sends instead are `mqtt.packet` records
-  with `injected` set.
+  intercepts. `fault.mqtt_injected` for a packet a test sends unprompted.
+  Packets that a test sends are `mqtt.packet` records with `injected` set.
 
 Holding a packet also holds every later packet in the same direction,
 because MQTT runs over one ordered stream. The other direction keeps
@@ -308,6 +308,33 @@ class MqttProxy(Channel):
             attributes={"packet": type, "sender": sender, "count": count},
         )  # fmt: skip
         return rule
+
+    def inject(self, packet: Packet, *, to: str = "client", connection: str | None = None) -> Record:
+        """Send a packet unprompted, to the client (the DUT) or the server.
+
+        It goes on the newest open connection, or on `connection` (its ID).
+        It queues behind any held packet in the same direction, as it would
+        in the stream. Returns the packet's record.
+        """
+        if to not in ("client", "server"):
+            raise ValueError("to must be 'client' or 'server'")
+        direction = DIRECTION_OF["server" if to == "client" else "client"]
+        with self._lock:
+            links = [link for link in self._links.values() if not link.closed]
+            if connection is not None:
+                links = [link for link in links if link.id == connection]
+            if not links:
+                raise HarnessError(f"{self.name}: no open connection to inject into")
+            link = links[-1]
+            data = encode(packet, link.session.version or V311)
+            self.journal.append(
+                "lifecycle", "fault.mqtt_injected", channel=self.name, connection_id=link.id,
+                direction="outbound", attributes={"packet": packet.type, "to": to},
+            )  # fmt: skip
+            record = self._record_packet(link, direction, packet, data, injected=True)
+            link.queues[direction].append((data, None))
+        link.wake()
+        return record
 
     def drop_connections(self) -> Record:
         """Close all open connections, on both sides."""

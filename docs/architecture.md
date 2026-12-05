@@ -445,14 +445,34 @@ None of them offers what a test harness needs most:
      available as the injected bugs B-16 and B-17 in
      `docs/reference-app.md`.
 
-3. **Option D as a scripted server, not a broker.** Decide after step 2, for
-   the unhappy cases that step 2 can't express:
-   - a false `session_present`;
-   - server-initiated DISCONNECT with reason codes;
-   - keep-alive abuse;
-   - malformed packets from the server.
+3. **Option D as a scripted server, not a broker.** (4–6 days.)
 
-   (4–6 days.)
+   **Decision (2026-12-05): not now.** The proxy already expresses most
+   unhappy cases. It can refuse a CONNACK, fake `session_present`, limit the
+   client through CONNACK properties, redirect with `0x9C`, refuse, downgrade
+   or lose a SUBACK, lose or delay acknowledgements, drop PINGRESP, and send
+   malformed packets in place of real ones.
+
+   The one gap was packets the server sends unprompted: a DISCONNECT, a
+   duplicate PUBLISH, or more than the client allows. That gap is closed by
+   `MqttProxy.inject()` and tests T27 to T29.
+
+   **What still needs a scripted server:**
+   - **Enhanced authentication:** AUTH exchanges, which the real broker would
+     never take part in.
+   - **Sessions whose state the test defines entirely,** such as QoS 2
+     messages in flight on resume.
+   - **Running without any broker binary.**
+
+   **Revisit when any of these happens:**
+   - a DUT uses enhanced authentication;
+   - a DUT depends on persistent sessions with QoS 2 in flight;
+   - tests must run where Mosquitto isn't available;
+   - MQTT-SN or another variant is needed.
+
+   **Why wait:** a scripted server would be a second MQTT server to
+   maintain. Tests against it would show behaviour against our server, not
+   a real broker.
 
 ### 5.2 HTTP
 

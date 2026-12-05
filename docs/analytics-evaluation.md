@@ -326,6 +326,18 @@ had missed.
 - **The tests:** three dedicated tests answer or drop SUBACKs through the
   proxy. T25 also measures the retry delays from the SUBSCRIBE packets.
 
+**Step 3, a scripted MQTT server, is not needed now.** The reasons and the
+conditions that would change this are in `docs/architecture.md`, section 5.1.
+
+Instead, the proxy gained `inject()` for packets the server sends
+unprompted. Three tests use it:
+- **T27:** the server shuts down, and the gateway reconnects.
+- **T28:** a command is redelivered with DUP set, and it runs only once.
+- **T29:** the CONNACK sets a Server Keep Alive, and the gateway obeys it.
+
+All three pass on the gateway as it is. T28 also catches B-7
+`repeat-commands`, independently of T9.
+
 **Kept as bugs.** Both original behaviours remain as injected bugs, B-16
 `ignore-suback` and B-17 `lose-connack-reason`.
 - With B-16, exactly T24, T25 and T26 fail.

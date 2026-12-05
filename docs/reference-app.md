@@ -355,6 +355,9 @@ and their fields, but not on any other output.
 | T24 | 2 | A refused command subscription is logged and retried on the same connection. Meanwhile, the status says commands are unavailable and telemetry still reaches the cloud. Once it is granted, the status says available and commands work. | MQTT packets, logs |
 | T25 | 2 | After six failed subscription attempts, the last one is logged as an error. The gateway disconnects with reason code `0x04`, so the cloud sees the offline will, and then reconnects and subscribes. The retry delays are measured from the SUBSCRIBE packets and compared with the logged ones. | MQTT packets, logs |
 | T26 | 2 | A lost SUBACK counts as a failure after `connect_timeout`, and the subscription is retried. | MQTT packets, logs |
+| T27 | 1 | When the server disconnects the gateway with "Server shutting down" (`0x8B`, sent by the test), the gateway logs `mqtt_disconnected` with that reason and reconnects after a short delay. | MQTT packets, logs |
+| T28 | 2 | A command delivered again with DUP set, as QoS 1 allows, is not run again: the gateway logs `command_repeated` and resends the stored result. | MQTT packets, logs |
+| T29 | 1 | When the CONNACK sets a Server Keep Alive of 1 s, the gateway pings every second instead of every `keepalive` seconds. Measured from the PINGREQ packets. | MQTT packets |
 | Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. It also checks the installation sequence and its timing, and a data budget for the whole tour. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
 
 T18 to T20 were added after the coverage report showed that no test triggered
@@ -375,7 +378,7 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | B-4 | `no-jitter` | Retries without random variation. | 1 | T7 |
 | B-5 | `unbounded-spool` | Never drops readings. | 1 | T4 |
 | B-6 | `status-not-retained` | Publishes the status without the retain flag. | 1 | T5 |
-| B-7 | `repeat-commands` | Runs repeated commands again. | 2 | T9 |
+| B-7 | `repeat-commands` | Runs repeated commands again. | 2 | T9, T28 |
 | B-8 | `skip-hash-check` | Installs bundles without checking the hash. | 2 | T12 |
 | B-9 | `non-atomic-install` | Writes `config.json` in place. | 2 | T10, if at all |
 | B-10 | `ignore-retry-after` | Retries a `429` response immediately. | 2 | T11 |

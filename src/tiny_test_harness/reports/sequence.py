@@ -567,6 +567,7 @@ class _Builder:
             label = {"intercepting": f"test will intercept {packet}", "held": f"test holds {packet}",
                      "released": f"test releases {packet}", "dropped": f"test drops {packet}",
                      "replaced": f"test replaces {packet}", "answered": f"test answers {packet} itself",
+                     "injected": f"test sends {packet} unprompted",
                      }.get(action, f"test fault: {action}")  # fmt: skip
             self.add(r, "action", self.channel(r), label=label, style="fault")
             return

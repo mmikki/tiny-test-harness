@@ -154,3 +154,41 @@ def test_a_password_is_never_recorded(journal, proxy):
         client.disconnect()
         client.loop_stop()
     assert not [r for r in journal.records(start) if "hunter2" in repr(r)]
+
+
+def test_injected_packets_reach_the_client_and_the_server(proxy):
+    client = Client(proxy.port)
+    try:
+        assert client.connected.wait(5)
+        client.paho.subscribe("t/#", qos=0)
+        assert client.subscribed.wait(5)
+        # To the client: a PUBLISH that the broker never sent.
+        record = proxy.inject(Packet("PUBLISH", {"topic": "t/x", "payload": b"from the test"}))
+        assert record.attributes["injected"] and record.attributes["sender"] == "server"
+        # To the server: a PUBLISH that the client never sent, delivered back by the broker.
+        proxy.inject(Packet("PUBLISH", {"topic": "t/y", "payload": b"via the broker"}), to="server")
+        deadline = time.monotonic() + 5
+        while len(client.messages) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert sorted(client.messages) == [b"from the test", b"via the broker"]
+    finally:
+        client.close()
+
+
+def test_an_injected_disconnect_ends_the_connection(proxy):
+    client = Client(proxy.port)
+    disconnected = threading.Event()
+    reasons = []
+
+    def on_disconnect(c, u, flags, reason_code, properties):
+        reasons.append(reason_code)
+        disconnected.set()
+
+    client.paho.on_disconnect = on_disconnect
+    try:
+        assert client.connected.wait(5)
+        proxy.inject(Packet("DISCONNECT", {"reason_code": 0x8B}))
+        assert disconnected.wait(5)
+        assert reasons[0].value == 0x8B  # Server shutting down
+    finally:
+        client.paho.loop_stop()
