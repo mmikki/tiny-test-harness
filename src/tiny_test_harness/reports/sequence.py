@@ -813,8 +813,15 @@ def tls_summary(records: list[Record], alias: dict[str, str]) -> list[dict[str, 
             # The HTTP server's own view (tls.handshake) has no group.
             deal = {"participant": channel, "version": version, "cipher": a.get("cipher"),
                     "group": a.get("group") if r.type == "tls.server_hello" else None}  # fmt: skip
-            if deal not in agreed.setdefault(channel, []):
-                agreed[channel].append(deal)
+            known = agreed.setdefault(channel, [])
+            # Two views of one handshake (a proxy chain) differ only by a
+            # missing group: keep the fuller one.
+            same = next((k for k in known if (k["version"], k["cipher"]) == (deal["version"], deal["cipher"])
+                         and None in (k["group"], deal["group"])), None)  # fmt: skip
+            if same is not None:
+                same["group"] = same["group"] or deal["group"]
+            elif deal not in known:
+                known.append(deal)
 
     groups: list[dict[str, Any]] = []
     for channel in dict.fromkeys([*offers, *agreed]):

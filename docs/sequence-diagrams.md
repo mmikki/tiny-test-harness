@@ -41,6 +41,15 @@ parts:
    8 seconds in.
 7. **A clean stop.** The gateway announces that it is going offline.
 
+The tour runs through the MQTT proxy, so the diagram shows the gateway's MQTT
+session itself:
+- **Connection:** CONNECT with the MQTT version, client ID, keep-alive and
+  will, and the broker's CONNACK.
+- **Subscription:** SUBSCRIBE, and the SUBACK with the granted QoS.
+- **After renewal:** DISCONNECT, then the reconnect with the new certificate.
+
+Tick "All MQTT packets" to see every PUBLISH and acknowledgement as well.
+
 The tour also makes two checks that product people asked for:
 
 - **Installation time.** After part 2, it checks that installation happened

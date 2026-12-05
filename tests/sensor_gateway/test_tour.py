@@ -15,7 +15,7 @@ from datetime import timedelta
 from tiny_test_harness import expect_data_at_most, expect_sequence, step
 
 from .helpers import (
-    STATUS, bundle, check_batches, collect_batches, expires, provisioned, send_command,
+    DEVICE_ID, STATUS, bundle, check_batches, collect_batches, expires, provisioned, send_command,
     wait_for_deleted, wait_for_reply, wait_until_online, write_readings,
 )  # fmt: skip
 
@@ -25,7 +25,7 @@ SHORT_LIVED = timedelta(seconds=12)
 
 
 def test_tour_of_a_gateway_from_first_start_to_stop(
-    journal, gateway, provisioning, update_server, device_ca, cloud, spool, state, link
+    journal, gateway, provisioning, update_server, device_ca, cloud, spool, state, link, mqtt_proxy
 ):
     journal.section("1. First start: the gateway enrolls with its factory certificate")
     gateway.remove_identity()
@@ -38,6 +38,8 @@ def test_tour_of_a_gateway_from_first_start_to_stop(
 
     journal.section("2. It connects to the broker with its new certificate and reports online")
     assert wait_until_online(cloud)["certificate_expires"] == expires(issued)
+    connect = mqtt_proxy.wait_for_packet("CONNECT", sender="client")
+    assert (connect["protocol_level"], connect["client_id"]) == (5, DEVICE_ID)
     # Installation time is expensive in the field: from power-on to online,
     # every step must follow the previous one quickly.
     expect_sequence(journal, [
