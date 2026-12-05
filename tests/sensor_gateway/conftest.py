@@ -57,6 +57,16 @@ def write_identity(cert: trustme.LeafCert, certfile: Path, keyfile: Path) -> Non
     os.chmod(keyfile, 0o600)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def describe_dut(run_journal):
+    """Record which gateway, and which injected bugs, this run tested."""
+    version = re.search(r'^VERSION = "(.+)"', GATEWAY.read_text(), re.MULTILINE)
+    bugs = [b for b in os.environ.get("GATEWAY_BUGS", "").split(",") if b]
+    run_journal.set_metadata(
+        dut="sensor gateway", dut_version=version.group(1) if version else None, bugs=bugs
+    )
+
+
 @pytest.fixture(scope="session")
 def other_ca():
     """A CA that the gateway does not trust."""
@@ -193,11 +203,13 @@ class Gateway(DutProcess):
 
 
 @pytest.fixture
-def update_server(journal, ca):
-    """The HTTPS server for bundles. It accepts only clients that the CA signed."""
+def update_server(journal, ca, device_ca):
+    """The HTTPS server for bundles. It accepts only device certificates: from
+    the CA, or from the provisioning service after enrollment."""
     context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ca.issue_cert("localhost").configure_cert(context)
     ca.configure_trust(context)
+    context.load_verify_locations(cadata=device_ca.cert_pem.decode())
     context.verify_mode = ssl.CERT_REQUIRED
     with HttpServer(journal, name="updates", ssl_context=context) as server:
         yield server

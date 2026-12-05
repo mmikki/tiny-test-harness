@@ -1,0 +1,387 @@
+<title>{{TITLE}}</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a header band, then the diagram (scrolls sideways on its own) beside a
+   sticky record inspector on wide screens; test code and reading notes below. */
+:root {
+  --bg: #f4f6f7; --panel: #ffffff; --ink: #172026; --muted: #5a6872; --line: #d3dade; --grid: #e6eaec;
+  --dut: #1d5d8a; --dut-tint: #e3eef6; --stim: #a86200; --stim-tint: #fbefdc;
+  --bad: #b0242d; --bad-tint: #f9e3e4; --ok: #1b7543; --ok-tint: #e0f2e7; --infra: #87949c; --warn: #a86200;
+  --select: #fff6d8;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11171b; --panel: #182026; --ink: #e2e8ec; --muted: #94a2ab; --line: #2e3a42; --grid: #1f292f;
+  --dut: #74b3e2; --dut-tint: #19303f; --stim: #e6a54a; --stim-tint: #3a2c16;
+  --bad: #f07a7f; --bad-tint: #3d1e21; --ok: #5cc98a; --ok-tint: #173523; --infra: #6c7b84; --warn: #e6a54a;
+  --select: #2f2a17; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #11171b; --panel: #182026; --ink: #e2e8ec; --muted: #94a2ab; --line: #2e3a42; --grid: #1f292f;
+  --dut: #74b3e2; --dut-tint: #19303f; --stim: #e6a54a; --stim-tint: #3a2c16;
+  --bad: #f07a7f; --bad-tint: #3d1e21; --ok: #5cc98a; --ok-tint: #173523; --infra: #6c7b84; --warn: #e6a54a;
+  --select: #2f2a17; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1800px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 20px; }
+header { display: grid; gap: 8px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0; font-weight: 600; text-wrap: balance; }
+h1 .num { color: var(--dut); font-family: var(--mono); font-weight: 500; margin-right: .4em; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.meta b { color: var(--ink); font-weight: 500; }
+.pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.pill.passed { background: var(--ok-tint); color: var(--ok); }
+.pill.failed, .pill.error, .pill.unfinished { background: var(--bad-tint); color: var(--bad); }
+.pill.skipped { background: var(--grid); color: var(--muted); }
+.message { font-family: var(--mono); font-size: 12px; color: var(--bad); white-space: pre-wrap; margin: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid; }
+.legend i.dash { border-top-style: dashed; }
+.legend .tick { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); color: var(--panel); font-size: 10px; font-style: normal; display: inline-grid; place-items: center; border: 0; }
+.main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1600px) { .main { grid-template-columns: minmax(0, 1fr) 360px; } }
+.diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+.diagram svg { display: block; }
+.inspector { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+@media (min-width: 1600px) { .inspector { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100vh - 24px); overflow: auto; } }
+.inspector .empty { color: var(--muted); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+pre.block { margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--bg); border-radius: 4px; padding: 8px 10px; overflow: auto; max-height: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.checks { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.checks li { display: flex; gap: 6px; align-items: baseline; }
+.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; }
+.lower { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) { .lower { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.code { font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 0; }
+.code div { display: grid; grid-template-columns: 3.2em max-content auto; width: max-content; min-width: 100%; gap: 10px; white-space: pre; padding: 0 4px; }
+.code .n { color: var(--infra); text-align: right; user-select: none; }
+.code .a { background: var(--stim-tint); }
+.code .tag { font-family: var(--sans); font-size: 11px; color: var(--stim); }
+.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68ch; }
+.notes li::marker { color: var(--muted); }
+svg text { font-family: var(--sans); fill: var(--ink); }
+svg .mono { font-family: var(--mono); }
+svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+svg .row { cursor: pointer; }
+svg .row:focus { outline: none; }
+svg .row:focus-visible .hit, svg .row:hover .hit { fill: var(--grid); }
+svg .row.sel .hit { fill: var(--select); }
+@media (prefers-reduced-motion: no-preference) { svg .hit { transition: fill .12s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow" id="eyebrow"></div>
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+    <pre class="message" id="message" hidden></pre>
+  </header>
+
+  <div class="toolbar">
+    <label><input type="checkbox" id="opt-setup"> Setup and teardown</label>
+    <label><input type="checkbox" id="opt-connections"> Connection details</label>
+    <label><input type="checkbox" id="opt-logs"> Broker and process logs</label>
+    <div class="legend" aria-label="Legend">
+      <span><i style="border-color:var(--dut)"></i>device behaviour</span>
+      <span><i class="dash" style="border-color:var(--stim)"></i>sent by the test</span>
+      <span><i style="border-color:var(--bad)"></i>rejected or failed</span>
+      <span><i style="border-color:var(--infra)"></i>harness setup</span>
+      <span><i class="tick">✓</i>checked by the test</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="diagram" id="diagram"></div>
+    <aside class="inspector" id="inspector" aria-live="polite">
+      <p class="empty">Select a step to see its record: attributes, body and the checks based on it.</p>
+    </aside>
+  </div>
+
+  <div class="lower">
+    <section class="card" id="source-card" hidden>
+      <h2 id="source-title">Test code</h2>
+      <div class="code" id="source"></div>
+    </section>
+    <section class="card">
+      <h2>Reading this diagram</h2>
+      <ul class="notes">
+        <li>Each row is one journal record, in the order the harness stored them. The left column is the time from the start of the test function.</li>
+        <li>Times are when the harness received or sent something, not when the device did.</li>
+        <li>MQTT messages are drawn from the device through the broker. The journal records who received them, not who published them.</li>
+        <li>The device's internal work is visible only through its log events, drawn as notes on its lifeline.</li>
+        <li id="assert-note">Plain <code>assert</code> statements are not recorded, so only waits and expectations appear as checks.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script type="application/json" id="seq-data">{{DATA}}</script>
+<script>
+(() => {
+const data = JSON.parse(document.getElementById("seq-data").textContent);
+const NS = "http://www.w3.org/2000/svg";
+let COL = 220;  // set in draw() to fit the participants into the visible width
+const GUTTER = 96, HEAD = 70, PAD_R = 40;
+const COLORS = { dut: "--dut", stimulus: "--stim", rejected: "--bad", fault: "--bad", warn: "--warn", infra: "--infra" };
+const opts = { setup: false, connections: false, logs: false };
+let selected = null;
+
+function el(name, attrs = {}, parent) {
+  const node = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function txt(parent, x, y, s, attrs = {}) {
+  const t = el("text", { x, y, ...attrs }, parent); t.textContent = s; return t;
+}
+// Shorten a text element until it fits `max` pixels; the full text stays in a tooltip.
+// Monospace widths are computed: every common monospace face is 0.6 em wide,
+// and Chrome can report a narrower width than it draws.
+function textWidth(node) {
+  if (node.classList.contains("mono")) return node.firstChild.nodeValue.length * 0.602 * parseFloat(node.getAttribute("font-size"));
+  return node.getComputedTextLength();
+}
+function fit(node, max) {
+  const full = node.textContent;
+  if (textWidth(node) <= max) return node;
+  let lo = 0, hi = full.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; node.textContent = full.slice(0, m) + "…"; if (textWidth(node) <= max) lo = m; else hi = m - 1; }
+  node.textContent = full.slice(0, lo) + "…";
+  el("title", {}, node).textContent = full;
+  return node;
+}
+const fmtT = t => (t < 0 ? "−" : "+") + Math.abs(t).toFixed(3) + " s";
+
+// Header
+const t = data.test;
+document.title = data.title;
+document.getElementById("eyebrow").textContent = t.id.split("::")[0];
+const h1 = document.getElementById("title");
+const [num] = data.title.split(" ");
+if (data.subtitle && /^T\d+$/.test(num)) {
+  const n = document.createElement("span"); n.className = "num"; n.textContent = num;
+  h1.append(n, data.subtitle);
+} else h1.textContent = data.subtitle || t.id.split("::").pop();
+const meta = document.getElementById("meta");
+const pill = document.createElement("span"); pill.className = "pill " + t.outcome; pill.textContent = t.outcome;
+meta.appendChild(pill);
+const facts = [
+  ["run", t.run_id], ["started", t.started_at.replace("T", " ").slice(0, 19) + " UTC"],
+  ["test function", t.duration != null ? t.duration.toFixed(2) + " s" : "unknown"],
+  ["records", t.records], ["checks recorded", data.recorded_checks],
+];
+if (data.source) facts.push(["plain asserts", data.source.asserts.length]);
+for (const [k, v] of facts) {
+  const s = document.createElement("span"); s.append(k + " ");
+  const b = document.createElement("b"); b.textContent = v; s.appendChild(b); meta.appendChild(s);
+}
+if (t.message) { const m = document.getElementById("message"); m.hidden = false; m.textContent = t.message.split("\n").slice(0, 6).join("\n"); }
+
+// Test source, with the asserts the journal cannot show.
+if (data.source) {
+  const src = data.source, box = document.getElementById("source");
+  document.getElementById("source-card").hidden = false;
+  document.getElementById("source-title").textContent = `Test code · ${src.path}:${src.first_line}`;
+  src.lines.forEach((line, i) => {
+    const row = document.createElement("div");
+    const isAssert = src.asserts.includes(i);
+    if (isAssert) row.className = "a";
+    const n = document.createElement("span"); n.className = "n"; n.textContent = src.first_line + i;
+    const c = document.createElement("span"); c.textContent = line;
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = isAssert ? "not recorded" : "";
+    row.append(n, c, tag); box.appendChild(row);
+  });
+  document.getElementById("assert-note").textContent =
+    `Plain assert statements are not recorded. This test has ${src.asserts.length}, marked in the test code; only its waits and expectations appear as checks.`;
+}
+
+function visibleRows() {
+  const rows = []; let hidden = { setup: 0, teardown: 0 }; let prevT = null;
+  for (const s of data.steps) {
+    if (s.phase !== "test" && !opts.setup && s.kind !== "marker") { hidden[s.phase]++; continue; }
+    if (s.group && !opts[s.group] && !s.checks.length) continue;
+    if (s.kind === "marker" && s.label.endsWith("starts") && hidden.setup) rows.push({ kind: "collapsed", label: `Setup: ${hidden.setup} records hidden`, t: s.t });
+    if (prevT != null && s.t - prevT >= 0.5) rows.push({ kind: "gap", dt: s.t - prevT, t: s.t });
+    rows.push(s); prevT = s.t;
+  }
+  if (hidden.teardown) rows.push({ kind: "collapsed", label: `Teardown: ${hidden.teardown} records hidden`, t: prevT ?? 0 });
+  return rows;
+}
+
+function rowHeight(r) {
+  if (r.kind === "gap") return 30;
+  if (r.kind === "marker" && r.style === "section") return 40;
+  if (r.kind === "collapsed" || r.kind === "marker") return 32;
+  if (r.kind === "arrow") return r.detail ? 50 : 38;
+  return r.detail ? 48 : 34;
+}
+
+function draw() {
+  const rows = visibleRows();
+  const used = new Set();
+  for (const r of rows) for (const p of [r.source, r.target, r.via]) if (p) used.add(p);
+  const parts = data.participants.filter(p => used.has(p.id));
+  const room = document.getElementById("diagram").clientWidth - GUTTER - PAD_R;
+  COL = Math.max(150, Math.min(220, Math.floor(room / Math.max(parts.length, 1))));
+  const x = {}; parts.forEach((p, i) => { x[p.id] = GUTTER + COL / 2 + i * COL; });
+  const width = GUTTER + parts.length * COL + PAD_R;
+  let y = HEAD + 8;
+  const layout = rows.map(r => { const top = y; y += rowHeight(r); return { r, top }; });
+  const height = y + 24;
+
+  const holder = document.getElementById("diagram");
+  holder.textContent = "";
+  const svg = el("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": `Sequence diagram of ${t.id}` }, holder);
+  const defs = el("defs", {}, svg);
+  for (const [name, v] of Object.entries(COLORS)) {
+    const m = el("marker", { id: "arrow-" + name, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L10,5 L0,10 z", style: `fill:var(${v})` }, m);
+  }
+
+  // Lifelines and participant heads
+  for (const p of parts) {
+    el("line", { x1: x[p.id], y1: HEAD, x2: x[p.id], y2: height - 12, style: "stroke:var(--line)", "stroke-dasharray": "3 4" }, svg);
+    const isDut = p.side === "dut";
+    el("rect", { x: x[p.id] - COL / 2 + 14, y: 12, width: COL - 28, height: 46, rx: 5,
+      style: isDut ? "fill:var(--dut-tint);stroke:var(--dut)" : "fill:var(--panel);stroke:var(--line)" }, svg);
+    txt(svg, x[p.id], 32, p.label, { "text-anchor": "middle", "font-weight": 600, "font-size": 14, style: isDut ? "fill:var(--dut)" : "" });
+    txt(svg, x[p.id], 49, p.role, { "text-anchor": "middle", "font-size": 11, style: "fill:var(--muted)" });
+  }
+  txt(svg, GUTTER - 12, 49, "time", { "text-anchor": "end", "font-size": 11, class: "mono", style: "fill:var(--muted)" });
+
+  for (const { r, top } of layout) {
+    const h = rowHeight(r), mid = top + h / 2;
+    if (r.kind === "gap") {
+      el("rect", { x: 0, y: top + 4, width, height: h - 8, style: "fill:var(--grid)" }, svg);
+      txt(svg, GUTTER - 12, mid + 4, `${r.dt.toFixed(2)} s later`, { "text-anchor": "end", "font-size": 11, class: "mono", style: "fill:var(--muted)" });
+      continue;
+    }
+    if (r.kind === "collapsed") {
+      const g = el("g", { class: "row", tabindex: 0, role: "button" }, svg);
+      el("rect", { class: "hit", x: 0, y: top, width, height: h, style: "fill:transparent" }, g);
+      txt(g, GUTTER + 4, mid + 4, r.label + " · show", { "font-size": 12, style: "fill:var(--muted)" });
+      const show = () => { document.getElementById("opt-setup").checked = true; opts.setup = true; draw(); };
+      g.addEventListener("click", show); g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(); } });
+      continue;
+    }
+    if (r.kind === "marker" && r.style === "section") {
+      el("rect", { x: GUTTER - 6, y: top + 6, width: width - GUTTER - 2, height: h - 10, rx: 4, style: "fill:var(--dut-tint)" }, svg);
+      txt(svg, GUTTER + 6, mid + 5, r.label, { "font-size": 13.5, "font-weight": 600, style: "fill:var(--dut)" });
+      txt(svg, GUTTER - 12, mid + 4, fmtT(r.t), { "text-anchor": "end", "font-size": 11, class: "mono", style: "fill:var(--muted)" });
+      continue;
+    }
+    if (r.kind === "marker") {
+      el("line", { x1: GUTTER - 6, y1: mid, x2: width - 8, y2: mid, style: "stroke:var(--infra)", "stroke-dasharray": "6 4" }, svg);
+      txt(svg, GUTTER + 4, mid - 5, r.label, { "font-size": 11, class: "halo", style: "fill:var(--muted)" });
+      txt(svg, GUTTER - 12, mid + 4, fmtT(r.t), { "text-anchor": "end", "font-size": 11, class: "mono", style: "fill:var(--muted)" });
+      continue;
+    }
+    const g = el("g", { class: "row" + (selected === r.seq ? " sel" : ""), tabindex: 0, role: "button",
+      "aria-label": `${fmtT(r.t)} ${r.label} ${r.detail || ""}` }, svg);
+    el("rect", { class: "hit", x: 0, y: top, width, height: h, style: "fill:transparent" }, g);
+    txt(g, GUTTER - 12, top + 22, fmtT(r.t), { "text-anchor": "end", "font-size": 11, class: "mono",
+      style: r.phase === "test" ? "fill:var(--muted)" : "fill:var(--infra)" });
+    const color = `var(${COLORS[r.style] || "--dut"})`;
+    let checkX, checkY;
+    if (r.kind === "arrow") {
+      const x1 = r.source ? x[r.source] : GUTTER + 6, x2 = x[r.target];
+      const ly = top + 26;
+      el("line", { x1, y1: ly, x2, y2: ly, "stroke-width": r.style === "infra" ? 1.25 : 1.75,
+        style: `stroke:${color}`, "stroke-dasharray": r.reply ? "6 4" : "none",
+        "marker-end": `url(#arrow-${r.style in COLORS ? r.style : "dut"})` }, g);
+      if (r.style === "rejected") {
+        const cx = x2 + (x1 < x2 ? -16 : 16);
+        el("path", { d: `M${cx - 5},${ly - 5} L${cx + 5},${ly + 5} M${cx + 5},${ly - 5} L${cx - 5},${ly + 5}`, style: `stroke:${color}`, "stroke-width": 2 }, g);
+      }
+      if (r.via && x[r.via] != null) el("circle", { cx: x[r.via], cy: ly, r: 3.5, style: `fill:var(--panel);stroke:${color}`, "stroke-width": 1.5 }, g);
+      const cx = (x1 + x2) / 2, room = Math.abs(x2 - x1) + COL * 0.9;
+      fit(txt(g, cx, ly - 7, r.label, { "text-anchor": "middle", "font-size": 13, "font-weight": 500, class: "halo" }), room);
+      if (r.detail) fit(txt(g, cx, ly + 16, r.detail, { "text-anchor": "middle", "font-size": 11, class: "halo", style: "fill:var(--muted)" }), room);
+      checkX = x2 + (x1 < x2 ? -30 : 30); checkY = ly;
+      if (r.style === "rejected") checkX = x2 + (x1 < x2 ? -36 : 36);
+    } else {
+      const cx = x[r.source] ?? GUTTER + COL / 2;
+      const box = el("rect", { y: top + 5, height: h - 10, rx: 4 }, g);
+      const label = txt(g, cx, top + (r.detail ? 22 : 22), (r.kind === "action" ? "▶ " : "") + r.label,
+        { "text-anchor": "middle", "font-size": 12.5, "font-weight": r.kind === "action" ? 600 : 500, style: `fill:${color}` });
+      fit(label, COL * 1.8);
+      let w = textWidth(label);
+      if (r.detail) {
+        const d = fit(txt(g, cx, top + 37, r.detail, { "text-anchor": "middle", "font-size": 11, class: "mono", style: "fill:var(--muted)" }), COL * 1.8);
+        w = Math.max(w, textWidth(d));
+      }
+      w = Math.max(w + 20, 60);
+      const tint = { dut: "--dut-tint", stimulus: "--stim-tint", fault: "--bad-tint", rejected: "--bad-tint", warn: "--stim-tint", infra: "--bg" }[r.style] || "--bg";
+      box.setAttribute("x", cx - w / 2); box.setAttribute("width", w);
+      box.setAttribute("style", `fill:var(${tint});stroke:${color};stroke-width:${r.kind === "action" ? 1.5 : 1}`);
+      if (r.kind === "action") box.setAttribute("stroke-dasharray", "4 3");
+      checkX = cx + w / 2 + 12; checkY = top + h / 2;
+    }
+    if (r.checks.length) {
+      const ok = r.checks.every(c => c.passed);
+      const badge = el("g", {}, g);
+      el("circle", { cx: checkX, cy: checkY, r: 9, style: `fill:var(${ok ? "--ok" : "--bad"});stroke:var(--panel)`, "stroke-width": 2 }, badge);
+      txt(badge, checkX, checkY + 4, ok ? "✓" : "✕", { "text-anchor": "middle", "font-size": 11, "font-weight": 700, style: "fill:var(--panel)" });
+      if (r.checks.length > 1) txt(badge, checkX + 12, checkY - 6, "×" + r.checks.length, { "font-size": 10, style: `fill:var(${ok ? "--ok" : "--bad"})` });
+      el("title", {}, badge).textContent = r.checks.map(c => (c.passed ? "✓ " : "✕ ") + c.expected).join("\n");
+    }
+    const pick = () => { selected = r.seq; inspect(r); document.querySelectorAll(".row.sel").forEach(n => n.classList.remove("sel")); g.classList.add("sel"); };
+    g.addEventListener("click", pick);
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  }
+}
+
+function inspect(s) {
+  const box = document.getElementById("inspector"); box.textContent = "";
+  const add = (tag, text, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; box.appendChild(n); return n; };
+  add("h2", s.label);
+  if (s.detail) add("div", s.detail).style.color = "var(--muted)";
+  const rec = s.record, kv = add("dl", null, "kv");
+  const rows = [["record", "#" + rec.seq], ["type", rec.type], ["channel", rec.channel], ["connection", rec.connection],
+    ["direction", rec.direction], ["time", fmtT(s.t)], ["wall clock", rec.wall_time], ["related to", rec.related_to && "#" + rec.related_to],
+    ["phase", s.phase], ["folded", rec.folded_records && `${rec.folded_records.length} records, showing the first`]];
+  for (const [k, v] of rows) if (v != null && v !== "") { const dt = document.createElement("dt"); dt.textContent = k; const dd = document.createElement("dd"); dd.textContent = v; kv.append(dt, dd); }
+  if (s.checks.length) {
+    add("h2", "Checks based on this record");
+    const ul = add("ul", null, "checks");
+    for (const c of s.checks) {
+      const li = document.createElement("li");
+      const mark = document.createElement("span"); mark.className = c.passed ? "ok" : "no"; mark.textContent = c.passed ? "✓" : "✕";
+      li.append(mark, ` ${c.expected}` + (c.after_ms != null ? ` (matched ${c.after_ms} ms after it arrived, record #${c.seq})` : ""));
+      ul.appendChild(li);
+    }
+  }
+  const attrs = Object.keys(rec.attributes || {}).length ? JSON.stringify(rec.attributes, null, 2) : null;
+  if (attrs) { add("h2", "Attributes"); add("pre", attrs, "block"); }
+  if (rec.body) {
+    add("h2", `Body · ${rec.body_length.toLocaleString()} B`);
+    if (rec.body_summary) add("div", rec.body_summary).style.color = "var(--muted)";
+    add("pre", rec.body, "block");
+  }
+}
+
+for (const name of Object.keys(opts)) {
+  const box = document.getElementById("opt-" + name);
+  box.addEventListener("change", () => { opts[name] = box.checked; draw(); });
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+draw();
+const first = data.steps.find(s => s.checks.length && s.phase === "test");
+if (first) { selected = first.seq; draw(); inspect(first); }
+})();
+</script>

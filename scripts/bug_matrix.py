@@ -45,7 +45,7 @@ STAGE_3_BUGS = [
 def run(bug: str, number: int, out: Path, tests: list[str]) -> dict[str, str]:
     journal = out / f"{bug or 'none'}-{number}.db"
     journal.unlink(missing_ok=True)
-    env = {**os.environ, "GATEWAY_BUGS": bug, "TTH_JOURNAL": str(journal)}
+    env = {**os.environ, "GATEWAY_BUGS": bug, "TTH_JOURNAL": str(journal), "TTH_LABEL": bug or "no bug"}
     subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests],
         env=env,

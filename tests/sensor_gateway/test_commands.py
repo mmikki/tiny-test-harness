@@ -7,7 +7,7 @@ import json
 import random
 
 from .helpers import (
-    TELEMETRY, bundle, collect_batches, send_command, values, wait_for_reply,
+    COMMANDS, RESPONSES, TELEMETRY, bundle, collect_batches, send_command, values, wait_for_reply,
     wait_until_online, write_readings,
 )  # fmt: skip
 
@@ -134,3 +134,22 @@ def test_t12_a_hash_mismatch_fails_and_installs_nothing(gateway, cloud, state, u
     firmware_dir = state.path / "firmware"
     assert not firmware_dir.exists() or list(firmware_dir.iterdir()) == []
     assert list((state.path / "downloads").iterdir()) == []
+
+
+def test_t18_an_invalid_command_is_logged_and_not_answered(gateway, cloud):
+    gateway.start()
+    wait_until_online(cloud)
+    invalid = [
+        (b"reboot now", "JSONDecodeError"),
+        ({"command": "get_diagnostics"}, "KeyError"),
+        ({"request_id": 7, "command": "get_diagnostics"}, "ValueError"),
+    ]
+    for payload, error in invalid:
+        cloud.publish(COMMANDS, payload)
+        logged = gateway.wait_for_log("command_invalid")
+        assert logged["reason"].startswith(error), logged
+    # Without a request ID there is nothing to reply to.
+    cloud.expect_no_publish(RESPONSES, duration=0.5)
+
+    send_command(cloud, "c-1", "get_diagnostics")
+    assert wait_for_reply(cloud, "c-1")["status"] == "done"

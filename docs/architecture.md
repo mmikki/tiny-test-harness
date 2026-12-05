@@ -309,6 +309,9 @@ responds or drops the connection. One connection can carry several requests, so
 connections and requests have separate waits, and each request identifies its
 connection.
 
+Responses carry the standard reason phrase for their status, as real servers
+do, because DUTs may log or compare it.
+
 A response counts as sent once it has been written to the socket, and is
 recorded then. While the harness writes it, the journal accepts no other
 records, so the client's reaction cannot appear before the response. If sending
@@ -427,6 +430,11 @@ When the test ends, the channel fails the test if the process exited without
 being asked to, or wrote lines that break the log contract. A Python traceback
 is therefore reported as a failure with the traceback's lines.
 
+Some DUTs are meant to exit by themselves, for example when their
+configuration is invalid. A test says so with `wait_for_exit(code=2)`: the exit
+then fails the test only if the code differs, does not count as a crash, and
+is recorded as a check.
+
 ### 5.7 Network faults
 
 A TCP proxy between the DUT and a server injects faults without changing
@@ -482,6 +490,24 @@ mostly adds rows.
 
 Expectations always use the in-memory journal, so the choice of database does
 not affect how they work.
+
+**What the prototype stores for reports.** The reports in
+`tiny_test_harness.reports` (see `docs/analytics-evaluation.md`) need three
+things beyond the records of section 3:
+
+- **Run metadata,** a JSON object in `runs.metadata` (schema version 3). The
+  pytest plugin stores the host, the Python and harness versions, the pytest
+  arguments, the branch and commit (read from `.git`, so whether the tree had
+  uncommitted changes is unknown), and `label` from the `TTH_LABEL`
+  environment variable. A conftest adds the DUT's details with
+  `run_journal.set_metadata(dut=..., dut_version=...)`. Secrets are removed
+  from metadata as from records.
+- **Test phases:** `test.call_started` and `test.call_finished` records around
+  the test function, so that reports can tell the test's own actions from its
+  fixtures'.
+- **Sections:** `journal.section(title)` writes a `test.section` record, which
+  a sequence diagram shows as a heading. Long tests, such as the tour in
+  `tests/sensor_gateway/test_tour.py`, use it to name their parts.
 
 ## 7. Configuration and security
 

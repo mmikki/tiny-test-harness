@@ -16,6 +16,9 @@ gateway = ["paho-mqtt>=2.1", "cryptography>=44"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"tiny_test_harness.reports" = ["*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-p", "tiny_test_harness.pytest_plugin", "-p", "pytester"]

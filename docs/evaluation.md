@@ -297,6 +297,9 @@ and 2. They are the requirements for later analysis tools.
 All the cross-run questions needed one journal per run and a separate script.
 A tool that queries many journals together would have answered them directly.
 
+Prototypes that answer these questions, and their evaluation, are in
+`docs/analytics-evaluation.md`.
+
 ## 8. Stage 3: provisioning, renewal and recovery
 
 ### What was built

@@ -84,6 +84,7 @@ class DutProcess(Channel):
         self._run = 0
         self._stopping = False
         self._waiter: threading.Thread | None = None
+        self._exits_expected_by_test: set[int] = set()
 
     def __enter__(self) -> DutProcess:
         return self
@@ -138,8 +139,13 @@ class DutProcess(Channel):
         """Kill the process with SIGKILL, as a crash or power loss would."""
         return self._end(signal.SIGKILL, "fault.dut_killed", timeout)
 
-    def wait_for_exit(self, timeout: float = DEFAULT_TIMEOUT) -> Exit:
-        """Wait until the current run of the process ends."""
+    def wait_for_exit(self, timeout: float = DEFAULT_TIMEOUT, code: int | None = None) -> Exit:
+        """Wait until the current run of the process ends.
+
+        With `code`, the process is expected to exit by itself with that code,
+        for example after an invalid configuration. The exit then fails the
+        test if the code differs, and does not count as a crash on close().
+        """
         run = self._run
         record = self._next(
             "exit",
@@ -147,6 +153,16 @@ class DutProcess(Channel):
             lambda r: r.type == "dut.exited" and r.attributes["run"] == run,
             timeout,
         )
+        if code is not None:
+            what = f"exit with code {code}"
+            passed = record.attributes["exit_code"] == code
+            self._result(passed, what, record)
+            if not passed:
+                raise ExpectationFailed(
+                    f"{self.name}: expected {what}, but it exited with code "
+                    f"{record.attributes['exit_code']}"
+                )
+            self._exits_expected_by_test.add(run)
         return Exit(record)
 
     def wait_for_log(
@@ -200,7 +216,11 @@ class DutProcess(Channel):
             self._waiter.join()
         problems = []
         records = [r for r in self.journal.records(self._start) if r.channel == self.name]
-        crashes = [r for r in records if r.type == "dut.exited" and not r.attributes["expected"]]
+        crashes = [
+            r for r in records
+            if r.type == "dut.exited" and not r.attributes["expected"]
+            and r.attributes["run"] not in self._exits_expected_by_test
+        ]  # fmt: skip
         if crashes:
             codes = ", ".join(str(r.attributes["exit_code"]) for r in crashes)
             problems.append(f"exited without being asked to, with code {codes}")

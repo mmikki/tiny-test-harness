@@ -14,6 +14,7 @@ import ssl
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any
 
 import h11
@@ -134,7 +135,9 @@ class Request:
 
         # Build the whole response first, so that a mistake in the test raises
         # an error before anything is recorded or sent.
-        response = h11.Response(status_code=status, headers=list(all_headers.items()))
+        response = h11.Response(
+            status_code=status, headers=list(all_headers.items()), reason=_reason(status)
+        )
         if cut_after is not None and not 0 <= cut_after < len(body):
             raise ValueError(f"cut_after must be from 0 to {len(body) - 1}")
         with self._lock:
@@ -536,6 +539,14 @@ def _remember_server_name(
 
 def _headers(headers: Any) -> list[list[str]]:
     return [[name.decode("latin-1"), value.decode("latin-1")] for name, value in headers]
+
+
+def _reason(status: int) -> bytes:
+    """The standard reason phrase, as real servers send it: b"Service Unavailable"."""
+    try:
+        return HTTPStatus(status).phrase.encode()
+    except ValueError:
+        return b""
 
 
 def describe_certificate(der: bytes) -> dict[str, Any]:

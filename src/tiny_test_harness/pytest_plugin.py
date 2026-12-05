@@ -7,7 +7,13 @@ harness.db in the pytest root directory, or the file named in TTH_JOURNAL.
 
 from __future__ import annotations
 
+import importlib.metadata
 import os
+import platform
+import socket
+import sys
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,7 +27,47 @@ _MAX_MESSAGE = 10_000
 
 def pytest_sessionstart(session: pytest.Session) -> None:
     path = os.environ.get("TTH_JOURNAL") or session.config.rootpath / "harness.db"
-    session.config.stash[_JOURNAL] = Journal(path)
+    journal = Journal(path)
+    session.config.stash[_JOURNAL] = journal
+    journal.set_metadata(**run_metadata(session.config.rootpath))
+
+
+def run_metadata(root: Path) -> dict[str, Any]:
+    """What can be known about any run. Conftests add the DUT's details with
+    run_journal.set_metadata(), and TTH_LABEL names the run, for example the
+    bug injected into the DUT."""
+    fields: dict[str, Any] = {
+        "host": socket.gethostname(),
+        "python": platform.python_version(),
+        "pytest_args": sys.argv[1:],
+    }
+    try:
+        fields["harness_version"] = importlib.metadata.version("tiny-test-harness")
+    except importlib.metadata.PackageNotFoundError:
+        pass
+    if label := os.environ.get("TTH_LABEL"):
+        fields["label"] = label
+    fields.update(git_revision(root))
+    return fields
+
+
+def git_revision(root: Path) -> dict[str, str]:
+    """The checked-out branch and commit, read from .git without running git."""
+    git = root / ".git"
+    try:
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return {"commit": head}
+        ref = head.removeprefix("ref: ")
+        branch = ref.removeprefix("refs/heads/")
+        if (git / ref).is_file():
+            return {"branch": branch, "commit": (git / ref).read_text().strip()}
+        for line in (git / "packed-refs").read_text().splitlines():
+            if line.endswith(" " + ref):
+                return {"branch": branch, "commit": line.split()[0]}
+        return {"branch": branch}
+    except OSError:
+        return {}
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
@@ -50,6 +96,17 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None):
     finally:
         outcome, message = _summarise(item.stash[_PHASES])
         journal.finish_test(outcome, message)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item):
+    """Mark the test function's start and end, so reports can tell it from fixtures."""
+    journal = item.config.stash[_JOURNAL]
+    journal.append("lifecycle", "test.call_started")
+    try:
+        return (yield)
+    finally:
+        journal.append("lifecycle", "test.call_finished")
 
 
 @pytest.hookimpl(wrapper=True)

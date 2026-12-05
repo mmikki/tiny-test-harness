@@ -42,6 +42,23 @@ def test_process_that_exits_unasked_fails_on_close(journal):
         dut.close()
 
 
+def test_exit_the_test_expects_is_not_a_crash(journal):
+    with DutProcess(journal, python(LOGGER + "sys.exit(2)"), name="dut") as dut:
+        dut.start()
+        assert dut.wait_for_exit(code=2).code == 2
+    checks = [r for r in journal.records() if r.type == "expect.passed" and r.channel == "dut"]
+    assert checks[-1].attributes["expected"] == "exit with code 2"
+
+
+def test_exit_with_another_code_fails(journal):
+    dut = DutProcess(journal, python(LOGGER + "sys.exit(3)"), name="dut")
+    dut.start()
+    with pytest.raises(ExpectationFailed, match="expected exit with code 2, but it exited with code 3"):
+        dut.wait_for_exit(code=2)
+    with pytest.raises(ExpectationFailed, match="exited without being asked to"):
+        dut.close()
+
+
 def test_log_lines_outside_the_contract_fail_on_close(journal):
     code = LOGGER + "print('Traceback (most recent call last):', file=sys.stderr)"
     dut = DutProcess(journal, python(code), name="dut")

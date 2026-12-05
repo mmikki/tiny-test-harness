@@ -43,6 +43,11 @@ def main() -> None:
     counts = Counter(test["outcome"] or "unfinished" for test in tests)
     summary = ", ".join(f"{count} {outcome}" for outcome, count in sorted(counts.items()))
     print(f"run {run['run_id']} ({status}): {summary or 'no tests'}")
+    metadata = json.loads(run["metadata"]) if "metadata" in run.keys() else {}
+    shown = ["label", "dut", "dut_version", "bugs", "branch", "commit", "host"]
+    described = ", ".join(f"{k}={str(metadata[k])[:40]}" for k in shown if metadata.get(k))
+    if described:
+        print(f"  {described}")
     for test in tests:
         outcome = test["outcome"] or "unfinished"
         if args.outcome and outcome != args.outcome:

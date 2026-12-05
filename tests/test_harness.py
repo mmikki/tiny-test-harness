@@ -1,6 +1,7 @@
 """Tests of the harness itself. They use their own journals, not the run's."""
 
 import http.client
+import json
 import socket
 import sqlite3
 import ssl
@@ -214,10 +215,23 @@ def test_upgrades_a_version_1_database(db_path):
     Journal(db_path).close()
 
     db = sqlite3.connect(db_path)
-    assert db.execute("PRAGMA user_version").fetchone() == (2,)
+    assert db.execute("PRAGMA user_version").fetchone() == (3,)
     assert db.execute("SELECT run_id, type FROM records").fetchall() == [("old", "x")]
     assert db.execute("SELECT count(*) FROM tests").fetchone() == (0,)
+    # Runs from before metadata get an empty description.
+    assert db.execute("SELECT metadata FROM runs WHERE run_id = 'old'").fetchone() == ("{}",)
     db.close()
+
+
+def test_run_metadata_is_stored_and_merged(db_path):
+    journal = Journal(db_path)
+    journal.add_secret("s3cret", "token")
+    journal.set_metadata(label="no bug", dut_version="1.0.0")
+    journal.set_metadata(dut_version="1.0.1", note="uses s3cret")
+    journal.close()
+    with sqlite3.connect(db_path) as db:
+        stored = json.loads(db.execute("SELECT metadata FROM runs").fetchone()[0])
+    assert stored == {"label": "no bug", "dut_version": "1.0.1", "note": "uses [removed: token]"}
 
 
 def test_rejects_unknown_schema_version(db_path):

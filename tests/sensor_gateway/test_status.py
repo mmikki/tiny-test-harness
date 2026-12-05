@@ -1,6 +1,8 @@
-"""Stage 1 status scenario T5 (docs/reference-app.md, section 6)."""
+"""Status scenario T5, and T19 for invalid settings (docs/reference-app.md, section 6)."""
 
 from __future__ import annotations
+
+import pytest
 
 from tiny_test_harness.mqtt import MqttClient
 
@@ -36,3 +38,17 @@ def test_t5_status_is_retained_and_offline_is_announced(
     offline = cloud.wait_for_publish(STATUS)
     assert offline.json() == {"state": "offline"}
     assert offline.retain
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"batch_interval": -1}, {"colour": "red"}, b"[1, 2]", b"{not json"],
+    ids=["negative", "unknown-setting", "not-an-object", "not-json"],
+)
+def test_t19_invalid_settings_stop_the_gateway_at_start(gateway, cloud, state, settings):
+    state.write("config.json", settings)
+    gateway.start()
+    gateway.wait_for_exit(code=2)
+    logged = gateway.wait_for_log("config_invalid")
+    assert "config.json" in logged["reason"], logged
+    cloud.expect_no_publish(STATUS, duration=0.3)

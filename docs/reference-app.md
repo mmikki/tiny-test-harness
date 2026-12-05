@@ -290,6 +290,15 @@ and their fields, but not on any other output.
 | T15 | 3 | A short-lived certificate is renewed before it expires. | HTTP, MQTT, files |
 | T16 | 3 | If the broker rejects the new certificate, the previous identity is restored. | HTTP, MQTT, files, logs |
 | T17 | 1–2 | After the gateway is killed during a publish or download and restarted, nothing is lost or duplicated. | All |
+| T18 | 2 | A message that is not a valid command is logged as `command_invalid` and gets no reply, and the next valid command still works. | MQTT, logs |
+| T19 | 2 | Invalid settings in `config.json` make the gateway log `config_invalid` and exit with code 2, without connecting. | Files, logs, DUT control |
+| T20 | 3 | A failed renewal is logged and retried with backoff, while the gateway stays connected with its current certificate. | HTTP, logs, files |
+| Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
+
+T18 to T20 were added after the coverage report showed that no test triggered
+`command_invalid`, `config_invalid` or `renewal_failed`
+(`docs/analytics-evaluation.md`). `internal_error` is still untriggered: it
+reports a bug in the gateway, so no correct test path should reach it.
 
 ## 7. Known bugs
 

@@ -11,26 +11,15 @@ from tiny_test_harness import Directory
 from tiny_test_harness.pki import common_name, load_csr
 
 from .conftest import TEST_CONFIG
-from .helpers import DEVICE_ID, wait_until_online
+from .helpers import DEVICE_ID, expires, provisioned, wait_until_online
 
 HOUR = timedelta(hours=1)
-
-
-def expires(issued) -> str:
-    return issued.certificate.not_valid_after_utc.isoformat().replace("+00:00", "Z")
 
 
 def public_key(key) -> bytes:
     return key.public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
     )
-
-
-def provisioned(issued, port: int | None = None) -> dict:
-    reply = {"certificate": issued.chain_pem.decode()}
-    if port is not None:
-        reply["mqtt"] = {"host": "localhost", "port": port}
-    return reply
 
 
 def test_t13_first_start_enrolls_with_a_new_key(
@@ -135,3 +124,24 @@ def test_t16_a_certificate_the_broker_rejects_is_rolled_back(
     assert wait_until_online(cloud)["certificate_expires"] == expires(short)
     assert (gateway.identity / "device.crt").read_bytes() == short.chain_pem
     assert (gateway.identity / "device.key").read_bytes() == short.key_pem
+
+
+def test_t20_a_failed_renewal_is_retried_while_connected(gateway, provisioning, device_ca, cloud):
+    short = device_ca.issue(DEVICE_ID, valid_for=timedelta(seconds=6))
+    gateway.use_identity(short)
+    gateway.start()
+    wait_until_online(cloud)
+
+    failed = provisioning.wait_for_http_request(timeout=8).respond(503)
+    logged = gateway.wait_for_log("renewal_failed", reason="503 Service Unavailable")
+    retry = provisioning.wait_for_http_request()
+    waited = retry.record.mono_time - failed.mono_time
+    assert logged["delay"] - 0.01 <= waited <= logged["delay"] + 0.25, (waited, logged)
+    # The gateway keeps its connection and its current certificate meanwhile.
+    gateway.expect_no_log("mqtt_disconnected", duration=0.1)
+    assert (gateway.identity / "device.crt").read_bytes() == short.chain_pem
+
+    renewed = device_ca.sign_csr(retry.body, valid_for=HOUR)
+    retry.respond(200, json_body=provisioned(renewed))
+    gateway.wait_for_log("renewed", certificate_expires=expires(renewed))
+    assert wait_until_online(cloud)["certificate_expires"] == expires(renewed)

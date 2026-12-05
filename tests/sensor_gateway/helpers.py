@@ -8,6 +8,7 @@ from typing import Any
 
 from tiny_test_harness import Directory, ExpectationFailed, HttpServer
 from tiny_test_harness.mqtt import MqttClient, Publish
+from tiny_test_harness.pki import Issued
 
 DEVICE_ID = "gw-001"
 TELEMETRY = f"devices/{DEVICE_ID}/telemetry"
@@ -93,6 +94,19 @@ def wait_for_reply(cloud: MqttClient, request_id: str, timeout: float = 5) -> di
     reply = cloud.wait_for_publish(RESPONSES, timeout=timeout).json()
     if reply.get("request_id") != request_id:
         raise ExpectationFailed(f"expected a reply to {request_id}, got {reply}")
+    return reply
+
+
+def expires(issued: Issued) -> str:
+    """The certificate's expiry time, as the gateway reports it."""
+    return issued.certificate.not_valid_after_utc.isoformat().replace("+00:00", "Z")
+
+
+def provisioned(issued: Issued, port: int | None = None) -> dict:
+    """A provisioning service reply with this certificate, and the broker's port."""
+    reply: dict[str, Any] = {"certificate": issued.chain_pem.decode()}
+    if port is not None:
+        reply["mqtt"] = {"host": "localhost", "port": port}
     return reply
 
 

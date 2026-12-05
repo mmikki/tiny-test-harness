@@ -58,6 +58,10 @@ CREATE TABLE tests (
     PRIMARY KEY (run_id, test_id)
 );
 """,
+    3: """
+-- What a run tested: label, DUT version, commit, host... (JSON object)
+ALTER TABLE runs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
+""",
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
 OUTCOMES = ("passed", "failed", "error", "skipped")
@@ -98,6 +102,7 @@ class Journal:
         self._changed = threading.Condition()
         self._error: BaseException | None = None
         self._secrets: list[tuple[bytes, str]] = []
+        self.metadata: dict[str, Any] = {}
         self.path = Path(path)
         self._db = sqlite3.connect(path, check_same_thread=False)
         try:
@@ -208,6 +213,24 @@ class Journal:
         with self._changed:
             action()
             return self.append(kind, type, **fields)
+
+    def set_metadata(self, **fields: Any) -> None:
+        """Describe the run, for reports: what it tested and where.
+
+        Fields merge with earlier ones. Values must be JSON. Secrets are
+        removed, as from records.
+        """
+        with self._changed:
+            removed: set[str] = set()
+            self.metadata.update(self._scrub_value(fields, removed))
+            self._execute(
+                "UPDATE runs SET metadata = ? WHERE run_id = ?",
+                (json.dumps(self.metadata, sort_keys=True), self.run_id),
+            )
+
+    def section(self, title: str) -> Record:
+        """Mark the start of a named part of a test, for reports to show."""
+        return self.append("lifecycle", "test.section", attributes={"title": title})
 
     def start_test(self, test_id: str) -> None:
         """Store that a test started, and link the following records to it."""
