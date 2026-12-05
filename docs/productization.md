@@ -1,6 +1,6 @@
 # Productization plan
 
-Status: draft for the project owner's decisions, 2026-12-05.
+Status: decisions recorded 2026-12-05. D-4 (the requirements review) is still in progress.
 
 The proof of concept has been evaluated with two sample applications. The
 reviewers consider it close to being useful as a verification tool for a real
@@ -10,22 +10,23 @@ release to `main`, and what follows after it.
 The measurements in this document were taken on branch
 `feature/stage-3-provisioning` at commit `b87bfb3`.
 
-## Decisions needed
+## Decisions
 
-These block the first release. Each is explained in its section.
+The project owner decided these on 2026-12-05. Each is explained in its
+section.
 
-| # | Decision | Recommendation | Section |
+| # | Decision | Outcome | Section |
 |---|---|---|---|
-| D-1 | Versioning scheme, and what counts as the public API | SemVer 2.0.0. The API covers the Python API, the journal schema and record vocabulary, and the pytest plugin. Releases start at 0.1.0. | 1 |
-| D-2 | Coverage target and gate | **Met:** 97.4% line and branch coverage from the harness's own tests, every module at 90% or more (`scripts/coverage.sh`). Remaining step: run the gate in CI. | 2 |
-| D-3 | Release gates | The checklist in section 3, run in CI | 3 |
-| D-4 | Which proposed requirements to accept, change or drop | A review session over the 54 proposed requirements, then status columns | 4 |
-| D-5 | Licence | Apache-2.0 | 5 |
-| D-6 | Copyright holder | Owner to confirm: an individual or an employer | 5 |
-| D-7 | Product name | Keep `tiny-test-harness`, which is free on PyPI, or choose a name before the first public release | 5 |
-| D-8 | Public git history | Keep the history, or start `main` from one squashed commit | 5 |
-| D-9 | Scope of 1.0 | Include hardware DUT support (serial logs, DUT adapters) | 6 |
-| D-10 | The owner's open questions before merging to `main` | To be listed by the owner | 6 |
+| D-1 | Versioning, and what counts as the public API | **Decided:** SemVer 2.0.0. The API covers the Python API, the journal schema and record vocabulary, and the pytest plugin. Releases start at 0.1.0. | 1 |
+| D-2 | Coverage target and gate | **Met:** 90% line and branch coverage for every module, from the harness's own tests. Today it's 97.4% (`scripts/coverage.sh`). Remaining step: run the gate in CI. | 2 |
+| D-3 | Release gates | **Decided:** the checklist in section 3, run in CI | 3 |
+| D-4 | Which proposed requirements to accept, change or drop | **In progress:** the owner is reviewing the requirements | 4 |
+| D-5 | Licence | **Decided:** Apache-2.0 | 5 |
+| D-6 | Copyright holder | **Decided:** the owner, as an individual, under their full name | 5 |
+| D-7 | Product name | **Decided:** keep `tiny-test-harness`. The project is still small and focused. | 5 |
+| D-8 | Public git history | **Decided:** `main` starts from one reviewed commit. The proof-of-concept history is kept under an archive tag, and summarised in `docs/history.md`. | 5 |
+| D-9 | Scope of 1.0 | **Decided:** 1.0 waits until a hardware reference device is chosen and the harness is validated on it. The hardware work (serial logs, the DUT adapter) waits for that device. Until then, releases are 0.x.y. | 6 |
+| D-10 | The owner's open questions | **Answered** in section 6. The only open point is the choice of the hardware reference device. | 6 |
 
 ## 1. Versioning
 
@@ -251,10 +252,13 @@ notices.
 
 ### Ownership (D-6)
 
-Confirm who holds the copyright before choosing the licence: the
-individual, or an employer if the work was done in employment. That decides
-who can grant the licence. It also decides whether contributions need a CLA
-or just a sign-off: the DCO, recommended for its simplicity.
+**Decided:** the copyright holder is the owner, as an individual, under
+their full name in `LICENSE` and the copyright notice. That means:
+- **No CLA:** contributions are signed off under the Developer Certificate of
+  Origin (DCO), with a `Signed-off-by` line in each commit.
+- **Honest framing:** this is a hobby project. `SECURITY.md` and
+  `CONTRIBUTING.md` say so: maintenance is best effort, there's no release
+  schedule, and response times aren't promised.
 
 ### Repository contents
 
@@ -285,14 +289,25 @@ or just a sign-off: the DCO, recommended for its simplicity.
 
 ### Name and history (D-7, D-8)
 
-**The name.** `tiny-test-harness` is free on PyPI. Before it's published:
-- check for conflicts with other projects and trademarks;
-- decide whether "tiny" still describes the product.
+**The name is decided:** `tiny-test-harness` stays. It's free on PyPI, and
+the project is still small and focused.
 
-**The history.** The feature branches hold the whole proof-of-concept
-history, including the evaluations and the AI co-author lines in the
-commits. Either keep it, which is honest and useful as a design record, or
-start `main` from one squashed commit and keep the branches as an archive.
+**The history is decided:** `main` starts from one reviewed commit. Nothing
+is lost.
+1. **Archive:** the final state of the development branch is tagged as
+   `poc-archive` and pushed. The tag keeps every proof-of-concept commit,
+   and it's safe to publish: every commit uses the noreply address, and no
+   personal data is tracked. After the release, the feature branches are
+   deleted.
+2. **The first commit:** `main` starts from one commit with the 0.1.0
+   content, credited the same way as today's commits.
+3. **A readable summary:** `docs/history.md` covers the brief and the
+   assumption the project tested, the stages and what each proved, the
+   decisions that shaped the design, the findings from the sample apps, and
+   the reviewers' feedback rounds.
+4. **The working documents:** `poc.md`, `evaluation.md`,
+   `analytics-evaluation.md` and this plan move to `docs/history/`, intact.
+   They are records of how the product came about, not user documentation.
 
 ## 6. Other open questions
 
@@ -324,14 +339,38 @@ start `main` from one squashed commit and keep the branches as an archive.
 - **Maintenance:** who maintains the project, how often it's released, and
   what support users can expect.
 
-**Before merging to `main` (D-10)**
-- The owner mentioned a few open points to settle before `main`. They
-  should be listed here.
+### Answers (D-9, D-10)
 
-## Proposed milestones
+The owner's answers, 2026-12-05:
+
+- **Hardware:** the hardware work comes later, once a target device is
+  chosen and the project is ready for it. That covers serial logs (LOG-1),
+  the DUT adapter (DEV-4 to DEV-6) and validation on a real device.
+  Development continues with 0.x.y releases until then. The only open point
+  is the choice of that reference device.
+- **Standard fixtures:** yes, the plugin will provide them, in 0.2.0. They
+  shorten projects' own `conftest.py` files, and are a model for custom
+  fixtures. The sensor gateway's fixtures will be rewritten on top of them,
+  which proves they work.
+- **Distribution:** decided later. To begin with, the repository provides
+  the means to build the test container. **Linux is the supported
+  platform.**
+- **Storage:** SQLite is enough for the 0.x.y releases. PostgreSQL (REC-6)
+  is not planned.
+- **Maintenance:** a hobby project, maintained on a best-effort basis.
+  Whether it needs a release plan depends on the interest it raises.
+- **Milestones:** the proposed milestones were accepted, with the changes
+  above.
+
+
+## Milestones
+
+Accepted by the owner on 2026-12-05.
 
 | Milestone | Contents |
 |---|---|
-| **0.1.0, the first release to `main`** | **Decisions:** D-1 to D-8, and D-10. **Repository:** README, LICENSE, CHANGELOG, CONTRIBUTING and SECURITY. **CI:** lint, types, the unit tests with the coverage gate (90% per module, already met), and the sample suites. **Requirements:** status columns, the outdated answers fixed, and the new capabilities added. Mark the reports experimental. Tag `v0.1.0`. |
-| **0.2 to 0.x** | Serial logs (LOG-1), a DUT adapter interface (DEV-5), a machine-readable log contract (LOG-4 and LOG-5), inconclusive results, the Python and arm64 matrix, performance measurements, and a published test container |
-| **1.0.0** | A frozen public API with an API reference and a user guide, validated against a real device and a TPM, and all accepted "must" requirements done |
+| **0.1.0, the first release to `main`** | **Requirements:** the review finished (D-4), with status columns, the outdated answers fixed and the new capabilities added. **Repository:** README (with how to build the test container), LICENSE, CHANGELOG, CONTRIBUTING and SECURITY. **CI:** lint, types, the unit tests with the coverage gate (90% per module, already met), and the sample suites. **History:** `docs/history.md`, the working documents moved to `docs/history/`, the `poc-archive` tag, and `main` started from one reviewed commit. Mark the reports experimental. Tag `v0.1.0`. |
+| **0.2.0** | Standard fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token. The sensor gateway's fixtures rewritten on top of them. |
+| **0.3.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, testing on more Python versions and arm64, and performance measurements (QUA-1, QUA-2). Distribution is decided here. |
+| **Hardware, once the reference device is chosen** | Serial logs (LOG-1), the DUT adapter (DEV-4 to DEV-6), and validation on the reference device. A TPM through swtpm and tpm2-pkcs11. |
+| **1.0.0** | A frozen public API with an API reference and a user guide, validated on the reference device, and all accepted "must" requirements done |
