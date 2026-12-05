@@ -272,7 +272,7 @@ their full name in `LICENSE` and the copyright notice. That means:
 | `CHANGELOG.md` | Missing |
 | `CONTRIBUTING.md`: how to run the tests in the container, style, DCO sign-off, and a policy for AI-assisted contributions | Missing |
 | `SECURITY.md`: how to report vulnerabilities privately. The harness runs TLS interceptors and creates CAs, so it must also say that it's for test environments only. | Missing |
-| `CODE_OF_CONDUCT.md`, issue and pull request templates, `CODEOWNERS` | Missing |
+| `CODE_OF_CONDUCT.md`, issue and pull request templates, `CODEOWNERS` | **Left out for now** (owner, 2026-12-05). A code of conduct needs a private contact for reports. Reconsider if the project gains contributors. |
 | A user guide and an API reference, separate from the design documents | Missing. `architecture.md` and the evaluation documents are design records, not user documentation. |
 
 **Already checked:**
