@@ -5,9 +5,26 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "tiny-test-harness"
 version = "0.0.1"
-description = "Proof of concept: test harness for embedded applications"
+description = "Test embedded applications from the outside: protocols, logs and files in one recorded timeline"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Mikko-Ville Määttä" }]
 requires-python = ">=3.11"
 dependencies = ["h11>=0.16"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Hardware",
+]
+
+[project.urls]
+Repository = "https://github.com/mmikki/tiny-test-harness"
+Changelog = "https://github.com/mmikki/tiny-test-harness/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "trustme>=1.2", "paho-mqtt>=2.1", "cryptography>=44", "mqtt5>=0.8", "python-pkcs11>=0.10", "coverage>=7.10", "hypothesis>=6.100"]

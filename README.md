@@ -1,0 +1,134 @@
+# tiny-test-harness
+
+Test embedded applications from the outside. The harness talks to a device
+over the device's own protocols, watches its logs and files, records
+everything in one timeline, and checks the device's behaviour across all of
+them. When a test fails, the recorded timeline shows what happened. When it
+passes, the reports show what was tested.
+
+**Status:** 0.x, before the first release. The API may still change
+(semantic versioning, see `CHANGELOG.md`). Linux is the supported platform.
+This is a hobby project, maintained on a best-effort basis.
+
+## What it does
+
+- **HTTP and HTTPS:** a server that the test controls step by step. The test
+  answers each request, or cuts it short, or drops the connection.
+- **MQTT:**
+  - a Mosquitto broker and a client that records every message;
+  - an MQTT-aware proxy that records every packet in both directions and
+    lists protocol violations;
+  - holding, dropping, replacing, answering or injecting single packets.
+- **TLS:**
+  - test certificate authorities;
+  - client certificate checks;
+  - recording the versions, cipher suites and groups that a device offers
+    and agrees.
+- **Network faults:** a TCP proxy that refuses, holds or drops connections,
+  and counts the bytes a device uses.
+- **PKCS#11 tokens:** a SoftHSM2 token for the device's keys, and checks that
+  a key was generated in the token and can never leave it.
+- **Device processes:** start, stop and kill the device; check its
+  structured log events; detect crashes.
+- **Directories:** watch the files that a device reads and writes, and act
+  as another application.
+- **Checks:**
+  - waits on any channel;
+  - order and timing across channels;
+  - data budgets.
+- **Recording:** an SQLite journal of every message, connection, handshake
+  and check. Secrets and private keys are removed before storing.
+- **Reports** (experimental):
+  - sequence diagrams of a test, in HTML or Mermaid;
+  - time spent waiting;
+  - declared latencies;
+  - stability across runs;
+  - coverage of the device's log events.
+
+## Quick start
+
+You need [Podman](https://podman.io/docs/installation). Everything else runs
+in a container that the scripts build.
+
+```sh
+git clone https://github.com/mmikki/tiny-test-harness.git
+cd tiny-test-harness
+scripts/podman-test.sh          # build the test container and run every test
+scripts/sequence-diagram.sh     # draw the sample gateway's tour as a sequence diagram
+```
+
+Then open `.reports/tour.html` in a browser.
+`docs/sequence-diagrams.md` explains how to read it.
+
+## A first test
+
+```python
+import sys
+
+from tiny_test_harness import DutProcess, HttpServer
+
+# A tiny "device": it reports its status over HTTP, then logs that it did.
+DEVICE = """
+import json, sys, urllib.request
+request = urllib.request.Request(sys.argv[1] + "/v1/status", data=b'{"state": "ready"}',
+                                 headers={"Content-Type": "application/json"})
+urllib.request.urlopen(request)
+print(json.dumps({"event": "reported"}), file=sys.stderr, flush=True)
+"""
+
+
+def test_device_reports_its_status(journal):
+    with HttpServer(journal, name="cloud") as cloud:
+        url = f"http://127.0.0.1:{cloud.port}"
+        with DutProcess(journal, [sys.executable, "-c", DEVICE, url], name="device") as device:
+            device.start()
+            request = cloud.wait_for_http_request()
+            assert (request.method, request.target) == ("POST", "/v1/status")
+            assert request.json() == {"state": "ready"}
+            request.respond(204)
+            device.wait_for_log("reported")
+            device.wait_for_exit(code=0)
+```
+
+This test is in the suite as `tests/test_readme_example.py`:
+
+```sh
+scripts/podman-test.sh tests/test_readme_example.py
+```
+
+The pytest plugin records every run in `harness.db`. To see the latest run's
+tests and records:
+
+```sh
+podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test python -m tiny_test_harness
+```
+
+## Sample applications
+
+Two sample applications show how the harness is used. Each has a test suite
+and injectable bugs that the tests must catch.
+
+- **`examples/sensor_gateway`:** an IoT gateway. It enrolls with a factory
+  certificate, sends telemetry over MQTT with mutual TLS, runs commands,
+  downloads bundles over HTTPS, and renews its certificate. Its keys can be
+  kept in a PKCS#11 token. The specification is `docs/reference-app.md`, and
+  the tests are `tests/sensor_gateway/`.
+- **`examples/telemetry_uploader`:** a smaller application that uploads files
+  over HTTPS.
+
+## Documentation
+
+- [docs/sequence-diagrams.md](docs/sequence-diagrams.md): sequence diagrams,
+  for architects and product people as well as testers.
+- [docs/architecture.md](docs/architecture.md): how the harness is built, and
+  why.
+- [docs/requirements.md](docs/requirements.md): the requirements.
+- [docs/reference-app.md](docs/reference-app.md): the sample gateway's
+  specification, test scenarios and injected bugs.
+- [docs/productization.md](docs/productization.md): the road to the first
+  release.
+
+## Licence
+
+Apache License 2.0. Copyright 2026 Mikko-Ville Määttä. See `LICENSE` and
+`NOTICE`.
