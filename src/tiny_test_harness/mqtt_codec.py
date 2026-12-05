@@ -570,8 +570,7 @@ def _encode_body(p: Packet, version: int) -> bytes:
     elif kind in ("DISCONNECT", "AUTH"):
         if v5 and (f.get("reason_code", 0) or f.get("properties")):
             out += bytes([f.get("reason_code", 0)]) + props()
-    elif kind not in ("PINGREQ", "PINGRESP"):
-        raise ValueError(f"unknown packet type {kind!r}")
+    # PINGREQ and PINGRESP have no body. encode() has rejected unknown types.
     return bytes(out)
 
 

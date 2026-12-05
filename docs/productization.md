@@ -17,7 +17,7 @@ These block the first release. Each is explained in its section.
 | # | Decision | Recommendation | Section |
 |---|---|---|---|
 | D-1 | Versioning scheme, and what counts as the public API | SemVer 2.0.0. The API covers the Python API, the journal schema and record vocabulary, and the pytest plugin. Releases start at 0.1.0. | 1 |
-| D-2 | Coverage target and gate | 90% line and branch coverage of the harness from its own unit tests. No module below 80%. CI never lets the total drop. | 2 |
+| D-2 | Coverage target and gate | **Met:** 97.4% line and branch coverage from the harness's own tests, every module at 90% or more (`scripts/coverage.sh`). Remaining step: run the gate in CI. | 2 |
 | D-3 | Release gates | The checklist in section 3, run in CI | 3 |
 | D-4 | Which proposed requirements to accept, change or drop | A review session over the 54 proposed requirements, then status columns | 4 |
 | D-5 | Licence | Apache-2.0 | 5 |
@@ -72,57 +72,71 @@ SemVer only means something once it's clear what is covered.
 
 ## 2. Unit test coverage
 
-### Measured today
+### Result (2026-12-05)
 
-Line and branch coverage of `src/tiny_test_harness`, measured with
-coverage.py in the test container:
+The target is met: every module is at 90% or more, so no exceptions are
+needed.
 
-| | Harness unit tests only | Whole suite, including the sample apps |
+| | Before | After |
 |---|---|---|
-| Total | **75%** | 79% |
+| Harness tests | 78 | 169 |
+| Line and branch coverage | 75% (76.1% with subprocesses measured) | **97.4%** |
+| Lowest module | 0% (`mqtt.py`, `__main__.py`) | 93.5% (`mqtt.py`, `mqtt_proxy.py`) |
+| Modules below 90% | 20 | 0 |
 
-The weakest modules, from the unit tests only:
+**What counts.** Only the harness's own tests count. The sample
+applications' suites are integration evidence (section 3), so they are left
+out: `tests/sensor_gateway`, `tests/comparison` and
+`tests/test_telemetry_uploader.py`. Coverage also follows subprocesses, so
+the PKCS#11 helper and the plugin's `pytester` runs count.
 
-| Module | Unit tests | Whole suite | Why |
-|---|---|---|---|
-| `mqtt.py` (Mosquitto, MQTT client) | 0% | 79% | Only the sample applications use it. It has no tests of its own. |
-| `__main__.py` (journal summary CLI) | 0% | 0% | No tests |
-| `reports/sequence.py` | 58% | 58% | Many record types are drawn but never tested |
-| `pkcs11.py` | 61% | 61% | The token helper runs in a subprocess, which coverage doesn't measure yet. The real figure is higher. |
-| `pytest_plugin.py` | 63% | 63% | Error paths and metadata edge cases |
-| `reports/_dataset.py` | 65% | 65% | |
+**How to run it.** `scripts/coverage.sh` runs the harness tests with
+coverage in the test container. `scripts/check_coverage.py` then fails if the
+total or any module is below 90%. A module that can't reach the target for a
+reason in its design goes into the checker's `EXCEPTIONS` list, with that
+reason and its own floor. The list is empty. The configuration is in
+`pyproject.toml` (`[tool.coverage.*]`).
 
-The strongest modules are `channel.py` (100%), `journal.py` (95%),
-`checks.py` (94%) and `tcp_proxy.py` (93%).
+**What the new tests cover**, by area:
+- **`mqtt.py`:** a TLS broker with client certificates, messages between
+  clients, a broker restart with reconnects, a failed start, failed
+  connections, a broker that never answers, publishing while it's down, and
+  callback failures.
+- **Channels:** wrong arguments, races made certain (a file deleted before
+  the harness reads it), and processes that ignore SIGTERM.
+- **Background failures:** every background thread that records something
+  has a test in which storing fails. The run must then fail (REC-7).
+- **The HTTP server:** request details, cut and dropped responses,
+  `100 Continue`, keep-alive, oversized and reset requests, platforms without
+  `TCP_INFO`, and running without `cryptography`.
+- **The MQTT codec:** every violation it reports. Property tests with
+  Hypothesis: decoding arbitrary bytes, in any split, never crashes, and
+  generated PUBLISH packets round-trip in both versions.
+- **The MQTT proxy:** rules, timeouts, injection errors, connections dropped
+  while a packet is held, unreadable streams passed through, and failures on
+  either side.
+- **The TLS hello parser:** wrong, oversized, truncated and minimal hellos,
+  ALPN, and peeking at a hello that arrives in parts.
+- **PKCS#11:** missing software, failed token creation, a failing helper,
+  and objects that aren't EC keys.
+- **The reports:** a gallery journal with every record type the sequence
+  diagram draws, a set of runs for the multi-run reports, and every report's
+  command line.
 
-### Target
+**What the work found:**
+- **A bug in the MQTT proxy.** If the test had already taken a held packet
+  from its rule when the connection was dropped, the packet wasn't marked
+  dropped. The test could then still "forward" it. Held packets now belong
+  to their connection.
+- **Unreachable code.** A branch in the MQTT encoder could never run,
+  because `encode()` rejects unknown packet types first. It was removed.
+- **Two test isolation mistakes,** found by repeated runs. A test that
+  searched the whole run's journal could match another test's records, and
+  a test relied on broker state that a restart doesn't guarantee. Tests now
+  search from their own start.
 
-- **What's measured:** only the harness's own tests under `tests/`. The
-  sample-application suites are integration evidence (section 3), not unit
-  tests, so they don't count towards the target.
-- **The target:** 90% line and branch coverage overall for 1.0, and at
-  least 80% for every module. Reports count as one group, at 80%.
-- **The gate:** CI fails if the total falls below the current value. Each
-  release raises the floor until it reaches 90%.
-- **The first release (0.1.0):** at least 85%, with `mqtt.py`, `__main__.py`
-  and `pytest_plugin.py` above 80%.
-
-### Work needed
-
-1. **Tests for `mqtt.py`:** broker start, stop and restart; TLS; client
-   publish and subscribe; the will; failures. These reuse the plain broker
-   fixture from the codec tests.
-2. **Coverage of subprocesses** (`COVERAGE_PROCESS_START`), so that the
-   PKCS#11 helper counts.
-3. **Plugin tests with `pytester`:** metadata, journal location, and
-   behaviour when storing fails (REC-7).
-4. **Report tests:** a fixture journal with every record type, checked for
-   each report's model.
-5. **Property tests** with Hypothesis for the parsers that read untrusted
-   input: `mqtt_codec` round trips, and the decoder never crashing on
-   arbitrary bytes; `tls_hello` the same.
-6. **Concurrency tests repeated in CI,** for the proxies and waits. These
-   are the places where timing bugs would hide.
+The new tests passed six repeated runs, and the full suite (218 tests)
+passed twice.
 
 ## 3. Quality actions for each release
 
@@ -133,7 +147,7 @@ green.
 |---|---|---|
 | Lint and format | ruff, for lint and format | Not set up. The code already has `# fmt: skip` markers, but there's no configuration. |
 | Types | mypy on `src/` | Not set up. The code has type hints throughout. |
-| Unit tests and coverage | Section 2 | 78 tests, 75%, run by hand |
+| Unit tests and coverage | Section 2 | 169 tests, 97.4%, every module at 90% or more. `scripts/coverage.sh` checks it, run by hand until CI exists. |
 | Sample application suites | The telemetry uploader; the sensor gateway with key files and with keys in a PKCS#11 token; the comparison tests | All pass (121 tests, plus 40 in token mode), run by hand |
 | Bug matrix | Every injected bug (18 today) is caught by the tests expected to catch it, and no clean run fails | `scripts/bug_matrix.py` runs it. The expected tests are in a Markdown table and compared by hand. They should become machine-readable and be checked automatically. |
 | Stability | The whole suite five times in a row, with no failure | Done by hand for new tests. The stability report can show the result. |
@@ -318,6 +332,6 @@ start `main` from one squashed commit and keep the branches as an archive.
 
 | Milestone | Contents |
 |---|---|
-| **0.1.0, the first release to `main`** | **Decisions:** D-1 to D-8, and D-10. **Repository:** README, LICENSE, CHANGELOG, CONTRIBUTING and SECURITY. **CI:** lint, types, unit tests with coverage of at least 85%, and the sample suites. **Requirements:** status columns, the outdated answers fixed, and the new capabilities added. Mark the reports experimental. Tag `v0.1.0`. |
-| **0.2 to 0.x** | Serial logs (LOG-1), a DUT adapter interface (DEV-5), a machine-readable log contract (LOG-4 and LOG-5), inconclusive results, coverage of 90%, the Python and arm64 matrix, performance measurements, and a published test container |
+| **0.1.0, the first release to `main`** | **Decisions:** D-1 to D-8, and D-10. **Repository:** README, LICENSE, CHANGELOG, CONTRIBUTING and SECURITY. **CI:** lint, types, the unit tests with the coverage gate (90% per module, already met), and the sample suites. **Requirements:** status columns, the outdated answers fixed, and the new capabilities added. Mark the reports experimental. Tag `v0.1.0`. |
+| **0.2 to 0.x** | Serial logs (LOG-1), a DUT adapter interface (DEV-5), a machine-readable log contract (LOG-4 and LOG-5), inconclusive results, the Python and arm64 matrix, performance measurements, and a published test container |
 | **1.0.0** | A frozen public API with an API reference and a user guide, validated against a real device and a TPM, and all accepted "must" requirements done |

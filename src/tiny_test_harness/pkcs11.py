@@ -258,7 +258,8 @@ def _list(session: Any) -> list[dict[str, Any]]:
         kind = get(obj, Attribute.CLASS)
         entry: dict[str, Any] = {
             "class": {ObjectClass.PRIVATE_KEY: "private_key", ObjectClass.PUBLIC_KEY: "public_key",
-                      ObjectClass.CERTIFICATE: "certificate"}.get(kind, str(kind)),  # fmt: skip
+                      ObjectClass.CERTIFICATE: "certificate", ObjectClass.DATA: "data",
+                      }.get(kind, str(kind)),  # fmt: skip
             "label": get(obj, Attribute.LABEL),
             "id": (get(obj, Attribute.ID) or b"").hex(),
         }

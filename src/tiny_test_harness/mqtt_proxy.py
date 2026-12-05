@@ -205,6 +205,7 @@ class _Link:
         self.out = {d: bytearray() for d in SENDERS}
         self.inflight: dict[str, bytes | None] = {d: None for d in SENDERS}
         self.eof: set[str] = set()
+        self.held: list[Intercepted] = []  # packets held on this connection
         self.closed = False
         self.counts = {d: 0 for d in SENDERS}
         self._wake_r, self._wake_w = socket.socketpair()
@@ -515,6 +516,7 @@ class MqttProxy(Channel):
             if rule is not None:
                 rule.remaining -= 1
                 held = Intercepted(self, link, direction, packet, record)
+                link.held.append(held)
                 self._log(link, "fault.mqtt_held", direction="outbound",
                           attributes={"packet": packet.type}, related_to=record.seq)  # fmt: skip
                 rule.caught.append(held)
@@ -583,10 +585,11 @@ class MqttProxy(Channel):
                 return
             link.closed = True
             self._links.pop(link.id, None)
-            for rule in self._rules:
-                for held in rule.caught:
-                    if held.link is link and held.decision is None:
-                        held.decision = ("dropped", b"", held.direction)
+            # Held packets go with the connection, whether or not the test has
+            # taken them from their rule yet.
+            for held in link.held:
+                if held.decision is None:
+                    held.decision = ("dropped", b"", held.direction)
         for sock in (link.client, link.server):
             if sock is None:
                 continue

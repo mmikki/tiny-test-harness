@@ -5,3 +5,4 @@ __pycache__/
 /harness.db*
 /.bug-matrix/
 .reports/
+.coverage-data/

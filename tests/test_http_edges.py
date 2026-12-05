@@ -1,0 +1,174 @@
+"""Edge cases of the HTTP server: request and connection details, answers
+that go wrong on purpose, protocol corners, and platform differences."""
+
+from __future__ import annotations
+
+import http.client
+import socket
+import ssl
+import struct
+import sys
+import time
+
+import pytest
+
+from tiny_test_harness import ExpectationFailed, HarnessError, HttpServer, Journal
+from tiny_test_harness import http_server as http_module
+
+
+@pytest.fixture
+def plain(journal):
+    with HttpServer(journal, name="plain") as server:
+        yield server
+
+
+def raw_request(port: int, data: bytes) -> socket.socket:
+    sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+    sock.sendall(data)
+    return sock
+
+
+def read_all(sock: socket.socket) -> bytes:
+    chunks = []
+    while chunk := sock.recv(65536):
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def test_request_and_connection_details(https_server1, ca):
+    context = ssl.create_default_context()
+    ca.configure_trust(context)
+    client = http.client.HTTPSConnection("localhost", https_server1.port, context=context, timeout=5)
+    client.request("POST", "/things?x=1", body=b'{"a": 1', headers={"X-Trace": "abc"})
+    connection = https_server1.wait_for_connection()
+    assert connection.id.startswith("cloud-") and connection.tls_version.startswith("TLSv1.")
+    assert connection.cipher and connection.server_name == "localhost"
+    assert connection.peer_certificate is None
+    request = https_server1.wait_for_http_request()
+    assert (request.method, request.target, request.body) == ("POST", "/things?x=1", b'{"a": 1')
+    assert request.connection_id == connection.id and request.peer_certificate is None
+    assert request.header("x-trace") == "abc" and request.header("missing") is None
+    with pytest.raises(ExpectationFailed, match="not valid JSON"):
+        request.json()
+    with pytest.raises(ValueError, match="either json_body or body"):
+        request.respond(200, json_body={}, body=b"x")
+    with pytest.raises(ValueError, match="cut_after must be from 0 to 2"):
+        request.respond(200, body=b"abc", cut_after=3)
+    request.respond(201, json_body={"ok": True})
+    response = client.getresponse()
+    assert (response.status, response.reason, response.read()) == (201, "Created", b'{"ok": true}')
+    client.close()
+
+
+def test_tls_expectations_on_the_wrong_kind_of_server(plain, https_server1, ca):
+    with pytest.raises(HarnessError, match="does not use TLS"):
+        plain.wait_for_handshake_failure()
+    with pytest.raises(HarnessError, match="does not use TLS"):
+        plain.wait_for_client_hello()
+    context = ssl.create_default_context()
+    ca.configure_trust(context)
+    with context.wrap_socket(socket.create_connection(("127.0.0.1", https_server1.port)),
+                             server_hostname="localhost"):  # fmt: skip
+        with pytest.raises(ExpectationFailed, match="the TLS handshake succeeded"):
+            https_server1.wait_for_handshake_failure()
+
+
+def test_a_cut_off_response_and_a_dropped_connection(plain):
+    sock = raw_request(plain.port, b"GET /a HTTP/1.1\r\nHost: x\r\n\r\n")
+    plain.wait_for_http_request().respond(200, body=b"0123456789", cut_after=4)
+    data = read_all(sock)
+    assert data.endswith(b"\r\n\r\n0123") and b"Content-Length: 10" in data
+    sock = raw_request(plain.port, b"GET /b HTTP/1.1\r\nHost: x\r\n\r\n")
+    plain.wait_for_http_request().respond(200, body=b"abc", cut_after=0)
+    assert read_all(sock).endswith(b"\r\n\r\n")
+    sock = raw_request(plain.port, b"GET /c HTTP/1.1\r\nHost: x\r\n\r\n")
+    plain.wait_for_http_request().drop_connection()
+    assert read_all(sock) == b""
+
+
+def test_keep_alive_and_100_continue(plain):
+    sock = raw_request(plain.port, b"GET /1 HTTP/1.1\r\nHost: x\r\n\r\n")
+    plain.wait_for_http_request().respond(204)
+    sock.sendall(b"PUT /2 HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n")
+    informational = plain.journal.wait(lambda r: r.type == "http.informational" and r.channel == "plain",
+                                       after=0, timeout=5)  # fmt: skip
+    assert informational.attributes["status"] == 100
+    sock.sendall(b"ok")
+    second = plain.wait_for_http_request()
+    assert (second.target, second.body) == ("/2", b"ok")
+    second.respond(599)  # not a standard status: no reason phrase
+    sock.close()
+
+
+def test_too_large_and_broken_requests_end_the_connection(plain, monkeypatch):
+    monkeypatch.setattr(http_module, "MAX_BODY_BYTES", 10)
+    sock = raw_request(plain.port, b"POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 20\r\n\r\n" + b"z" * 20)
+    with pytest.raises(ExpectationFailed, match="request body is too large"):
+        plain.wait_for_http_request()
+    sock.close()
+
+    # The client resets the connection in the middle of a request.
+    sock = raw_request(plain.port, b"POST /reset HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nab")
+    time.sleep(0.1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    sock.close()
+    closed = plain.journal.wait(
+        lambda r: r.type == "tcp.closed" and r.channel == "plain"
+        and str(r.attributes.get("reason", "")).startswith("connection error"),
+        after=0, timeout=5,
+    )  # fmt: skip
+    assert closed is not None
+
+
+def test_traffic_while_open_and_on_platforms_without_tcp_info(plain, monkeypatch):
+    sock = raw_request(plain.port, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+    plain.wait_for_http_request().respond(204)
+    assert plain.traffic().sent > 0  # the connection is still open
+    monkeypatch.setattr(http_module, "wire_traffic", lambda sock: None)
+    plain._peers[0].final_traffic = None
+    with pytest.raises(HarnessError, match="cannot count bytes"):
+        plain.traffic()
+    sock.close()
+
+
+def test_wire_traffic_needs_tcp_info(monkeypatch):
+    class ShortInfo:
+        def getsockopt(self, *args):
+            return b"\x00" * 100
+
+    assert http_module.wire_traffic(ShortInfo()) is None
+    monkeypatch.delattr(socket, "TCP_INFO")
+    assert http_module.wire_traffic(ShortInfo()) is None
+
+
+def test_reason_phrases_and_certificates_without_cryptography(monkeypatch):
+    assert http_module._reason(503) == b"Service Unavailable"
+    assert http_module._reason(599) == b""
+    monkeypatch.setitem(sys.modules, "cryptography", None)
+    assert set(http_module.describe_certificate(b"\x30\x00")) == {"sha256"}
+
+
+def test_a_connection_that_cannot_be_recorded_fails_the_run(tmp_path, monkeypatch):
+    own = Journal(tmp_path / "own.db")
+    original = own.append
+
+    def append(kind, type, **fields):
+        if type == "tcp.accepted":
+            raise OSError("disk full")
+        return original(kind, type, **fields)
+
+    monkeypatch.setattr(own, "append", append)
+    server = HttpServer(own, name="broken")
+    socket.create_connection(("127.0.0.1", server.port)).close()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            own.check()
+        except HarnessError:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("the failure was not reported")
+    server.close()
+    server.close()  # closing twice is harmless
+    own.close()
