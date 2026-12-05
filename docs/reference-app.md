@@ -237,6 +237,30 @@ connects with it. It tries to renew again after `backoff_max` seconds. Tests
 use certificates that are valid for a few seconds, instead of changing the
 clock.
 
+### TLS policy
+
+Every TLS connection the gateway makes, to the provisioning service, the
+update server and the broker, follows one strict policy. It is an example of
+what a security team could require:
+
+| Setting | Allowed |
+|---|---|
+| Version | TLS 1.3 only |
+| Cipher suite | `TLS_AES_256_GCM_SHA384` only (AES-256-GCM, as CNSA 2.0 requires) |
+| Key exchange | `X25519MLKEM768` only: hybrid post-quantum key exchange |
+| Signatures | `ecdsa_secp256r1_sha256`, `ecdsa_secp384r1_sha384`, `ed25519`, `rsa_pss_rsae_sha256`, `rsa_pss_rsae_sha384` |
+
+A server that cannot meet the policy is refused, and the refusal is logged
+like any other connection failure.
+
+Python's `ssl` module can set only the minimum version, so the gateway sets
+that in code. The rest of the policy is in an OpenSSL configuration file,
+`examples/sensor_gateway/tls.cnf`, as an embedded Linux image would set it
+for the whole system.
+
+A server without post-quantum key exchange would also be refused. A real
+policy might allow `x25519` as a fallback during a transition period.
+
 ### Logs
 
 The gateway writes one JSON object per line to stderr:
@@ -293,7 +317,8 @@ and their fields, but not on any other output.
 | T18 | 2 | A message that is not a valid command is logged as `command_invalid` and gets no reply, and the next valid command still works. | MQTT, logs |
 | T19 | 2 | Invalid settings in `config.json` make the gateway log `config_invalid` and exit with code 2, without connecting. | Files, logs, DUT control |
 | T20 | 3 | A failed renewal is logged and retried with backoff, while the gateway stays connected with its current certificate. | HTTP, logs, files |
-| Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
+| T21 | 3 | On HTTPS and MQTT, the gateway offers exactly its TLS policy (section 5), and the policy's version, cipher suite and group are agreed. It refuses a server that allows only TLS 1.2. Checked from the ClientHello and ServerHello. | HTTP, network |
+| Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. It also checks the installation sequence and its timing, and a data budget for the whole tour. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
 
 T18 to T20 were added after the coverage report showed that no test triggered
 `command_invalid`, `config_invalid` or `renewal_failed`
@@ -321,6 +346,7 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | B-12 | `world-readable-key` | Creates private keys with mode 0644. | 3 | T13 |
 | B-13 | `late-renewal` | Renews only after the certificate has expired. | 3 | T15 |
 | B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16 |
+| B-15 | `legacy-tls` | Ignores the TLS policy. It offers TLS 1.0 to 1.3, cipher suites without forward secrecy, and SHA-1 signatures. Every connection still works, because the servers choose TLS 1.3. | 3 | T21 only |
 
 B-4 and B-9 are expected to be hard to catch. Whether the harness makes them
 easier to catch is part of the evaluation.

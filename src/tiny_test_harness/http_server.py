@@ -11,7 +11,9 @@ import itertools
 import json
 import socket
 import ssl
+import struct
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -21,6 +23,8 @@ import h11
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
+from .tls_hello import ClientHello, Incomplete, NotTls, MAX_HELLO, parse_client_hello
+from .traffic import Traffic
 
 HANDSHAKE_TIMEOUT = 10.0
 SEND_TIMEOUT = 5.0
@@ -287,6 +291,16 @@ class HttpServer(Channel):
         self._result(True, what, record)
         return record
 
+    def wait_for_client_hello(self, timeout: float = DEFAULT_TIMEOUT) -> ClientHello:
+        """Return the next TLS ClientHello: what the client offered."""
+        if self.ssl_context is None:
+            raise HarnessError(f"{self.name} does not use TLS")
+        record = self._next(
+            "client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout
+        )
+        self._result(True, "a TLS ClientHello", record)
+        return ClientHello(record)
+
     def _next_connection(self, what: str, timeout: float) -> Record:
         ready = "tls.handshake" if self.ssl_context else "tcp.accepted"
         types = {ready, "tls.handshake_failed"}
@@ -310,6 +324,24 @@ class HttpServer(Channel):
         self._result(True, "an HTTP request", record)
         with self._lock:
             return self.requests[record.seq]
+
+    def traffic(self) -> Traffic:
+        """Bytes on the wire since the server started, on open and closed
+        connections, including TLS. `sent` is what clients sent.
+
+        Counted by the kernel (Linux TCP_INFO). Bytes sent to a client count
+        once the client has acknowledged them, which on the loopback
+        interface takes well under a millisecond.
+        """
+        with self._lock:
+            peers = list(self._peers)
+        used = Traffic()
+        for peer in peers:
+            wire = peer.traffic()
+            if wire is None:
+                raise HarnessError(f"{self.name}: this platform cannot count bytes (TCP_INFO)")
+            used += wire
+        return used
 
     def _accept(self) -> None:
         try:
@@ -372,6 +404,7 @@ class _Peer:
         self.http = h11.Connection(h11.SERVER)
         self.handshake: Record | None = None
         self.stopped = False
+        self.final_traffic: Traffic | None = None  # set when the socket closes
         self.thread = threading.Thread(target=self._run, name=id)
 
     def log(self, kind: str, type: str, **fields: Any) -> Record:
@@ -402,6 +435,14 @@ class _Peer:
         finally:
             self.sock.settimeout(None)
 
+    def traffic(self) -> Traffic | None:
+        if self.final_traffic is not None:
+            return self.final_traffic
+        try:
+            return wire_traffic(self.sock)
+        except OSError:  # closed meanwhile
+            return self.final_traffic
+
     def shutdown(self) -> None:
         self.stopped = True
         try:
@@ -418,14 +459,58 @@ class _Peer:
             )
             if self.server.ssl_context is None or self._handshake():
                 reason = self._serve()
-                self.log("lifecycle", "tcp.closed", attributes={"reason": reason})
+                attributes: dict[str, Any] = {"reason": reason}
+                wire = self._final_traffic()
+                if wire is not None:
+                    attributes.update(bytes_to_server=wire.sent, bytes_to_client=wire.received)
+                self.log("lifecycle", "tcp.closed", attributes=attributes)
         except Exception as error:
             self.server.journal.fail(error)
         finally:
+            self._final_traffic()
             self.sock.close()
+
+    def _final_traffic(self) -> Traffic | None:
+        if self.final_traffic is None:
+            try:
+                self.final_traffic = wire_traffic(self.sock)
+            except OSError:
+                pass
+        return self.final_traffic
+
+    def _peek_client_hello(self) -> None:
+        """Record the ClientHello without reading it from the socket, so the
+        TLS layer still gets all of it."""
+        deadline = time.monotonic() + HANDSHAKE_TIMEOUT
+        seen = 0
+        try:
+            while not self.stopped and (remaining := deadline - time.monotonic()) > 0:
+                self.sock.settimeout(remaining)
+                data = self.sock.recv(MAX_HELLO + 1024, socket.MSG_PEEK)
+                if not data:
+                    return
+                try:
+                    hello = parse_client_hello(data)
+                except Incomplete:
+                    if len(data) == seen:
+                        time.sleep(0.005)  # a peek returns at once while data waits
+                    seen = len(data)
+                    continue
+                except NotTls:
+                    return
+                self.log("lifecycle", "tls.client_hello", direction="inbound", attributes=hello)
+                return
+        except OSError:
+            return  # the handshake that follows reports the problem
+        finally:
+            try:
+                self.sock.settimeout(None)
+            except OSError:
+                pass
 
     def _handshake(self) -> bool:
         assert self.server.ssl_context is not None
+        self._peek_client_hello()
         try:
             # Wrapping the socket can itself fail if the client has already gone.
             tls = self.server.ssl_context.wrap_socket(
@@ -529,6 +614,31 @@ class _Peer:
             direction="outbound",
             attributes={"status": 100},
         )
+
+
+def wire_traffic(sock: socket.socket) -> Traffic | None:
+    """Bytes on the wire for one server-side TCP connection, from Linux's
+    TCP_INFO, or None where the kernel does not report them. Raises OSError
+    if the socket is closed."""
+    option = getattr(socket, "TCP_INFO", None)
+    if option is None:
+        return None
+    info = sock.getsockopt(socket.IPPROTO_TCP, option, 256)
+    if len(info) < 136:  # tcpi_bytes_acked and tcpi_bytes_received: Linux 4.1+
+        return None
+    state = info[0]
+    acked, received = struct.unpack_from("=QQ", info, 120)
+    # A FIN takes one sequence number, which the kernel counts as a byte.
+    return Traffic(
+        sent=received - (state in _FIN_RECEIVED),
+        received=acked - (state in _FIN_ACKED),
+    )
+
+
+# Linux TCP states (include/net/tcp_states.h) after the peer's FIN arrived,
+# and after our FIN was acknowledged.
+_FIN_RECEIVED = {6, 8, 9, 11}  # TIME_WAIT, CLOSE_WAIT, LAST_ACK, CLOSING
+_FIN_ACKED = {5, 6}  # FIN_WAIT2, TIME_WAIT
 
 
 def _remember_server_name(

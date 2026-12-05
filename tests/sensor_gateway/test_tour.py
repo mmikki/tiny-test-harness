@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
+from tiny_test_harness import expect_data_at_most, expect_sequence, step
+
 from .helpers import (
     STATUS, bundle, check_batches, collect_batches, expires, provisioned, send_command,
     wait_for_deleted, wait_for_reply, wait_until_online, write_readings,
@@ -36,6 +38,16 @@ def test_tour_of_a_gateway_from_first_start_to_stop(
 
     journal.section("2. It connects to the broker with its new certificate and reports online")
     assert wait_until_online(cloud)["certificate_expires"] == expires(issued)
+    # Installation time is expensive in the field: from power-on to online,
+    # every step must follow the previous one quickly.
+    expect_sequence(journal, [
+        step("gateway starts", type="dut.started"),
+        step("asks to enroll", type="http.request", target="/v1/enroll", within=2),
+        step("stores its certificate", type="log.event", event="enrolled", within=1),
+        step("connects to the broker", type="log.event", event="mqtt_connected", within=1),
+        step("reports online", type="mqtt.publish", topic="devices/+/status",
+             body={"state": "online"}, within=1),
+    ], name="installation", total=3)  # fmt: skip
 
     journal.section("3. Telemetry: readings are sent in batches and deleted once acknowledged")
     write_readings(spool, range(1, 13))
@@ -68,3 +80,4 @@ def test_tour_of_a_gateway_from_first_start_to_stop(
     journal.section("7. A clean stop: the gateway announces that it is offline")
     assert gateway.stop().code == 0
     assert cloud.wait_for_publish(STATUS).json() == {"state": "offline"}
+    expect_data_at_most(journal, link, provisioning, update_server, total=45_000)

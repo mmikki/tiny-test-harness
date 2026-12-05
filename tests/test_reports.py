@@ -36,6 +36,12 @@ def fake_journal(path, label=None):
     journal.append("lifecycle", "test.call_finished")
     journal.append("lifecycle", "tcp.closed", channel="link", connection_id="link-1",
                    attributes={"bytes_to_server": 100, "bytes_to_client": 200})  # fmt: skip
+    journal.append("lifecycle", "tcp.closed", channel="prov", connection_id="prov-1",
+                   attributes={"reason": "client", "bytes_to_server": 30, "bytes_to_client": 40})  # fmt: skip
+    journal.append("result", "expect.passed", attributes={
+        "expected": "data use at most total 400 B",
+        "data": {"channels": ["link", "prov"], "sent": 130, "received": 240, "limits": {"total": 400}},
+    })  # fmt: skip
     journal.finish_test("passed")
     journal.close()
 
@@ -54,6 +60,19 @@ def test_sequence_model_draws_arrows_and_attaches_checks(tmp_path):
     assert steps["tcp.closed"]["phase"] == "teardown"
     assert "{{" not in sequence.render(model)
     assert "->>" in sequence.mermaid(model)
+
+
+def test_sequence_model_sums_data_use_and_budgets(tmp_path):
+    fake_journal(tmp_path / "none-0.db")
+    model = sequence.build(tmp_path / "none-0.db", "t99", None, tmp_path)
+    assert model["data_use"] == [
+        {"participant": "broker", "connections": 1, "sent": 100, "received": 200},
+        {"participant": "prov", "connections": 1, "sent": 30, "received": 40},
+    ]
+    [budget] = model["data_budgets"]
+    assert (budget["passed"], budget["channels"], budget["limits"]) == (True, ["broker", "prov"], {"total": 400})
+    note = next(s for s in model["steps"] if s["record"]["attributes"].get("data"))
+    assert note["source"] == "gw"  # drawn on the device's lifeline
 
 
 def test_multi_run_reports_render(tmp_path):
@@ -87,3 +106,34 @@ def test_latency_pairs_records_by_selector_and_same_fields(tmp_path):
     assert performance.measure(latency, records) == []
     assert performance.topic_matches("devices/#", "devices/gw/status")
     assert not performance.topic_matches("devices/+", "devices/gw/status")
+
+
+def test_tls_summary_groups_identical_offers_and_notes_legacy_options():
+    from tiny_test_harness.journal import Record
+
+    offer = {"versions": ["TLS 1.3", "TLS 1.2"], "ciphers": ["TLS_AES_128_GCM_SHA256", "TLS_RSA_WITH_AES_128_CBC_SHA"],
+             "groups": ["X25519MLKEM768"], "key_shares": [], "signature_algorithms": ["rsa_pkcs1_sha1"],
+             "server_name": "localhost", "alpn": []}  # fmt: skip
+
+    def record(seq, type, channel, attributes):
+        return Record(seq=seq, kind="lifecycle", type=type, wall_time=0, mono_time=0, test_id=None,
+                      channel=channel, connection_id=None, direction=None, attributes=attributes,
+                      body=None, related_to=None)  # fmt: skip
+
+    records = [
+        record(1, "tls.client_hello", "link", offer),
+        record(2, "tls.server_hello", "link", {"version": "TLS 1.3", "cipher": "TLS_AES_128_GCM_SHA256", "group": "x25519"}),
+        record(3, "tls.client_hello", "prov", offer),
+        record(4, "tls.handshake", "prov", {"version": "TLSv1.3", "cipher": "TLS_AES_128_GCM_SHA256"}),
+    ]
+    [group] = sequence.tls_summary(records, {"link": "broker"})
+    assert group["participants"] == ["broker", "prov"]
+    assert [a["version"] for a in group["agreed"]] == ["TLS 1.3", "TLS 1.3"]
+    texts = [n["text"] for n in group["notes"]]
+    assert texts == [
+        "offers TLS 1.2 as well as TLS 1.3",
+        "offers 1 CBC cipher suite (TLS 1.2)",
+        "offers 1 cipher suite without forward secrecy",
+        "accepts 1 legacy signature algorithm: rsa_pkcs1_sha1",
+        "offers post-quantum key exchange: X25519MLKEM768",
+    ]

@@ -1,0 +1,24 @@
+# The sensor gateway's TLS policy (docs/reference-app.md, "TLS policy").
+#
+# Python's ssl module cannot set TLS 1.3 cipher suites, key exchange groups or
+# signature algorithms, so they are set here, as an embedded Linux image would
+# set them system-wide. gateway.py points OPENSSL_CONF at this file before
+# anything loads OpenSSL. It also sets TLS 1.3 as the minimum version in code,
+# because Python's create_default_context() sets its own minimum.
+
+openssl_conf = gateway_init
+
+[gateway_init]
+ssl_conf = gateway_ssl
+
+[gateway_ssl]
+system_default = gateway_tls
+
+[gateway_tls]
+MinProtocol = TLSv1.3
+# AES-256-GCM only: the TLS 1.3 suite that CNSA 2.0 requires.
+Ciphersuites = TLS_AES_256_GCM_SHA384
+# Hybrid post-quantum key exchange only: ML-KEM-768 combined with X25519.
+Groups = X25519MLKEM768
+# Modern signatures only: no SHA-1, SHA-224, DSA or PKCS#1 v1.5.
+SignatureAlgorithms = ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ed25519:rsa_pss_rsae_sha256:rsa_pss_rsae_sha384

@@ -254,3 +254,118 @@ harness in two ways:
 - **The new tests catch a bug too:** T20 and the tour both catch
   `late-renewal`, which T15 and T16 caught before.
 - **Suite:** all 71 tests pass.
+
+## 9. Feedback from the tour demo (2026-12-05)
+
+The tour diagram was shown to four reviewers. Overall reactions were very
+positive. Each point below gives the reviewer's comment, our assessment, and
+what follows from it.
+
+| Reviewer | Comment | Assessment | Follow-up |
+|---|---|---|---|
+| Architect | MQTT CONNECT is not visible, so there is no way to see even the MQTT version. | Valid. The broker link is mutual TLS through a byte-forwarding proxy, so the harness can't read the MQTT packets. | Needs MQTT visibility, see below. |
+| Architect | MQTT JSON payloads should always have a schema. | Correct, but out of scope for a demo app. | Later: validate payloads against a JSON Schema with the same selectors. |
+| Architect | We should see inside MQTT to check that subscriptions are correct, and testers should cover unhappy MQTT cases. These are common in low-level embedded work. | Valid. Needs MQTT visibility and packet-level fault injection. | Needs MQTT visibility, see below. |
+| Security architect | TCP details are very good. Would also like to see which TLS versions and ciphers the client accepts, to verify that security requirements are really in use. | Valid, and possible without MQTT visibility: the TLS ClientHello and ServerHello are not encrypted. | **Item 3** |
+| Product manager | Data use is expensive, so seeing it is very good. Show the total in the page. Can a test assert that a test case uses at most a certain amount of data? | Easy. The proxy already counts bytes in each direction. | **Item 1** |
+| Product manager | Installation time is expensive. Can tests require that something happens within a set time? | Possible: assert that a record follows the previous one within a limit, and chain these steps. | **Item 2** |
+| Test architect | Would like to verify that a specific message sequence happened in order, or that specific messages were sent during a scenario. | Expected. This matches the limitation recorded in the stage evaluations. | **Item 2** |
+| Test architect | Can this be used with Robot Framework? | Probably, through a keyword library, but clumsier than pytest. Robot's built-in reporting would also compete with the journal. pytest fits this harness better. | None until there is a need. |
+
+**Agreed next steps, in order:**
+
+1. **Data use.**
+   - Show total bytes per test and per participant in the sequence diagram.
+   - Add an assertion that fails a test above a data budget.
+2. **Sequence and timing checks.**
+   - Match journal records in order, using the selectors from
+     `latencies.toml`.
+   - Allow a time limit between consecutive steps.
+3. **TLS handshake details.**
+   - Record the TLS versions, cipher suites and groups the client offers, and
+     what was agreed. Show them in the diagram and allow assertions on them.
+   - Where it's recorded:
+     - The TCP proxy reads the ClientHello and ServerHello.
+     - The HTTP servers record the agreed version and cipher directly, since
+       they end TLS themselves.
+
+**Next larger decision: MQTT visibility.** There are two options:
+- **A proxy that ends TLS** with a certificate the device trusts and opens its
+  own TLS connection to Mosquitto.
+  - It would decode every MQTT packet and allow packet-level faults: rejected
+    subscriptions, missing PUBACKs, CONNACK refusals.
+  - It keeps the real broker.
+  - Certificate-pinning tests would still need the direct path.
+- **The harness as the MQTT server.** This gives full control, but conformance
+  becomes our problem.
+
+The proxy that ends TLS is the preferred option.
+
+### 9.1 What was done
+
+**Item 1. Data use.**
+- **Counting:** the TCP proxy and the HTTP server count bytes on the wire,
+  including TLS.
+- **The check:** `expect_data_at_most()` fails a test above a budget.
+- **In the diagram:** a Data use card shows bytes per service, a total in
+  the header, and each budget as a bar against its limit.
+- **The tour:** about 36 kB, under a 45 kB budget:
+  - broker 15.4 kB
+  - provisioning 15.1 kB, two enrollment or renewal exchanges
+  - updates 6.4 kB
+
+  A TLS handshake with client certificates is a large part of each figure.
+  That matters for devices on metered links.
+
+**Item 2. Sequence and timing checks.**
+- **The check:** `expect_sequence()` checks steps in order, with a time
+  limit per step (`within`) and for the whole sequence (`total`).
+- **Selectors are shared:** the selector code moved from the performance
+  report into the harness (`tiny_test_harness.selectors`), so tests and
+  `latencies.toml` use the same keys.
+- **The tour:** it checks installation, from start to online, in five steps
+  within 3 s. Each matched step is ticked in the diagram, with its time since
+  the previous step.
+
+**Item 3. TLS handshake details.**
+- **Recording:** the proxy and the HTTP server record the unencrypted
+  ClientHello and ServerHello.
+- **In the diagram:** a TLS card shows what was offered and agreed, with notes
+  on legacy options.
+- **What the gateway offered at first:** Python's defaults.
+  - TLS 1.3 and 1.2.
+  - 17 cipher suites, 6 of them CBC.
+  - Post-quantum hybrid key exchange (X25519MLKEM768).
+  - 6 legacy signature algorithms (DSA and SHA-224).
+
+  Every connection agreed TLS 1.3, so nothing functional showed the extra
+  options.
+- **A strict example policy:** the gateway now has one, in the spec's
+  section 5, "TLS policy":
+  - TLS 1.3 only.
+  - `TLS_AES_256_GCM_SHA384` only.
+  - `X25519MLKEM768` only.
+  - Five modern signature algorithms.
+
+  Python's `ssl` module can set only the minimum version, so the rest is in
+  an OpenSSL configuration file that the gateway loads
+  (`examples/sensor_gateway/tls.cnf`). That's how an embedded Linux image
+  would usually set a policy. The report confirms that all three services
+  agreed exactly this.
+- **The policy tests, T21:**
+  - The offer must equal the policy on HTTPS and MQTT, and the agreed
+    version, suite and group must match it.
+  - A server that allows only TLS 1.2 must be refused.
+- **A new injected bug, B-15 `legacy-tls`:** it ignores the policy. With it,
+  the two T21 tests are the only ones of the 29 gateway tests that fail.
+  Every functional test passes, because the servers still choose TLS 1.3.
+  This is the security architect's point: a security requirement needs its
+  own check.
+- **What Python can't do:** Python 3.13 can't restrict TLS 1.3 cipher
+  suites or groups on the server side, so the harness can't yet test "a
+  server that offers only AES-128" or "a server without post-quantum key
+  exchange". Mosquitto's `ciphers_tls1.3` option could cover the first for
+  MQTT.
+
+**Tests:** the suite has 87 tests, all passing. 16 are new, for counting,
+budgets, sequences, hello parsing, the report summaries and T21.

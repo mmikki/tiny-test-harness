@@ -28,8 +28,6 @@ Only clean runs (label "no bug") whose tests passed are measured.
 from __future__ import annotations
 
 import argparse
-import fnmatch
-import json
 import statistics
 import tomllib
 from collections import defaultdict
@@ -39,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from ..journal import Record
+from ..selectors import body_json, matches, topic_matches, value_of  # noqa: F401
 from . import _charts, _dataset, _page
 from ._dataset import CLEAN, short_name, test_number
 
@@ -55,52 +54,6 @@ class Latency:
 def load_latencies(path: Path) -> list[Latency]:
     declared = tomllib.loads(path.read_text()).get("latency", [])
     return [Latency(d["name"], d["from"], d["to"], d.get("same", []), d.get("about", "")) for d in declared]
-
-
-def topic_matches(pattern: str, topic: str) -> bool:
-    want, have = pattern.split("/"), topic.split("/")
-    for i, part in enumerate(want):
-        if part == "#":
-            return True
-        if i >= len(have) or (part != "+" and part != have[i]):
-            return False
-    return len(want) == len(have)
-
-
-def body_json(r: Record) -> dict:
-    try:
-        value = json.loads(r.body or b"")
-    except (ValueError, UnicodeDecodeError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def value_of(r: Record, key: str) -> Any:
-    if key == "channel":
-        return r.channel
-    body = body_json(r)
-    return body[key] if key in body else r.attributes.get(key)
-
-
-def matches(r: Record, selector: dict[str, Any]) -> bool:
-    a = r.attributes
-    for key, want in selector.items():
-        if key in ("type", "channel", "direction"):
-            ok = getattr(r, key) == want
-        elif key == "topic":
-            ok = topic_matches(want, str(a.get("topic", "")))
-        elif key in ("event", "status"):
-            ok = a.get(key) == want
-        elif key in ("target", "name"):
-            ok = fnmatch.fnmatchcase(str(a.get(key, "")), want)
-        elif key == "body":
-            body = body_json(r)
-            ok = all(body.get(k) == v for k, v in want.items())
-        else:
-            raise ValueError(f"unknown selector key {key!r}")
-        if not ok:
-            return False
-    return True
 
 
 def measure(latency: Latency, records: list[Record]) -> list[float]:

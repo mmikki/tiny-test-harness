@@ -41,6 +41,15 @@ parts:
    8 seconds in.
 7. **A clean stop.** The gateway announces that it is going offline.
 
+The tour also makes two checks that product people asked for:
+
+- **Installation time.** After part 2, it checks that installation happened
+  in order and quickly: start, enrollment request, certificate stored,
+  broker connection, online. Each step must come within 1 or 2 seconds of the
+  one before, and all of them within 3 seconds.
+- **A data budget.** At the end, it checks that the whole tour used at most
+  45 kB on the network. It uses about 36 kB.
+
 ### Reading the diagram
 
 - **Columns** are the parties: the gateway (highlighted), the services it
@@ -63,6 +72,18 @@ parts:
 Below the diagram is the test's code. Lines marked "not recorded" are checks
 written as plain `assert`s. They ran, but the diagram can't show them.
 
+Two cards show more:
+
+- **Data use.** Bytes on the wire per service, including TLS, and any data
+  budgets the test checked, as a bar against the limit.
+- **TLS: offered and agreed.** For each service, what the gateway offered:
+  TLS versions, cipher suites, key exchange groups and signature algorithms.
+  It also shows what the server chose. Notes mark legacy options, such as
+  TLS 1.2 or CBC suites, and post-quantum key exchange. These come from the
+  unencrypted start of each TLS handshake, so nothing is decrypted. The
+  gateway follows a strict example policy: TLS 1.3, AES-256-GCM and hybrid
+  post-quantum key exchange only.
+
 ## Other scenarios to look at
 
 Give the script part of a test's name. The part must match only one test.
@@ -74,6 +95,8 @@ Give the script part of a test's name. The part must match only one test.
 | `scripts/sequence-diagram.sh t16` | The broker rejects a renewed certificate, and the gateway goes back to the old one. |
 | `scripts/sequence-diagram.sh t20` | A renewal fails, and the gateway retries while staying connected. |
 | `scripts/sequence-diagram.sh t11` | A download is cut off and resumed, and the server asks the gateway to wait. |
+| `scripts/sequence-diagram.sh offers_exactly` | The gateway's TLS offer is checked against its policy: TLS 1.3, one cipher suite, one group, modern signatures. |
+| `scripts/sequence-diagram.sh without_tls_1_3` | A server that allows only TLS 1.2 is refused. |
 | `scripts/sequence-diagram.sh t3_readings_survive_a_lost` | The network drops while a batch is in flight. Nothing is lost or sent twice. |
 
 `docs/reference-app.md`, section 6, lists all scenarios.

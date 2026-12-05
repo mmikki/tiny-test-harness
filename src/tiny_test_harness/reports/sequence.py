@@ -264,6 +264,11 @@ class _Builder:
             "passed": passed,
             "expected": r.attributes.get("expected", ""),
         }
+        elapsed = (r.attributes.get("sequence") or {}).get("elapsed")
+        if elapsed is not None:
+            check["step_ms"] = round(elapsed * 1000, 1)
+        if r.attributes.get("problem"):
+            check["expected"] += f": {r.attributes['problem']}"
         evidence = self.step_of.get(r.related_to) if r.related_to else None
         if evidence is not None:
             evidence_record = self.by_seq[r.related_to]
@@ -271,11 +276,12 @@ class _Builder:
             evidence.checks.append(check)
             return
         # No evidence: a check that something did not happen, or a failed wait.
+        # Checks without a channel, such as data budgets, are about the device.
         verb = "checked" if passed else "check failed"
         step = self.add(
             r,
             "note",
-            self.channel(r),
+            self.channel(r) or self.dut,
             label=f"{verb}: {check['expected']}",
             style="infra" if passed else "rejected",
         )
@@ -367,13 +373,15 @@ class _Builder:
     def _tcp_closed(self, r: Record) -> None:
         a = r.attributes
         channel = self.channel(r)
-        if "bytes_to_server" in a:
-            detail = f"{a['bytes_to_server']:,} B sent, {a['bytes_to_client']:,} B received"
+        data = (f"{a['bytes_to_server']:,} B sent, {a['bytes_to_client']:,} B received"
+                if "bytes_to_server" in a else "")  # fmt: skip
+        if "reason" not in a:  # a proxy connection: its data use is the point
             self.add(r, "arrow", self.dut, target=channel, label="connection closed",
-                     detail=detail, style="dut")  # fmt: skip
+                     detail=data, style="dut")  # fmt: skip
         else:
+            detail = " · ".join(x for x in (f"closed by {a['reason']}", data) if x)
             self.add(r, "arrow", self.dut, target=channel, label="connection closed",
-                     detail=f"closed by {a.get('reason', '?')}", style="dut", group="connections")  # fmt: skip
+                     detail=detail, style="dut", group="connections")  # fmt: skip
 
     def _tcp_refused(self, r: Record) -> None:
         self.add(r, "arrow", self.channel(r), target=self.dut, label="connection refused",
@@ -397,6 +405,19 @@ class _Builder:
             detail += f", client certificate {cert.get('common_name') or cert.get('sha256', '')[:12]}"
         self.add(r, "arrow", self.dut, target=r.channel, label="TLS handshake", detail=detail,
                  style="dut", group="connections")  # fmt: skip
+
+    def _tls_client_hello(self, r: Record) -> None:
+        a = r.attributes
+        detail = f"offers {', '.join(a.get('versions', []))} · {len(a.get('ciphers', []))} cipher suites"
+        self.add(r, "arrow", self.dut, target=self.channel(r), label="TLS ClientHello",
+                 detail=detail, style="dut", group="connections")  # fmt: skip
+
+    def _tls_server_hello(self, r: Record) -> None:
+        a = r.attributes
+        detail = " · ".join(str(x) for x in (a.get("version"), a.get("cipher"), a.get("group")) if x)
+        label = "TLS HelloRetryRequest" if a.get("hello_retry") else "TLS ServerHello"
+        self.add(r, "arrow", self.channel(r), target=self.dut, label=label, detail=detail,
+                 style="dut", reply=True, group="connections")  # fmt: skip
 
     def _tls_handshake_failed(self, r: Record) -> None:
         self.add(r, "arrow", r.channel, target=self.dut, label="TLS handshake failed",
@@ -617,8 +638,108 @@ def build(db_path: Path, pattern: str, run_id: str | None, source_root: Path) ->
         "participants": [asdict(p) for p in participants],
         "steps": [asdict(s) for s in steps],
         "recorded_checks": sum(len(s.checks) for s in body),
+        "data_use": data_use(records, builder.alias),
+        "data_budgets": data_budgets(records, builder.alias),
+        "tls": tls_summary(records, builder.alias),
         "source": test_source(test["test_id"], source_root),
     }
+
+
+def data_use(records: list[Record], alias: dict[str, str]) -> list[dict[str, Any]]:
+    """Bytes on the wire per participant, from closed connections, with the
+    data budgets the test checked."""
+    use: dict[str, dict[str, Any]] = {}
+    for r in records:
+        if r.type == "tcp.closed" and "bytes_to_server" in r.attributes:
+            channel = alias.get(r.channel, r.channel)
+            row = use.setdefault(channel, {"participant": channel, "connections": 0,
+                                           "sent": 0, "received": 0})  # fmt: skip
+            row["connections"] += 1
+            row["sent"] += r.attributes["bytes_to_server"]
+            row["received"] += r.attributes["bytes_to_client"]
+    return sorted(use.values(), key=lambda row: -(row["sent"] + row["received"]))
+
+
+def _count(n: int, noun: str) -> str:
+    """"1 CBC cipher suite", "6 CBC cipher suites"."""
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def tls_notes(offer: dict[str, Any]) -> list[dict[str, Any]]:
+    """Plain-language observations about a ClientHello, for security reviewers."""
+    notes = []
+    versions = offer.get("versions") or []
+    old = [v for v in versions if v != "TLS 1.3"]
+    if old:
+        notes.append({"legacy": True, "text": f"offers {', '.join(old)} as well as TLS 1.3"
+                      if "TLS 1.3" in versions else f"offers only {', '.join(old)}"})  # fmt: skip
+    ciphers = offer.get("ciphers") or []
+    cbc = [c for c in ciphers if "_CBC_" in c]
+    static = [c for c in ciphers if c.startswith("TLS_RSA_")]
+    if cbc:
+        notes.append({"legacy": True, "text": f"offers {_count(len(cbc), 'CBC cipher suite')} (TLS 1.2)"})
+    if static:
+        notes.append({"legacy": True, "text": f"offers {_count(len(static), 'cipher suite')} without forward secrecy"})
+    weak = [x for x in offer.get("signature_algorithms") or []
+            if re.search(r"sha1|md5|sha224|^dsa_", x)]  # fmt: skip
+    if weak:
+        notes.append({"legacy": True, "text": f"accepts {_count(len(weak), 'legacy signature algorithm')}: {', '.join(weak)}"})
+    hybrid = [g for g in offer.get("groups") or [] if "MLKEM" in g]
+    if hybrid:
+        notes.append({"legacy": False, "text": f"offers post-quantum key exchange: {', '.join(hybrid)}"})
+    return notes
+
+
+def tls_summary(records: list[Record], alias: dict[str, str]) -> list[dict[str, Any]]:
+    """What the device offered in TLS, and what each server agreed. Participants
+    that got identical offers share one entry."""
+    offers: dict[str, list[dict[str, Any]]] = {}
+    agreed: dict[str, list[dict[str, Any]]] = {}
+    for r in records:
+        if r.type not in ("tls.client_hello", "tls.server_hello", "tls.handshake"):
+            continue
+        channel = alias.get(r.channel, r.channel)
+        a = r.attributes
+        if r.type == "tls.client_hello":
+            offer = {k: a.get(k) for k in ("versions", "ciphers", "groups", "key_shares",
+                                           "signature_algorithms", "server_name", "alpn")}  # fmt: skip
+            if offer not in offers.setdefault(channel, []):
+                offers[channel].append(offer)
+        else:
+            version = str(a.get("version") or "").replace("TLSv", "TLS ")
+            # The HTTP server's own view (tls.handshake) has no group.
+            deal = {"participant": channel, "version": version, "cipher": a.get("cipher"),
+                    "group": a.get("group") if r.type == "tls.server_hello" else None}  # fmt: skip
+            if deal not in agreed.setdefault(channel, []):
+                agreed[channel].append(deal)
+
+    groups: list[dict[str, Any]] = []
+    for channel in dict.fromkeys([*offers, *agreed]):
+        own = offers.get(channel, [])
+        same = next((g for g in groups if g["offers"] == own), None)
+        if same is None:
+            notes = [n for o in own for n in tls_notes(o)]
+            same = {"participants": [], "offers": own, "agreed": [],
+                    "notes": [n for i, n in enumerate(notes) if n not in notes[:i]]}  # fmt: skip
+            groups.append(same)
+        same["participants"].append(channel)
+        same["agreed"] += agreed.get(channel, [])
+    return groups
+
+
+def data_budgets(records: list[Record], alias: dict[str, str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "seq": r.seq,
+            "passed": r.type == "expect.passed",
+            "channels": [alias.get(c, c) for c in r.attributes["data"]["channels"]],
+            "sent": r.attributes["data"]["sent"],
+            "received": r.attributes["data"]["received"],
+            "limits": r.attributes["data"]["limits"],
+        }
+        for r in records
+        if r.type in ("expect.passed", "expect.failed") and "data" in r.attributes
+    ]
 
 
 def title_of(test_id: str) -> str:

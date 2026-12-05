@@ -19,13 +19,20 @@ comma-separated list of names (section 7 of the specification).
 
 from __future__ import annotations
 
+import os
+
+# The TLS policy is in tls.cnf. OpenSSL reads its configuration once, when it
+# starts, so this comes before anything that loads OpenSSL. With the
+# legacy-tls bug, the gateway uses OpenSSL's defaults instead.
+if "legacy-tls" not in os.environ.get("GATEWAY_BUGS", "").split(","):
+    os.environ["OPENSSL_CONF"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tls.cnf")
+
 import argparse
 import email.utils
 import hashlib
 import http.client
 import json
 import math
-import os
 import queue
 import random
 import re
@@ -35,6 +42,7 @@ import sys
 import threading
 import time
 import uuid
+import warnings
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,6 +76,7 @@ STAGE_3_BUGS = {
     "world-readable-key",
     "late-renewal",
     "no-rollback",
+    "legacy-tls",
 }
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
@@ -112,6 +121,23 @@ def log(event: str, level: str = "info", **fields: Any) -> None:
 
 def bug(name: str) -> bool:
     return name in BUGS
+
+
+def client_tls_context(ca_file: str) -> ssl.SSLContext:
+    """TLS settings for every connection the gateway makes. The rest of the
+    TLS policy is in tls.cnf."""
+    context = ssl.create_default_context(cafile=ca_file)
+    context.check_hostname = not bug("no-hostname-check")
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    if bug("legacy-tls"):
+        # Ignores the policy: allows TLS 1.0 to 1.2, cipher suites without
+        # forward secrecy, and SHA-1 signatures. Every connection still works,
+        # because the servers choose TLS 1.3.
+        with warnings.catch_warnings():  # Python warns that TLS 1.0 is deprecated
+            warnings.simplefilter("ignore", DeprecationWarning)
+            context.minimum_version = ssl.TLSVersion.TLSv1
+        context.set_ciphers("DEFAULT:@SECLEVEL=0")
+    return context
 
 
 def write_atomic(path: Path, data: bytes, mode: int = 0o644) -> None:
@@ -400,8 +426,7 @@ class Gateway:
         identity = self.identity.path
         try:
             broker = json.loads((identity / "mqtt.json").read_text())
-            context = ssl.create_default_context(cafile=self.config["ca_file"])
-            context.check_hostname = not bug("no-hostname-check")
+            context = client_tls_context(self.config["ca_file"])
             context.load_cert_chain(identity / "device.crt", identity / "device.key")
             self.identity.load()
         except (OSError, ValueError, ssl.SSLError) as error:
@@ -638,8 +663,7 @@ class Gateway:
         """Send a CSR to the provisioning service, and return its JSON reply."""
         parts = urlsplit(self.config["provisioning_url"].rstrip("/") + path)
         try:
-            context = ssl.create_default_context(cafile=self.config["ca_file"])
-            context.check_hostname = not bug("no-hostname-check")
+            context = client_tls_context(self.config["ca_file"])
             context.load_cert_chain(certfile, keyfile)
             connection = http.client.HTTPSConnection(
                 parts.hostname, parts.port or 443, context=context,
@@ -906,8 +930,7 @@ class Gateway:
             connection.close()
 
     def https_context(self) -> ssl.SSLContext:
-        context = ssl.create_default_context(cafile=self.config["ca_file"])
-        context.check_hostname = not bug("no-hostname-check")
+        context = client_tls_context(self.config["ca_file"])
         context.load_cert_chain(self.identity.path / "device.crt", self.identity.path / "device.key")
         return context
 

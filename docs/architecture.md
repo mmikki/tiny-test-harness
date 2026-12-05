@@ -232,6 +232,50 @@ def test_reports_status_after_reset(dut, mqtt, log):
     )
 ```
 
+### Sequences, time limits and data budgets (PoC)
+
+Two checks look across channels. Both record their results, so the sequence
+diagram shows them.
+
+**`expect_sequence(journal, steps)`** checks that records happened in a
+given order.
+- **Steps:** each step is a label and a record selector
+  (`tiny_test_harness.selectors`). The performance report's `latencies.toml`
+  uses the same keys.
+- **Order:** each step matches the first record after the previous step's
+  record. Records in between are allowed.
+- **Time limits:** a step's `within` limits the time since the previous step.
+  `total` limits the time from the start to the last step.
+- **Starting point:** the start of the test function, or a record passed as
+  `since`. The limits are measured between records' `mono_time`, as for
+  searches.
+- **Live or afterwards:** records already in the journal count, so the same
+  check works while the steps happen and after they have happened.
+- **What's recorded:** each matched step becomes a passed check on its
+  record.
+
+This covers part of EXP-9. Still missing: requiring that nothing comes
+between two steps, and limiting how often something happens.
+
+```python
+expect_sequence(journal, [
+    step("gateway starts", type="dut.started"),
+    step("asks to enroll", type="http.request", target="/v1/enroll", within=2),
+    step("reports online", type="mqtt.publish", topic="devices/+/status",
+         body={"state": "online"}, within=2),
+], name="installation", total=3)
+```
+
+**`expect_data_at_most(journal, *channels, total=, sent=, received=)`**
+checks a data budget.
+- **What's counted:** bytes on the wire, including TLS but not TCP/IP
+  headers, on open and closed connections since each channel started.
+  `sent` is from the device, `received` is to it.
+- **The TCP proxy** counts the bytes it forwards.
+- **The HTTP server** reads the kernel's counters (Linux `TCP_INFO`), because
+  it ends TLS itself. Bytes it sends count once the client has acknowledged
+  them.
+
 The results of waits and searches are recorded automatically. Plain `assert`
 statements are not, but the pytest plug-in stores each test's outcome and the
 reason it did not pass (REC-14).
@@ -383,6 +427,21 @@ that enroll, `tiny_test_harness.pki.CertificateAuthority` issues certificates
 and signs CSRs, with lifetimes as short as a few seconds. Its key stays in
 memory.
 
+**Handshake contents.** A ClientHello and ServerHello are sent unencrypted,
+also in TLS 1.3, so the harness reads them without decrypting anything
+(`tiny_test_harness.tls_hello`).
+- **The TCP proxy** reads both as they pass.
+- **The HTTP server** peeks at the ClientHello before its TLS layer reads it.
+- **Records:** `tls.client_hello` holds the offered versions, cipher suites,
+  groups, key shares, signature algorithms, SNI and ALPN, with IANA names.
+  `tls.server_hello` holds the agreed version, cipher suite and group.
+- **Waits:** `wait_for_client_hello()` returns a `ClientHello`, so a test
+  can turn a security policy into checks (T21 in `docs/reference-app.md`).
+
+The certificates inside the handshake are encrypted in TLS 1.3, and so is
+all MQTT traffic. Seeing MQTT packets needs a proxy that ends TLS, or the
+harness acting as the broker (`docs/analytics-evaluation.md`, section 9).
+
 **Secrets (REC-9).** The journal removes secrets before a record is stored or
 seen by a test. PEM private keys are always removed. Tests name other secrets,
 such as tokens, with `journal.add_secret(value, label)`. The removed text is
@@ -438,10 +497,15 @@ is recorded as a check.
 ### 5.7 Network faults
 
 A TCP proxy between the DUT and a server injects faults without changing
-either of them. It forwards bytes without reading them, so TLS still runs end
-to end. Tests can refuse new connections, hold the bytes in one direction, and
-drop open connections. The proxy records every connection attempt, so tests can
-measure the DUT's retry timing without relying on its logs.
+either of them. It forwards bytes unchanged, so TLS still runs end to end.
+Tests can refuse new connections, hold the bytes in one direction, and drop
+open connections.
+
+The proxy also records:
+- **every connection attempt,** so tests can measure the DUT's retry timing
+  without relying on its logs;
+- **the bytes each connection carried,** for data budgets;
+- **the unencrypted TLS hellos** (section 5.4).
 
 Holding the server's bytes to the DUT is how stage 1 tests "the broker has the
 batch, but the DUT never heard so" deterministically. Stopping the broker can

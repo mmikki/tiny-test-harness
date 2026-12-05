@@ -1,9 +1,11 @@
 from .channel import Channel
+from .checks import Step, expect_sequence, step
 from .files import Directory, FileChange
 from .http_server import Connection, HandshakeFailed, HttpServer, Request
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .process import DutProcess, Exit, LogEvent
 from .tcp_proxy import TcpProxy
+from .traffic import Traffic, expect_data_at_most
 
 __all__ = [
     "Channel",
@@ -20,8 +22,13 @@ __all__ = [
     "LogEvent",
     "Record",
     "Request",
+    "Step",
     "TcpProxy",
+    "Traffic",
+    "expect_data_at_most",
+    "expect_sequence",
     "format_timeline",
+    "step",
 ]
 
 # The MQTT channel needs paho-mqtt, which is optional:

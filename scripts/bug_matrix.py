@@ -39,6 +39,7 @@ STAGE_3_BUGS = [
     "world-readable-key",
     "late-renewal",
     "no-rollback",
+    "legacy-tls",
 ]
 
 

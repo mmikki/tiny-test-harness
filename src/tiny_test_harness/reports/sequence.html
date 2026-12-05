@@ -62,7 +62,7 @@ pre.block { margin: 0; font-family: var(--mono); font-size: 11.5px; background: 
 .checks { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .checks li { display: flex; gap: 6px; align-items: baseline; }
 .checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; }
-.lower { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.lower { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 1000px) { .lower { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
 .code { font-family: var(--mono); font-size: 12px; overflow-x: auto; margin: 0; }
@@ -70,6 +70,28 @@ section.card { background: var(--panel); border: 1px solid var(--line); border-r
 .code .n { color: var(--infra); text-align: right; user-select: none; }
 .code .a { background: var(--stim-tint); }
 .code .tag { font-family: var(--sans); font-size: 11px; color: var(--stim); }
+table.data { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
+table.data th, table.data td { padding: 4px 10px 4px 0; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+table.data th:first-child, table.data td:first-child { text-align: left; }
+table.data th { font-weight: 500; color: var(--muted); font-size: 12px; }
+table.data tfoot td { font-weight: 600; border-bottom: 0; }
+.table-scroll { overflow-x: auto; }
+.budgets { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.budgets .line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.budgets .ok { color: var(--ok); font-weight: 600; } .budgets .no { color: var(--bad); font-weight: 600; }
+.meter { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin-top: 4px; max-width: 420px; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--dut); }
+.meter i.over { background: var(--bad); }
+.muted { color: var(--muted); }
+.tls { display: grid; gap: 14px; }
+.tls h3 { font-size: 14px; margin: 0 0 4px; font-weight: 600; }
+.tls .kv { font-size: 12.5px; }
+.tls details summary { cursor: pointer; font-family: var(--mono); }
+.tls details ul { margin: 4px 0 0; padding-left: 18px; }
+.tls .tlsnotes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 4px; padding: 0 6px; margin-right: 6px; letter-spacing: .02em; }
+.tag.legacy { background: var(--stim-tint); color: var(--stim); }
+.tag.info { background: var(--dut-tint); color: var(--dut); }
 .notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; max-width: 68ch; }
 .notes li::marker { color: var(--muted); }
 svg text { font-family: var(--sans); fill: var(--ink); }
@@ -114,6 +136,17 @@ svg .row.sel .hit { fill: var(--select); }
     <section class="card" id="source-card" hidden>
       <h2 id="source-title">Test code</h2>
       <div class="code" id="source"></div>
+    </section>
+    <section class="card" id="data-card" hidden>
+      <h2>Data use</h2>
+      <p class="muted" style="margin:0">Bytes on the wire, including TLS, per connection the device opened. Sent and received are from the device's point of view.</p>
+      <div class="table-scroll"><table class="data" id="data-table"></table></div>
+      <ul class="budgets" id="budgets"></ul>
+    </section>
+    <section class="card" id="tls-card" hidden>
+      <h2>TLS: offered and agreed</h2>
+      <p class="muted" style="margin:0">From the unencrypted ClientHello and ServerHello of each connection the device opened. Offered is what the device would accept; agreed is what the server chose.</p>
+      <div class="tls" id="tls"></div>
     </section>
     <section class="card">
       <h2>Reading this diagram</h2>
@@ -185,11 +218,94 @@ const facts = [
   ["records", t.records], ["checks recorded", data.recorded_checks],
 ];
 if (data.source) facts.push(["plain asserts", data.source.asserts.length]);
+const fmtB = n => n.toLocaleString("en-US") + " B";
+const fmtKB = n => n < 10000 ? fmtB(n) : (n / 1000).toFixed(1) + " kB";
+const used = data.data_use.reduce((a, r) => ({ sent: a.sent + r.sent, received: a.received + r.received }), { sent: 0, received: 0 });
+if (data.data_use.length) facts.push(["data used", fmtKB(used.sent + used.received)]);
 for (const [k, v] of facts) {
   const s = document.createElement("span"); s.append(k + " ");
   const b = document.createElement("b"); b.textContent = v; s.appendChild(b); meta.appendChild(s);
 }
 if (t.message) { const m = document.getElementById("message"); m.hidden = false; m.textContent = t.message.split("\n").slice(0, 6).join("\n"); }
+
+// Data use per participant, and the data budgets the test checked.
+if (data.data_use.length || data.data_budgets.length) {
+  document.getElementById("data-card").hidden = false;
+  const table = document.getElementById("data-table");
+  const row = (parent, cells, tag = "td") => {
+    const tr = document.createElement("tr");
+    for (const c of cells) { const td = document.createElement(tag); td.textContent = c; tr.appendChild(td); }
+    parent.appendChild(tr);
+  };
+  const head = document.createElement("thead"), body = document.createElement("tbody"), foot = document.createElement("tfoot");
+  row(head, ["Participant", "Connections", "Sent", "Received", "Total"], "th");
+  for (const r of data.data_use) row(body, [r.participant, r.connections, fmtB(r.sent), fmtB(r.received), fmtB(r.sent + r.received)]);
+  if (data.data_use.length > 1) row(foot, ["All", data.data_use.reduce((a, r) => a + r.connections, 0), fmtB(used.sent), fmtB(used.received), fmtB(used.sent + used.received)]);
+  if (data.data_use.length) table.append(head, body, foot); else table.hidden = true;
+  const list = document.getElementById("budgets");
+  for (const b of data.data_budgets) {
+    for (const [k, limit] of Object.entries(b.limits)) {
+      const value = k === "total" ? b.sent + b.received : b[k];
+      const li = document.createElement("li"), line = document.createElement("div");
+      line.className = "line";
+      const mark = document.createElement("span"), ok = value <= limit;
+      mark.className = ok ? "ok" : "no"; mark.textContent = ok ? "✓ within budget" : "✗ over budget";
+      const what = document.createElement("span");
+      what.textContent = `${k} ${fmtB(value)} of ${fmtB(limit)} (${Math.round(100 * value / limit)}%)`;
+      const where = document.createElement("span"); where.className = "muted";
+      where.textContent = "on " + b.channels.join(", ");
+      line.append(mark, what, where);
+      const meter = document.createElement("div"); meter.className = "meter";
+      meter.setAttribute("role", "img"); meter.setAttribute("aria-label", what.textContent);
+      const fill = document.createElement("i"); fill.style.width = Math.min(100, 100 * value / limit) + "%";
+      if (!ok) fill.className = "over";
+      meter.appendChild(fill); li.append(line, meter); list.appendChild(li);
+    }
+  }
+}
+
+// TLS: what the device offered and agreed, per participant.
+if (data.tls.length) {
+  document.getElementById("tls-card").hidden = false;
+  const box = document.getElementById("tls");
+  const list = (items, noun) => {
+    if (!items || !items.length) return "none";
+    if (items.length <= 3) return items.join(", ");
+    const d = document.createElement("details"), sm = document.createElement("summary");
+    sm.textContent = `${items.length} ${noun}`; d.appendChild(sm);
+    const ul = document.createElement("ul");
+    for (const i of items) { const li = document.createElement("li"); li.textContent = i; ul.appendChild(li); }
+    d.appendChild(ul); return d;
+  };
+  for (const p of data.tls) {
+    const div = document.createElement("div"), h = document.createElement("h3");
+    h.textContent = p.participants.length > 1 ? `${p.participants.join(", ")}: the same offer` : p.participants[0];
+    div.appendChild(h);
+    const dl = document.createElement("dl"); dl.className = "kv";
+    const kv = (k, v) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.append(v); dl.append(dt, dd); };
+    p.offers.forEach((o, i) => {
+      const n = p.offers.length > 1 ? ` (${i + 1})` : "";
+      kv("versions offered" + n, o.versions.join(", "));
+      kv("cipher suites" + n, list(o.ciphers, "cipher suites"));
+      kv("groups" + n, list(o.groups, "groups"));
+      kv("key shares sent" + n, list(o.key_shares, "key shares"));
+      kv("signatures" + n, list(o.signature_algorithms, "signature algorithms"));
+      if (o.server_name) kv("server name" + n, o.server_name);
+    });
+    for (const a of p.agreed) kv(p.participants.length > 1 ? `agreed by ${a.participant}` : "agreed", [a.version, a.cipher, a.group].filter(Boolean).join(" · "));
+    div.appendChild(dl);
+    if (p.notes.length) {
+      const ul = document.createElement("ul"); ul.className = "tlsnotes";
+      for (const note of p.notes) {
+        const li = document.createElement("li"), tag = document.createElement("span");
+        tag.className = "tag " + (note.legacy ? "legacy" : "info"); tag.textContent = note.legacy ? "legacy" : "note";
+        li.append(tag, note.text); ul.appendChild(li);
+      }
+      div.appendChild(ul);
+    }
+    box.appendChild(div);
+  }
+}
 
 // Test source, with the asserts the journal cannot show.
 if (data.source) {
@@ -362,7 +478,8 @@ function inspect(s) {
     for (const c of s.checks) {
       const li = document.createElement("li");
       const mark = document.createElement("span"); mark.className = c.passed ? "ok" : "no"; mark.textContent = c.passed ? "✓" : "✕";
-      li.append(mark, ` ${c.expected}` + (c.after_ms != null ? ` (matched ${c.after_ms} ms after it arrived, record #${c.seq})` : ""));
+      const took = c.step_ms != null ? `, ${c.step_ms} ms after the previous step` : "";
+      li.append(mark, ` ${c.expected}${took}` + (c.after_ms != null ? ` (matched ${c.after_ms} ms after it arrived, record #${c.seq})` : ""));
       ul.appendChild(li);
     }
   }

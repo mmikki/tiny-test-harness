@@ -1,9 +1,11 @@
 """A TCP proxy between the DUT and a server, for injecting network faults.
 
-The proxy forwards bytes without reading them, so TLS still runs end to end
+The proxy forwards bytes without changing them, so TLS still runs end to end
 between the DUT and the server. It records each connection attempt, so tests
 can see how often and when the DUT tries to connect, without relying on the
-DUT's logs.
+DUT's logs. It also records the unencrypted TLS ClientHello and ServerHello
+(tls_hello.py), so tests can check which TLS versions and cipher suites the
+DUT offers and agrees to.
 
 Tests can:
 
@@ -24,6 +26,8 @@ from typing import Any
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import Journal, Record
+from .tls_hello import ClientHello, HelloReader, parse_client_hello, parse_server_hello
+from .traffic import Traffic
 
 DIRECTIONS = ("to_client", "to_server")
 CONNECT_TIMEOUT = 5.0
@@ -37,6 +41,10 @@ class _Link:
         self.closed = False
         self.sent = {"to_client": 0, "to_server": 0}
         self.finished: set[str] = set()  # directions that ended in an orderly way
+        self.hellos = {
+            "to_server": HelloReader(parse_client_hello),
+            "to_client": HelloReader(parse_server_hello),
+        }
 
 
 class TcpProxy(Channel):
@@ -61,6 +69,7 @@ class TcpProxy(Channel):
         self._ids = itertools.count(1)
         self._threads: list[threading.Thread] = []
         self._stopped = False
+        self._closed_traffic = Traffic()  # connections that have closed
         journal.append(
             "lifecycle",
             "proxy.listening",
@@ -126,6 +135,22 @@ class TcpProxy(Channel):
             timeout,
         )
 
+    def wait_for_client_hello(self, timeout: float = DEFAULT_TIMEOUT) -> ClientHello:
+        """Return the next TLS ClientHello: what the DUT offered."""
+        record = self._next(
+            "client_hello", "a TLS ClientHello", lambda r: r.type == "tls.client_hello", timeout
+        )
+        self._result(True, "a TLS ClientHello", record)
+        return ClientHello(record)
+
+    def wait_for_server_hello(self, timeout: float = DEFAULT_TIMEOUT) -> Record:
+        """Return the next TLS ServerHello: the version and cipher suite agreed."""
+        record = self._next(
+            "server_hello", "a TLS ServerHello", lambda r: r.type == "tls.server_hello", timeout
+        )
+        self._result(True, "a TLS ServerHello", record)
+        return record
+
     def attempts(self) -> list[Record]:
         """Return all connection attempts so far, without waiting."""
         return [
@@ -133,6 +158,15 @@ class TcpProxy(Channel):
             for r in self.journal.records(self._start)
             if r.channel == self.name and r.type in ("tcp.connected", "tcp.refused")
         ]
+
+    def traffic(self) -> Traffic:
+        """Bytes forwarded since the proxy started, on open and closed connections."""
+        with self._lock:
+            open_links = [
+                Traffic(link.sent["to_server"], link.sent["to_client"])
+                for link in self._links.values()
+            ]
+            return sum(open_links, self._closed_traffic)
 
     def close(self) -> None:
         with self._lock:
@@ -232,6 +266,15 @@ class TcpProxy(Channel):
                         return
                 target.sendall(data)
                 link.sent[direction] += len(data)
+                hello = link.hellos[direction].feed(data)
+                if hello is not None:
+                    self.journal.append(
+                        "lifecycle",
+                        "tls.client_hello" if direction == "to_server" else "tls.server_hello",
+                        channel=self.name, connection_id=link.id,
+                        direction="inbound" if direction == "to_server" else "outbound",
+                        attributes=hello,
+                    )  # fmt: skip
             target.shutdown(socket.SHUT_WR)
             orderly = True
         except OSError:
@@ -248,6 +291,7 @@ class TcpProxy(Channel):
             pump.join()
         with self._lock:
             self._links.pop(link.id, None)
+            self._closed_traffic += Traffic(link.sent["to_server"], link.sent["to_client"])
         try:
             self.journal.append(
                 "lifecycle", "tcp.closed", channel=self.name, connection_id=link.id,

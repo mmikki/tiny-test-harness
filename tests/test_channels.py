@@ -6,10 +6,13 @@ import socket
 import sys
 import textwrap
 import threading
+import time
 
 import pytest
 
-from tiny_test_harness import Directory, DutProcess, ExpectationFailed, TcpProxy
+from tiny_test_harness import (
+    Directory, DutProcess, ExpectationFailed, HttpServer, TcpProxy, Traffic, expect_data_at_most,
+)  # fmt: skip
 
 
 def python(code: str) -> list[str]:
@@ -131,6 +134,56 @@ def test_proxy_records_refused_attempts(journal, echo_server):
         with socket.create_connection(("127.0.0.1", proxy.port), timeout=2):
             assert proxy.wait_for_attempt().type == "tcp.connected"
         assert [r.type for r in proxy.attempts()] == ["tcp.refused", "tcp.connected"]
+
+
+def counted(channel, expected: Traffic) -> bool:
+    """The proxy counts a chunk just after forwarding it, so allow a moment."""
+    deadline = time.monotonic() + 2
+    while channel.traffic() != expected and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return channel.traffic() == expected
+
+
+def test_proxy_counts_data_on_open_and_closed_connections(journal, echo_server):
+    start = journal.last_seq
+    with TcpProxy(journal, "127.0.0.1", echo_server) as proxy:
+        with socket.create_connection(("127.0.0.1", proxy.port), timeout=2) as client:
+            client.sendall(b"x" * 1000)
+            echoed = b""
+            while len(echoed) < 1000:  # the echo may arrive in parts
+                echoed += client.recv(2000)
+            assert counted(proxy, Traffic(sent=1000, received=1000))
+        with socket.create_connection(("127.0.0.1", proxy.port), timeout=2) as client:
+            client.sendall(b"y" * 10)
+            assert client.recv(10) == b"y" * 10
+            assert counted(proxy, Traffic(sent=1010, received=1010))
+
+        assert expect_data_at_most(journal, proxy, total=2020).total == 2020
+        with pytest.raises(ExpectationFailed, match="sent 1,010 B > 1,000 B"):
+            expect_data_at_most(journal, proxy, sent=1000, received=5000)
+    checks = [r for r in journal.records(start) if r.type.startswith("expect.") and "data" in r.attributes]
+    assert [r.type for r in checks] == ["expect.passed", "expect.failed"]
+    assert checks[1].attributes["data"] == {
+        "channels": ["link"], "sent": 1010, "received": 1010,
+        "limits": {"sent": 1000, "received": 5000},
+    }  # fmt: skip
+
+
+def test_http_server_counts_bytes_on_the_wire(journal):
+    request = b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 500\r\n\r\n" + b"z" * 500
+    with HttpServer(journal, name="api") as server:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=2) as client:
+            client.sendall(request)
+            server.wait_for_http_request().respond(200, body=b"k" * 300)
+            response = b""
+            while not response.endswith(b"k" * 300):
+                response += client.recv(4096)
+        closed = journal.wait(
+            lambda r: r.type == "tcp.closed" and r.channel == "api", after=0, timeout=2
+        )
+        assert closed.attributes["bytes_to_server"] == len(request)
+        assert closed.attributes["bytes_to_client"] == len(response)
+        assert server.traffic() == Traffic(sent=len(request), received=len(response))
 
 
 def test_a_written_file_is_seen_even_if_deleted_at_once(journal, tmp_path):
