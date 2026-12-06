@@ -129,8 +129,11 @@ Test actions, such as sending a response or writing a file, are recorded once
 they succeed. While an action runs, the journal accepts no other records, so
 nothing that the action causes can appear before it. Actions must therefore be
 quick. Sends have a time limit, so a client that stops reading cannot block the
-journal for long. Large transfers, such as firmware images, will need a
-different approach.
+journal for long. A large HTTP body, over 1 MiB, such as a firmware image, is
+the exception (E-11): its response is recorded when its headers are sent,
+the body follows without holding the journal, and `http.response_sent`
+records the end. Its time limit applies to progress, not to the whole body,
+so a slow but steady client may take as long as it needs.
 
 Because secrets are removed in step 3, expectations cannot check them. If a
 test must check a credential, the channel compares it before removal and

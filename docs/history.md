@@ -124,7 +124,5 @@ These were found during the evaluation, and are still open:
 - **An independent trial.** Every test so far was written by the person who
   built the harness. Whether others can use it, and whether it finds bugs
   nobody knew of, is untested.
-- **E-11:** sending large responses without holding the journal, so a slow
-  client can't stop all recording.
 - **Hardware:** serial logs, the DUT adapter, and validation on a reference
   device. These wait until that device is chosen ([maintaining.md](maintaining.md), section 5).

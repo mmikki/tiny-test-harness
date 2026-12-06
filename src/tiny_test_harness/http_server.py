@@ -13,6 +13,7 @@ import socket
 import ssl
 import struct
 import threading
+import time
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,8 +28,32 @@ from .tls_hello import ClientHello, peek_client_hello
 from .traffic import Traffic
 
 HANDSHAKE_TIMEOUT = 10.0
+# A send fails if the client takes no data for this long. A large body may
+# take as long as it needs, as long as the client keeps reading.
 SEND_TIMEOUT = 5.0
-MAX_BODY_BYTES = 16 * 1024 * 1024
+MAX_BODY_BYTES = 1024 * 1024 * 1024  # the default limit for a request body
+# Responses with bodies larger than this are sent without holding the
+# journal. Firmware images and diagnostics uploads can be hundreds of MB.
+LARGE_BODY_BYTES = 1024 * 1024
+# By default, the journal keeps a body over BODY_RECORD_LIMIT as its first
+# RECORDED_BODY_BYTES, with its length and SHA-256 (REC-10).
+BODY_RECORD_LIMIT = LARGE_BODY_BYTES
+RECORDED_BODY_BYTES = 64 * 1024
+SEND_CHUNK_BYTES = 256 * 1024
+
+
+def recorded_body(body: bytes, limit: int | None) -> tuple[bytes, dict[str, Any]]:
+    """What the journal keeps of a body, and the attributes that describe a
+    shortened one. With no limit, it keeps the whole body."""
+    if limit is None or len(body) <= limit:
+        return body, {}
+    attributes = {
+        "truncated": True,
+        "body_bytes": len(body),
+        "body_sha256": hashlib.sha256(body).hexdigest(),
+        "body_recorded_bytes": RECORDED_BODY_BYTES,
+    }
+    return body[:RECORDED_BODY_BYTES], attributes
 
 
 class HandshakeFailed(ExpectationFailed):
@@ -72,11 +97,12 @@ class UnansweredRequestWarning(UserWarning):
 class Request:
     """A received request. The client waits until the test answers it."""
 
-    def __init__(self, peer: _Peer, record: Record):
+    def __init__(self, peer: _Peer, record: Record, body: bytes):
         self._peer = peer
         self._lock = threading.Lock()
         self._answered = False
         self._left_unanswered = False
+        self._body = body  # all of it; the journal may keep only its start
         self.done = threading.Event()
         self.record = record
 
@@ -94,7 +120,8 @@ class Request:
 
     @property
     def body(self) -> bytes:
-        return self.record.body or b""
+        """The whole body, even if the journal keeps only its start."""
+        return self._body
 
     @property
     def peer_certificate(self) -> dict[str, Any] | None:
@@ -147,6 +174,8 @@ class Request:
         response = h11.Response(status_code=status, headers=list(all_headers.items()), reason=_reason(status))
         if cut_after is not None and not 0 <= cut_after < len(body):
             raise ValueError(f"cut_after must be from 0 to {len(body) - 1}")
+        if len(body) > LARGE_BODY_BYTES:
+            return self._stream(status, response, body, cut_after)
         with self._lock:
             self._claim()
             try:
@@ -168,11 +197,56 @@ class Request:
             finally:
                 self.done.set()
 
-    def _send(self, status: int, data: bytes, extra: dict[str, Any] | None = None) -> Record:
+    def _stream(self, status: int, response: h11.Response, body: bytes, cut_after: int | None) -> Record:
+        """Send a large response without holding the journal.
+
+        The response is recorded once its headers are sent, with the start of
+        its body. `http.response_sent` records the end, or `http.send_failed`
+        a failure. Meanwhile, every channel keeps recording.
+        """
+        with self._lock:
+            self._claim()
+        try:
+            http = self._peer.http
+            head = http.send(response) or b""
+            preview, described = recorded_body(body, self._peer.server.body_record_limit)
+            extra = {**described, **({"cut_after": cut_after} if cut_after is not None else {})}
+            record = self._send(status, head, extra, body=preview)
+            payload = body if cut_after is None else body[:cut_after]
+            started, sent = time.monotonic(), 0
+            try:
+                for start in range(0, len(payload), SEND_CHUNK_BYTES):
+                    chunk = payload[start : start + SEND_CHUNK_BYTES]
+                    self._peer.send(http.send(h11.Data(data=chunk)) or b"")
+                    sent += len(chunk)
+                if cut_after is None:
+                    self._peer.send(http.send(h11.EndOfMessage()) or b"")
+            except OSError as error:
+                self._peer.log(
+                    "lifecycle", "http.send_failed", related_to=self.record.seq,
+                    attributes={"status": status, "error": str(error) or repr(error), "body_bytes_sent": sent},
+                )  # fmt: skip
+                self._peer.shutdown()
+                raise ExpectationFailed(f"could not send the response: {error}") from error
+            self._peer.log(
+                "lifecycle", "http.response_sent", direction="outbound", related_to=record.seq,
+                attributes={"body_bytes_sent": sent, "seconds": round(time.monotonic() - started, 3)},
+            )  # fmt: skip
+            if cut_after is not None:
+                self._peer.log_after(
+                    self._peer.shutdown, "lifecycle", "fault.connection_dropped", related_to=self.record.seq
+                )
+            return record
+        finally:
+            self.done.set()
+
+    def _send(self, status: int, data: bytes, extra: dict[str, Any] | None = None, *,
+              body: bytes | None = None) -> Record:  # fmt: skip
         # Take the recorded values from the bytes being sent, because h11 can add
         # headers, and leaves out the body when answering a HEAD request.
-        head, _, body = data.partition(b"\r\n\r\n")
+        head, _, sent_body = data.partition(b"\r\n\r\n")
         headers = [line.split(b": ", 1) for line in head.split(b"\r\n")[1:]]
+        body = sent_body if body is None else body
 
         # A response counts as sent once it has been written to the socket.
         try:
@@ -241,6 +315,11 @@ class HttpServer(Channel):
 
     To use HTTPS, pass a server-side `ssl_context`. The harness sets that
     context's SNI callback so it can record the requested server name.
+
+    Request bodies up to `max_body_bytes` are accepted (1 GiB by default).
+    The journal keeps a body over `body_record_limit` bytes as its first
+    64 KiB, with its length and SHA-256; None keeps every body in full. The
+    test always gets the whole body from `request.body`.
     """
 
     def __init__(
@@ -251,9 +330,13 @@ class HttpServer(Channel):
         host: str = "127.0.0.1",
         port: int = 0,
         ssl_context: ssl.SSLContext | None = None,
+        max_body_bytes: int = MAX_BODY_BYTES,
+        body_record_limit: int | None = BODY_RECORD_LIMIT,
     ):
         super().__init__(journal, name)
         self.ssl_context = ssl_context
+        self.max_body_bytes = max_body_bytes
+        self.body_record_limit = body_record_limit
         if ssl_context:
             ssl_context.sni_callback = _remember_server_name
 
@@ -390,7 +473,11 @@ class HttpServer(Channel):
         """Record a request and make it available to the test."""
         # The lock stops a waiting test from looking up the request too early.
         with self._lock:
-            request = Request(peer, peer.log("message", "http.request", **fields))
+            body = fields.pop("body", b"") or b""
+            recorded, described = recorded_body(body, self.body_record_limit)
+            attributes = {**fields.pop("attributes", {}), **described}
+            record = peer.log("message", "http.request", attributes=attributes, body=recorded, **fields)
+            request = Request(peer, record, body)
             self.requests[request.record.seq] = request
             closing = self._closing
         if closing:
@@ -597,8 +684,10 @@ class _Peer:
                 head = event
             elif isinstance(event, h11.Data):
                 body += event.data
-                if len(body) > MAX_BODY_BYTES:
-                    raise h11.RemoteProtocolError("request body is too large")
+                if len(body) > self.server.max_body_bytes:
+                    raise h11.RemoteProtocolError(
+                        f"request body is larger than {self.server.max_body_bytes} bytes (max_body_bytes)"
+                    )
             elif isinstance(event, h11.EndOfMessage):
                 assert head is not None
                 return head, bytes(body)
