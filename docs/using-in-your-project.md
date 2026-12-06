@@ -3,7 +3,7 @@
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
 [Podman](https://podman.io/docs/installation). Everything it shows was run
-against release 0.1.0.
+against release 0.2.0.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -13,7 +13,7 @@ seeing the sample gateway tested makes the steps below easier to follow.
 The harness tests a device **from the outside**, so your application needs
 no code from it. It needs three things:
 
-- **It runs where the tests run.** In 0.1.0, the harness starts the device
+- **It runs where the tests run.** In 0.2.0, the harness starts the device
   as a local process (`DutProcess`). A device on separate hardware, with a
   serial console, isn't supported yet (`docs/maintaining.md`, section 5).
 - **Its endpoints and trust can be configured.** The test starts the servers
@@ -40,7 +40,7 @@ RUN apt-get update \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 
 RUN pip install --no-cache-dir \
-    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.1.0" \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.2.0" \
     pytest paho-mqtt cryptography trustme
 
 WORKDIR /work
@@ -62,26 +62,17 @@ Each channel needs some extra packages or tools:
 **About `mosquitto-test`.** `Mosquitto` runs the executable
 `mosquitto-test` by default. On Ubuntu hosts, AppArmor confines
 `/usr/sbin/mosquitto`, also inside containers, to the packaged service's
-paths. The broker then fails with "Unable to open config file", which
-doesn't name the real cause; from the next release, the harness's error adds
-a hint. The copy avoids the problem. Without AppArmor, you can
+paths. The broker then fails with "Unable to open config file", and the
+harness's error adds a hint about AppArmor. The copy avoids the problem. Without AppArmor, you can
 pass `executable="mosquitto"` instead.
 
-## 3. Turn on the pytest plugin
+## 3. The pytest plugin
 
 The plugin gives each test a `journal` fixture, and records every run in
-`harness.db`. From the next release, pytest loads it by itself wherever the
-harness is installed. In 0.1.0 it isn't switched on automatically, so add it
-to your pytest configuration, for example in `pytest.ini`:
-
-```ini
-[pytest]
-addopts = -p tiny_test_harness.pytest_plugin
-testpaths = tests
-```
-
-With 0.1.0 and without it, pytest reports "fixture 'journal' not found". The line
-does no harm in later releases.
+`harness.db`. pytest loads it by itself wherever the harness is installed,
+so there is nothing to configure. (With 0.1.0, it needed
+`addopts = -p tiny_test_harness.pytest_plugin` in the pytest configuration.
+The line does no harm in later releases.)
 
 ## 4. A first suite
 
@@ -281,10 +272,7 @@ with DutProcess(journal, command, name="app", log_contract=False) as app:
 ```
 
 JSON events in the same stream still become events, so an application can
-move to a log contract one event at a time. This option comes with the next
-release. In 0.1.0, send the plain text to stdout instead, or start the
-application outside `DutProcess`, as `tests/conftest.py` starts the
-telemetry uploader.
+move to a log contract one event at a time.
 
 The events and their fields are your **log contract**: write them down, as
 `docs/reference-app.md`, section 5, does for the sample gateway. Tests

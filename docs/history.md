@@ -47,7 +47,7 @@ how to evaluate existing tools before building one. The
   were diagnosed this way.
 - **Waits return the next matching record (EXP-7).** The rule is simple, but
   it had a trap: waits of one kind shared a position, so waiting for one MQTT
-  topic skipped earlier messages on another (E-14). After 0.1.0, each topic
+  topic skipped earlier messages on another (E-14). In 0.2.0, each topic
   filter got its own position.
 - **A real broker for broker behaviour, and a proxy for the protocol.**
   Mosquitto handles sessions, retained messages and routing. An MQTT-aware

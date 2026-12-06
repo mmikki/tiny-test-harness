@@ -96,7 +96,7 @@ be green. The gates still to be built are planned in section 5.
 | Documentation | Follow the README's quick start from a fresh clone (QUA-5: a first test within 15 minutes), and look at the reports from a run | By hand. The README's example is a test (`tests/test_readme_example.py`). |
 | Release notes | A changelog entry, with any breaking changes listed | By hand |
 | Platforms | Linux x86-64 and arm64 | Only x86-64 so far. arm64 is planned. |
-| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for 0.3.0 |
+| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for 0.4.0 |
 | Security | `pip-audit` on the dependencies, and a secrets scan, besides the REC-9 tests in CI | Planned |
 
 **On GitHub,** `main` is protected by a ruleset: the CI checks must pass,
@@ -126,15 +126,16 @@ scanning with push protection, and private vulnerability reporting, are on.
    ```
 
 6. **Package:** not published yet. Distribution, PyPI included, is decided
-   in 0.3.0 (section 5).
+   in 0.4.0 (section 5).
 
 ## 5. Roadmap
 
 | Milestone | Contents |
 |---|---|
-| **0.1.0** | The first release. |
-| **0.2.0** | Standard fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token. The sensor gateway's fixtures rewritten on top of them, which proves they work. |
-| **0.3.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.1.0** | The first release. Released 2026-12-06. |
+| **0.2.0** | Ready for a first trial with a real application: separate wait positions for MQTT topics (E-14), the pytest plugin loading by itself, plain-text logs, clearer Mosquitto errors, and the guide to using the harness in your own project. Released 2026-12-06. |
+| **0.3.0** | Standard fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token. The sensor gateway's fixtures rewritten on top of them, which proves they work. |
+| **0.4.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Serial logs (LOG-1), the DUT adapter (DEV-4 to DEV-6), and validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. Compare labgrid and pytest-embedded as their base first (`docs/requirements.md`, section 6). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
