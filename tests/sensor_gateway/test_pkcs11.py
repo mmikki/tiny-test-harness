@@ -66,7 +66,10 @@ def test_t31_renewal_and_rollback_keep_only_the_keys_in_use(
     short = device_ca.issue(DEVICE_ID, valid_for=timedelta(seconds=6))
     gateway.use_identity(short)
     installed = label_of(gateway.identity / "device.key")
-    gateway.start()
+    # After a rollback, the next renewal starts backoff_max later, with a new
+    # key. A longer backoff_max keeps that key out of the token until the
+    # test has listed the keys.
+    gateway.start(backoff_max=5)
     wait_until_online(cloud)
 
     # An accepted renewal: a new key, generated in the token. The previous
