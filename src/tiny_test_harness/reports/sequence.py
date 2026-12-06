@@ -903,6 +903,13 @@ def mermaid(model: dict[str, Any]) -> str:
     used = {p for s in shown for p in (s["source"], s["target"]) if p}
     participants = [p for p in model["participants"] if p["id"] in used]
     ids = {p["id"]: f"p{i}" for i, p in enumerate(participants)}
+    if not participants:
+        # Nothing reached the device's edges, for example because a server
+        # failed to start. Mermaid needs a participant to draw anything.
+        return (
+            "sequenceDiagram\n    participant p0 as the test\n"
+            "    Note over p0: nothing was recorded at the device's edges\n"
+        )
     lines = ["sequenceDiagram"]
     for p in participants:
         lines.append(f"    participant {ids[p['id']]} as {clean(p['label'])} ({clean(p['role'])})")

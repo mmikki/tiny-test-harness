@@ -218,6 +218,25 @@ def test_the_sequence_command_line(gallery, tmp_path, monkeypatch, capsys):
         assert text.startswith("sequenceDiagram") if fmt == "mermaid" else "<title>" in text
 
 
+def test_a_test_that_reached_no_device_is_still_drawn(tmp_path, capsys, monkeypatch):
+    # For example, the broker failed to start, so only its log was recorded.
+    path = tmp_path / "early.db"
+    j = Journal(path)
+    j.start_test("tests/test_x.py::test_broker_fails")
+    j.append("lifecycle", "test.call_started")
+    j.append("message", "log.text", channel="broker", direction="inbound",
+             attributes={"line": "Error: Unable to open config file /x."})  # fmt: skip
+    j.append("lifecycle", "test.call_finished")
+    j.finish_test("error", "broker did not start")
+    j.close()
+    monkeypatch.chdir(tmp_path)
+    for fmt in ("html", "mermaid"):
+        monkeypatch.setattr(sys, "argv", ["sequence", str(path), "broker_fails", "--format", fmt])
+        sequence.main()
+    assert "nothing was recorded at the device's edges" in (tmp_path / "sequence.mmd").read_text()
+    assert "<title>" in (tmp_path / "sequence.html").read_text()
+
+
 def test_body_and_certificate_descriptions():
     assert sequence._duration(86400) == "1 d" and sequence._duration(7200) == "2 h"
     assert sequence._duration(300) == "5 min" and sequence._duration(5) == "5 s"
