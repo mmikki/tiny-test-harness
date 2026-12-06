@@ -29,8 +29,9 @@ minor release may change the public API. Every such change is listed under
 
 - **Request bodies up to 1 GiB are accepted,** instead of 16 MB, and
   `HttpServer(max_body_bytes=...)` sets the limit.
-- **The journal keeps a body over 1 MiB as its first 64 KiB,** with its
-  length and SHA-256 in `body_bytes` and `body_sha256`. `request.body` still
+- **The journal keeps a body over 1 MiB as its first 64 KiB,** marked
+  `truncated`, with its length and SHA-256 in `body_bytes` and
+  `body_sha256` (REC-10). `request.body` still
   returns the whole body. Use `body_record_limit=None` to keep every body.
 
 ## [0.2.0] - 2026-12-06

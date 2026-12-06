@@ -2,7 +2,8 @@
 
 Status: reviewed. The project owner accepted every requirement on
 2026-12-06 (decision D-4 in `docs/history/productization.md`). The *Status* and
-*Evidence* columns show what the latest release, 0.2.0, meets.
+*Evidence* columns show what the latest release, 0.2.0, meets. Since the review, the owner
+changed REC-10 on 2026-12-06: bodies over 1 MiB are shortened by default.
 
 See [architecture.md](architecture.md) for how the harness is designed.
 
@@ -273,7 +274,7 @@ much more attention to what tests can verify (EXP-2, EXP-9).
 | REC-7 | M | P | If a record cannot be stored, the affected run ends with an error. It must never be reported as passed. | done | `test_harness.py` (`test_storage_failure_is_reported_and_run_stays_incomplete`) |
 | REC-8 | M | P | If the harness process crashes, it loses at most the last second of records. An unfinished run can be recognised as incomplete. | done | Each record is committed before a test can see it: `test_harness.py` (`test_records_are_in_the_database_when_a_wait_returns`). Unfinished runs show as incomplete: `test_cli_and_plugin.py` |
 | REC-9 | M | P | Remove configured secrets, such as passwords, tokens and authorization headers, before storage. This covers the original bytes, decoded data and error text. Records show where data was removed. Generated private keys are never stored in the database. | done | `test_harness.py` (`test_private_keys_and_configured_secrets_are_not_stored`), `test_mqtt_proxy.py` (`test_a_password_is_never_recorded`) |
-| REC-10 | S | P | Bodies are stored in full by default. If a size limit is configured, a longer body is shortened and stored with its original size and hash, and is marked as truncated. If REC-9 applies to the body, the size and hash are calculated after secrets are removed. | partial | File contents: `test_channel_edges.py`. HTTP bodies: `test_large_transfers.py`, with `HttpServer(body_record_limit=...)`. But HTTP bodies over 1 MiB are shortened by default, not stored in full, and their hash is taken before secrets are removed. |
+| REC-10 | S | P | Bodies up to a size limit, 1 MiB by default, are stored in full. A longer body is shortened and stored with its original size and hash, and is marked as truncated. The limit is configurable, and can be removed. If REC-9 applies to the body, the size and hash are calculated after secrets are removed. | partial | File contents: `test_channel_edges.py`. HTTP bodies, with `HttpServer(body_record_limit=...)`: `test_large_transfers.py`. The hash of an HTTP body is taken before secrets are removed. |
 | REC-11 | S | P | Query records by run, test, channel, time and common fields, and export a run as JSON Lines. | partial | `python -m tiny_test_harness` shows a run's tests, outcomes and records: `test_cli_and_plugin.py`. No JSON Lines export. |
 | REC-12 | M | P | The database schema is versioned. Upgrades preserve existing data, and an unsupported version gives a clear error. | done | `test_harness.py` (`test_upgrades_a_version_1_database`, `test_rejects_unknown_schema_version`) |
 | REC-13 | S | P | Old runs can be deleted according to a retention policy. | planned |  |

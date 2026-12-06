@@ -48,6 +48,7 @@ def recorded_body(body: bytes, limit: int | None) -> tuple[bytes, dict[str, Any]
     if limit is None or len(body) <= limit:
         return body, {}
     attributes = {
+        "truncated": True,
         "body_bytes": len(body),
         "body_sha256": hashlib.sha256(body).hexdigest(),
         "body_recorded_bytes": RECORDED_BODY_BYTES,

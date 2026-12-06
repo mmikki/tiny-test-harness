@@ -61,7 +61,7 @@ def test_a_100_mb_firmware_download_and_upload(server, journal):
     assert hashlib.sha256(received["body"]).digest() == hashlib.sha256(firmware).digest()
     # The journal keeps the start of the body, and describes the rest.
     assert len(response.body) == http_module.RECORDED_BODY_BYTES
-    assert response.attributes["body_bytes"] == 100 * MB
+    assert response.attributes["truncated"] and response.attributes["body_bytes"] == 100 * MB
     assert response.attributes["body_sha256"] == hashlib.sha256(firmware).hexdigest()
     sent = journal.wait(lambda r: r.type == "http.response_sent", after=response.seq, timeout=5)
     assert sent.attributes["body_bytes_sent"] == 100 * MB
