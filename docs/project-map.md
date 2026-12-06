@@ -91,6 +91,7 @@ tiny-test-harness/
 │
 ├── docs/
 │   ├── project-map.md       this page
+│   ├── using-in-your-project.md   the harness in your own repository
 │   ├── sequence-diagrams.md how to draw and read a sequence diagram
 │   ├── reference-app.md     the sample gateway: specification, scenarios, bugs
 │   ├── architecture.md      how the harness is built, and why
@@ -167,10 +168,9 @@ Allow about an hour and a half for these steps.
    gateway reconnects after 2 s. Every test can be drawn this way, which is
    often the quickest way to see why a test fails.
 
-6. **Write a test for your own device.** Copy the shape of the README's
-   first test. Most suites start with a `conftest.py` like
-   `tests/sensor_gateway/conftest.py`: one fixture per server, proxy or
-   directory, and one for the device.
+6. **Write a test for your own device.** Follow
+   `docs/using-in-your-project.md`: a test container, the plugin, fixtures
+   for a CA, a broker and your device, and a first suite.
 
 ## Learning the code
 

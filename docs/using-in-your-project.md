@@ -1,0 +1,307 @@
+# Using it in your own project
+
+This guide sets up the harness in another repository and writes a first
+suite for your own application. It needs only
+[Podman](https://podman.io/docs/installation). Everything it shows was run
+against release 0.1.0.
+
+If you haven't yet, run the [quick start](../README.md#quick-start) first:
+seeing the sample gateway tested makes the steps below easier to follow.
+
+## 1. What your application needs
+
+The harness tests a device **from the outside**, so your application needs
+no code from it. It needs three things:
+
+- **It runs where the tests run.** In 0.1.0, the harness starts the device
+  as a local process (`DutProcess`). A device on separate hardware, with a
+  serial console, isn't supported yet (`docs/maintaining.md`, section 5).
+- **Its endpoints and trust can be configured.** The test starts the servers
+  your device talks to, on ports chosen at run time, with certificates from
+  a test CA. Your device must take the broker's or server's address, and its
+  CA file and client certificate, through its normal configuration: command
+  line options, a configuration file or environment variables (DEV-3).
+- **Its logs follow a contract, if you want to check them.** See section 5.
+
+## 2. A test container
+
+Put the harness, and the system tools your tests use, in a container. Here
+is a `Containerfile` for a project whose device talks MQTT:
+
+```dockerfile
+FROM docker.io/library/python:3.13-slim
+
+# git: pip installs the harness from GitHub. mosquitto: the harness starts
+# its own brokers. The copy at another path avoids the AppArmor profile that
+# Ubuntu hosts attach to /usr/sbin/mosquitto, which applies in containers too.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git mosquitto \
+    && rm -rf /var/lib/apt/lists/* \
+    && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
+
+RUN pip install --no-cache-dir \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.1.0" \
+    pytest paho-mqtt cryptography trustme
+
+WORKDIR /work
+CMD ["python", "-m", "pytest"]
+```
+
+The harness isn't on PyPI yet, so it's installed from its release tag.
+Each channel needs some extra packages or tools:
+
+| You use | Python packages | System tools |
+|---|---|---|
+| Any test | `pytest` | |
+| HTTP or HTTPS servers (`HttpServer`) | `cryptography`, to describe client certificates | |
+| MQTT (`Mosquitto`, `MqttClient`, `MqttProxy`) | `paho-mqtt` | `mosquitto`, copied to `mosquitto-test` |
+| Test certificates | `trustme` for servers' certificates; `cryptography` for `tiny_test_harness.pki`, a CA that signs your device's certificate requests | |
+| Keys in a PKCS#11 token (`SoftToken`) | `python-pkcs11`, `cryptography` | `softhsm2`, `pkcs11-provider`, `opensc` |
+| TCP faults, files, logs | | |
+
+**About `mosquitto-test`.** `Mosquitto` runs the executable
+`mosquitto-test` by default. On Ubuntu hosts, AppArmor confines
+`/usr/sbin/mosquitto`, also inside containers, to the packaged service's
+paths. The broker then fails with "Unable to open config file", which
+doesn't name the real cause. The copy avoids that. Without AppArmor, you can
+pass `executable="mosquitto"` instead.
+
+## 3. Turn on the pytest plugin
+
+The plugin gives each test a `journal` fixture, and records every run in
+`harness.db`. In 0.1.0 it isn't switched on automatically, so add it to your
+pytest configuration, for example in `pytest.ini`:
+
+```ini
+[pytest]
+addopts = -p tiny_test_harness.pytest_plugin
+testpaths = tests
+```
+
+Without it, pytest reports "fixture 'journal' not found".
+
+## 4. A first suite
+
+The example device below connects to its broker with mutual TLS, publishes
+its status, and answers a `ping` command. Your own device takes its place.
+The fixtures give each test a fresh CA, broker, cloud client and device:
+
+```python
+# tests/conftest.py
+import ssl
+import sys
+from pathlib import Path
+
+import pytest
+import trustme
+
+from tiny_test_harness import DutProcess
+from tiny_test_harness.mqtt import Mosquitto, MqttClient
+
+DEVICE = Path(__file__).parents[1] / "device.py"
+DEVICE_ID = "dev-1"
+
+
+@pytest.fixture(scope="session")
+def ca():
+    return trustme.CA()
+
+
+@pytest.fixture
+def broker(journal, ca, tmp_path):
+    """A Mosquitto broker with TLS. It requires a client certificate, and
+    uses its common name as the user name."""
+    files = tmp_path / "broker"
+    files.mkdir()
+    server = ca.issue_cert("localhost")
+    server.cert_chain_pems[0].write_to_path(files / "cert.pem")
+    server.private_key_pem.write_to_path(files / "key.pem")
+    ca.cert_pem.write_to_path(files / "ca.pem")
+    with Mosquitto(journal, files, certfile=files / "cert.pem", keyfile=files / "key.pem",
+                   cafile=files / "ca.pem") as broker:
+        broker.start()
+        yield broker
+
+
+@pytest.fixture
+def cloud(journal, broker, ca):
+    """The cloud application, played by the test."""
+    context = ssl.create_default_context()
+    ca.configure_trust(context)
+    ca.issue_cert("cloud", common_name="cloud").configure_cert(context)
+    with MqttClient(journal, "localhost", broker.port, name="cloud", subscribe=["devices/#"],
+                    ssl_context=context) as client:
+        yield client
+
+
+@pytest.fixture
+def device(journal, broker, ca, tmp_path):
+    """The device under test, with its own certificate, pointed at the broker
+    through its normal command-line options."""
+    identity = ca.issue_cert(DEVICE_ID, common_name=DEVICE_ID)
+    identity.cert_chain_pems[0].write_to_path(tmp_path / "device.crt")
+    identity.private_key_pem.write_to_path(tmp_path / "device.key")
+    ca.cert_pem.write_to_path(tmp_path / "ca.pem")
+    command = [sys.executable, DEVICE, "--id", DEVICE_ID, "--host", "localhost", "--port", broker.port,
+               "--ca", tmp_path / "ca.pem", "--cert", tmp_path / "device.crt", "--key", tmp_path / "device.key"]
+    with DutProcess(journal, command, name="device") as process:
+        yield process
+```
+
+```python
+# tests/test_device.py
+from .conftest import DEVICE_ID
+
+STATUS = f"devices/{DEVICE_ID}/status"
+
+
+def test_device_comes_online_and_answers_a_ping(device, cloud):
+    device.start()
+    device.wait_for_log("connected")
+    status = cloud.wait_for_publish(STATUS)
+    assert status.json() == {"state": "online"} and status.retain
+
+    cloud.publish(f"devices/{DEVICE_ID}/commands", {"id": "c-1", "command": "ping"})
+    assert cloud.wait_for_publish(f"devices/{DEVICE_ID}/replies").json() == {"id": "c-1", "result": "pong"}
+    device.wait_for_log("command_received", id="c-1")
+
+
+def test_device_reports_offline_when_stopped_and_when_killed(device, cloud):
+    device.start()
+    assert cloud.wait_for_publish(STATUS).json() == {"state": "online"}
+    device.stop()
+    assert cloud.wait_for_publish(STATUS).json() == {"state": "offline"}  # it says so itself
+
+    device.start()
+    assert cloud.wait_for_publish(STATUS).json() == {"state": "online"}
+    device.kill()
+    assert cloud.wait_for_publish(STATUS).json() == {"state": "offline"}  # the broker's will
+```
+
+The example device, `device.py`, is a short paho-mqtt program. Any device
+that takes those options works the same way:
+
+<details>
+<summary><code>device.py</code></summary>
+
+```python
+"""A small device: connects to its broker with mutual TLS, reports its
+status, and answers a ping command. It logs one JSON object per line on
+stderr."""
+
+import argparse
+import json
+import signal
+import sys
+import threading
+
+import paho.mqtt.client as mqtt
+
+
+def log(event, **fields):
+    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+
+
+parser = argparse.ArgumentParser()
+for option in ("--id", "--host", "--port", "--ca", "--cert", "--key"):
+    parser.add_argument(option, required=True)
+args = parser.parse_args()
+topic = f"devices/{args.id}"
+
+client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=args.id, protocol=mqtt.MQTTv5)
+client.tls_set(ca_certs=args.ca, certfile=args.cert, keyfile=args.key)
+client.will_set(f"{topic}/status", json.dumps({"state": "offline"}), qos=1, retain=True)
+
+
+def on_connect(client, userdata, flags, reason, properties):
+    log("connected", reason=str(reason))
+    client.subscribe(f"{topic}/commands", qos=1)
+    client.publish(f"{topic}/status", json.dumps({"state": "online"}), qos=1, retain=True)
+
+
+def on_message(client, userdata, message):
+    command = json.loads(message.payload)
+    log("command_received", id=command["id"], command=command["command"])
+    result = "pong" if command["command"] == "ping" else "unknown command"
+    client.publish(f"{topic}/replies", json.dumps({"id": command["id"], "result": result}), qos=1)
+
+
+client.on_connect, client.on_message = on_connect, on_message
+stop = threading.Event()
+signal.signal(signal.SIGTERM, lambda *_: stop.set())
+client.connect(args.host, int(args.port), keepalive=10)
+client.loop_start()
+stop.wait()
+client.publish(f"{topic}/status", json.dumps({"state": "offline"}), qos=1, retain=True).wait_for_publish(2)
+client.disconnect()
+client.loop_stop()
+log("stopped")
+```
+
+</details>
+ With an HTTP device, the
+pattern is the same: an `HttpServer` fixture in place of the broker, and the
+test answers each request with `request.respond()`, as in
+`tests/test_telemetry_uploader.py`.
+
+**Run it:**
+
+```sh
+podman build -t my-device-tests -f Containerfile .
+podman run --rm --init -v "$PWD:/work:Z" my-device-tests
+```
+
+## 5. Your application's logs
+
+`DutProcess` reads your application's **stderr as its structured log**:
+one JSON object per line, with an `"event"` field, and any other fields you
+like:
+
+```json
+{"event": "command_received", "id": "c-1", "command": "ping"}
+```
+
+Each line becomes a `log.event` record, which `wait_for_log()`,
+`expect_no_log()` and `log_events()` check. **Any other line on stderr
+fails the test**, as a broken log contract. Output on stdout is free-form:
+it's recorded, but not checked.
+
+If your application logs plain text to stderr, you have two choices in
+0.1.0: send the plain text to stdout and the events to stderr, or run the
+application without log checks for now, by starting it outside
+`DutProcess`, as `tests/conftest.py` starts the telemetry uploader. A mode
+for plain-text logs is a candidate for a later release.
+
+The events and their fields are your **log contract**: write them down, as
+`docs/reference-app.md`, section 5, does for the sample gateway. Tests
+should rely only on the events in it.
+
+## 6. When a test fails
+
+The failure message names what was expected, the time limit, and the latest
+records. Each run is in `harness.db`, so you can look again without running
+the test again:
+
+```sh
+podman run --rm -v "$PWD:/work:Z" my-device-tests python -m tiny_test_harness
+podman run --rm -v "$PWD:/work:Z" my-device-tests \
+    python -m tiny_test_harness.reports.sequence harness.db answers_a_ping -o ping.html
+```
+
+The second command draws the test as a sequence diagram (open `ping.html`
+in a browser). `docs/sequence-diagrams.md` explains how to read it.
+
+## 7. Where next
+
+| To test | Use | See |
+|---|---|---|
+| Lost or delayed connections, refusals, data use | `TcpProxy` between the device and its server | T3, T7, T32 in `tests/sensor_gateway/` |
+| Single MQTT packets: lost acknowledgements, refusals, injected packets | `MqttProxy` in front of the broker | T23 to T29, T33, T34 |
+| HTTPS downloads, cut off and resumed, with client certificates | `HttpServer` with an `ssl_context` | T10 to T12, T35 |
+| Enrollment with a CA that signs the device's requests | `tiny_test_harness.pki` | T13 to T16 |
+| Files the device reads and writes | `Directory` | T1, T10 |
+| Keys in a PKCS#11 token | `tiny_test_harness.pkcs11` | T30, T31 |
+| Order and timing across channels, data budgets | `expect_sequence()`, `expect_data_at_most()` | the tour, `test_tour.py` |
+
+`tests/sensor_gateway/conftest.py` sets up all of these for the sample
+gateway. `docs/reference-app.md`, section 6, describes each scenario.
