@@ -2,6 +2,8 @@
 
 import trustme
 
+from .conftest import UPLOADER_TIMEOUT
+
 SAMPLE = {"sensor": "temp1", "value": 21.5}
 
 
@@ -100,3 +102,19 @@ def test_sends_waiting_files_over_one_connection(http_server1, spool, uploader):
         assert request.json() == {"n": n}
         request.respond(202)
         spool.wait_for_change(f"00{n}.json", "deleted")
+
+
+def test_gives_up_on_a_server_that_does_not_answer(http_server1, spool, uploader):
+    uploader.start(url(http_server1))
+    spool.write("001.json", SAMPLE)
+
+    # The server accepts the request and never answers. Without a time limit,
+    # the uploader would wait forever and never send anything again.
+    unanswered = http_server1.wait_for_http_request()
+    retry = http_server1.wait_for_http_request(timeout=UPLOADER_TIMEOUT + 2)
+    waited = retry.record.mono_time - unanswered.record.mono_time
+    assert UPLOADER_TIMEOUT <= waited <= UPLOADER_TIMEOUT + 1, waited
+    assert retry.connection_id != unanswered.connection_id
+    assert spool.names() == ["001.json"]
+    retry.respond(202)
+    spool.wait_for_change("001.json", "deleted")

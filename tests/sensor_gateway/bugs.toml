@@ -29,6 +29,7 @@ caught_by = [
     "test_t1_readings_are_batched_and_deleted_only_after_ack",
     "test_t3_readings_survive_a_lost_link_without_loss_or_duplicates",
     "test_t17_killed_while_publishing_loses_and_duplicates_nothing",
+    "test_t34_a_missing_puback_leads_to_a_new_connection_and_the_same_batch",
 ]
 
 [[bug]]
@@ -38,6 +39,7 @@ stage = 1
 effect = "Gives a resent batch a new ID, so duplicates cannot be recognised."
 caught_by = [
     "test_t3_readings_survive_a_lost_link_without_loss_or_duplicates",
+    "test_t34_a_missing_puback_leads_to_a_new_connection_and_the_same_batch",
 ]
 
 [[bug]]
@@ -186,4 +188,41 @@ effect = "With keys in a token: creates each key in memory and then puts it into
 caught_by = [
     "test_t30_first_start_generates_its_key_in_the_token",
     "test_t31_renewal_and_rollback_keep_only_the_keys_in_use",
+]
+
+[[bug]]
+id = "B-19"
+name = "no-connack-timeout"
+stage = 3
+effect = "Waits for the CONNACK without a time limit."
+caught_by = [
+    "test_t33_a_missing_connack_fails_the_attempt",
+]
+
+[[bug]]
+id = "B-20"
+name = "no-puback-timeout"
+stage = 3
+effect = "Waits for a batch's PUBACK without a time limit, so telemetry stops while the connection stays open. This is how the gateway first behaved."
+caught_by = [
+    "test_t34_a_missing_puback_leads_to_a_new_connection_and_the_same_batch",
+]
+
+[[bug]]
+id = "B-21"
+name = "no-http-timeout"
+stage = 3
+effect = "Makes HTTPS requests without a time limit."
+caught_by = [
+    "test_t35_enrollment_gives_up_on_a_silent_provisioning_service",
+    "test_t35_a_download_gives_up_on_a_silent_update_server",
+]
+
+[[bug]]
+id = "B-22"
+name = "no-stop-timeout"
+stage = 3
+effect = "When stopping, waits for the offline status's PUBACK without a time limit."
+caught_by = [
+    "test_t32_the_gateway_stops_promptly_while_the_broker_is_silent",
 ]

@@ -143,6 +143,10 @@ STAGE_3_BUGS = {
     "ignore-suback",
     "lose-connack-reason",
     "key-generated-outside",
+    "no-connack-timeout",
+    "no-puback-timeout",
+    "no-http-timeout",
+    "no-stop-timeout",
 }
 BUGS = {name.strip() for name in os.environ.get("GATEWAY_BUGS", "").split(",") if name.strip()}
 
@@ -667,7 +671,7 @@ class Gateway:
                 break
             if status != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
                 raise ConnectFailed("connection closed before CONNACK")
-            if time.monotonic() > deadline:
+            if time.monotonic() > deadline and not bug("no-connack-timeout"):
                 client.disconnect()
                 raise ConnectFailed("no CONNACK")
         if result["code"].is_failure:
@@ -699,10 +703,18 @@ class Gateway:
         self.online_published = True
         next_status = time.monotonic() + self.config["status_interval"]
         in_flight: tuple[int, str, list[str]] | None = None  # mid, batch ID, files
+        ack_deadline = 0.0
 
         while not self.stopping:
             if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS or self.disconnected:
                 return self.lost_reason
+            if in_flight and in_flight[0] not in self.acked and time.monotonic() > ack_deadline:
+                if not bug("no-puback-timeout"):
+                    # The connection is alive, but the batch is stuck: only a
+                    # new connection sends it again. Disconnect as after failed
+                    # subscriptions, so that the cloud sees the gateway offline.
+                    client.disconnect(reasoncode=ReasonCode(PacketTypes.DISCONNECT, identifier=4))
+                    return f"no PUBACK within {self.config['connect_timeout']:g} s"
             if reason := self.check_subscription(client):
                 return reason
             self.handle_commands()
@@ -718,14 +730,15 @@ class Gateway:
                 in_flight = None
             if in_flight is None:
                 in_flight = self.publish_batch(client)
+                ack_deadline = time.monotonic() + self.config["connect_timeout"]
             if time.monotonic() >= next_status:
                 self.publish_status(client, "online")
                 next_status = time.monotonic() + self.config["status_interval"]
 
         # Stopping: say so, as the will would, then disconnect cleanly.
         info = self.publish_status(client, "offline")
-        deadline = time.monotonic() + 2
-        while info.mid not in self.acked and time.monotonic() < deadline:
+        deadline = time.monotonic() + self.config["connect_timeout"]
+        while info.mid not in self.acked and (time.monotonic() < deadline or bug("no-stop-timeout")):
             if client.loop(LOOP_STEP) != mqtt.MQTT_ERR_SUCCESS:
                 break
         client.disconnect()
@@ -952,7 +965,7 @@ class Gateway:
             context.load_cert_chain(certfile, keyfile)
             connection = http.client.HTTPSConnection(
                 parts.hostname, parts.port or 443, context=context,
-                timeout=self.config["http_timeout"],
+                timeout=self.http_timeout(),
             )  # fmt: skip
             try:
                 connection.request("POST", parts.path, body=csr, headers={"Content-Type": "application/pkcs10"})
@@ -1173,7 +1186,7 @@ class Gateway:
         path = parts.path + (f"?{parts.query}" if parts.query else "")
         connection = http.client.HTTPSConnection(
             parts.hostname, parts.port or 443, context=self.https_context(),
-            timeout=self.config["http_timeout"],
+            timeout=self.http_timeout(),
         )  # fmt: skip
         try:
             connection.request("GET", path, headers={"Range": f"bytes={start}-"} if start else {})
@@ -1208,6 +1221,10 @@ class Gateway:
             raise DownloadInterrupted(f"{type(error).__name__}: {error}") from error
         finally:
             connection.close()
+
+    def http_timeout(self) -> float | None:
+        """The limit for each HTTPS connection and read. None waits forever."""
+        return None if bug("no-http-timeout") else self.config["http_timeout"]
 
     def https_context(self) -> ssl.SSLContext:
         context = client_tls_context(self.config["ca_file"])

@@ -16,7 +16,7 @@ need.
 ```sh
 scripts/check.sh            # what CI runs: lint, types, unit, samples, package (about 5 minutes)
 scripts/check.sh quick      # lint, types and the harness tests (about a minute)
-scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the bug matrix and stability (about 15 minutes)
+scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the bug matrix and stability (about 20 minutes)
 scripts/check.sh fix        # format the code, and apply safe lint fixes
 scripts/check.sh lint unit  # any steps you name
 scripts/check.sh --help     # every step and option
@@ -55,7 +55,7 @@ gateway and its specification. A change that adds a bug, or changes which
 tests catch one, updates the catalogue and the table in
 `docs/reference-app.md`, section 7. `scripts/check.sh bugs` checks that
 every bug is caught as declared. It runs nightly in CI, and takes about
-6 minutes: it runs up to 6 suites at the same time (`JOBS` sets how many).
+8 minutes: it runs up to 6 suites at the same time (`JOBS` sets how many).
 
 ## Pull requests
 

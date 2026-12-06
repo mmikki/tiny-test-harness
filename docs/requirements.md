@@ -100,7 +100,7 @@ dropped, its ID is not reused.
 - **unmeasured**: a quality requirement that has not been measured yet.
 
 **Evidence** names the harness's tests, in `tests/`, and the sample
-gateway's scenarios (T1 to T31, `docs/reference-app.md`, section 6), whose
+gateway's scenarios (T1 to T35, `docs/reference-app.md`, section 6), whose
 tests are in `tests/sensor_gateway/`.
 
 ## 4. Functional requirements
@@ -109,9 +109,9 @@ tests are in `tests/sensor_gateway/`.
 
 | ID | Pri | Origin | Requirement | Status | Evidence |
 |---|---|---|---|---|---|
-| DEV-1 | M | B | When the DUT is a client, the harness provides the endpoint it connects to. | done | `test_harness.py`, `test_mqtt.py`, `test_mqtt_proxy.py`; T1 to T31 |
+| DEV-1 | M | B | When the DUT is a client, the harness provides the endpoint it connects to. | done | `test_harness.py`, `test_mqtt.py`, `test_mqtt_proxy.py`; T1 to T35 |
 | DEV-2 | S | B | When the DUT is a server, the harness connects to it as a client. | planned |  |
-| DEV-3 | M | P | The DUT needs no harness-specific code. The endpoint address, credentials and trusted certificates are set through the product's normal configuration. Structured log checks need firmware that implements a log contract, but the other channels work without one. | done | The sample gateway is configured only through its own settings: T1 to T31 |
+| DEV-3 | M | P | The DUT needs no harness-specific code. The endpoint address, credentials and trusted certificates are set through the product's normal configuration. Structured log checks need firmware that implements a log contract, but the other channels work without one. | done | The sample gateway is configured only through its own settings: T1 to T35 |
 | DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. | planned | The DUT adapter is left out for now (D-9). |
 | DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. | partial | `DutProcess` starts, stops and kills a local process, and records each action: `test_channels.py`, T17. No replaceable adapter yet. |
 | DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. | planned |  |
@@ -154,7 +154,7 @@ when to revisit it.
 | MQTT-3 | S | P | In proxy mode, record all control packets in both directions, not just published messages. This includes connection parameters, the will, subscriptions, acknowledgements and keep-alive packets. | done | `test_mqtt_proxy.py`; T22 |
 | MQTT-4 | M | B | Send messages to the DUT with a chosen topic, payload, QoS and retain flag. The broker's normal delivery rules apply, so the packet the DUT receives may have a different QoS or retain flag. | done | `test_mqtt.py`; T8, T9 |
 | MQTT-5 | M | P | Follow the MQTT rules for sessions, retained messages and wills, including across reconnects. Each test starts from a known broker state unless it asks to keep the existing state. | done | `test_mqtt.py`; T3 (broker restart), T5 (retained status and will) |
-| MQTT-6 | S | P | In proxy mode, tests can refuse or drop a connection; delay, withhold or replace acknowledgements; answer a packet in place of the other side; and inject packets that either side could send, such as a DISCONNECT from the server. | done | `test_mqtt_proxy.py`, `test_proxy_edges.py`; T23 to T29 |
+| MQTT-6 | S | P | In proxy mode, tests can refuse or drop a connection; delay, withhold or replace acknowledgements; answer a packet in place of the other side; and inject packets that either side could send, such as a DISCONNECT from the server. | done | `test_mqtt_proxy.py`, `test_proxy_edges.py`; T23 to T29, T33, T34 |
 | MQTT-7 | M | R | In client mode, the harness starts a standard broker for the DUT and connects to it as a client. It records every message published on the topics that tests watch. Tests wait for published messages and check their topic, payload, QoS, retain flag and timing. | done | `test_mqtt.py`; T1 to T12 |
 | MQTT-8 | S | P | In client mode, record the broker's log, so that connections, disconnections and TLS failures that the harness cannot see directly are still in the journal. | done | `test_mqtt.py`; T6 |
 | MQTT-9 | S | R | Decode MQTT 3.1.1 and 5.0 permissively. A packet that breaks the protocol is recorded with a list of its violations, not rejected, and bytes that cannot be decoded are recorded as they are. | done | `test_mqtt_codec.py`, `test_codec_edges.py`, checked against paho-mqtt, Mosquitto and the independent codec mqtt5 |
@@ -208,7 +208,7 @@ other way.
 |---|---|---|---|---|---|
 | LOG-1 | M | P | Receive logs from a serial port and from the output of a simulated DUT process. | partial | The output of a DUT process: `test_channels.py`. No serial port yet. |
 | LOG-2 | S | P | Other log sources, such as RTT, UDP syslog or an MQTT topic, can be added as plug-ins. | planned |  |
-| LOG-3 | M | B | Support structured log events with a stable event name or ID, severity, source module and typed fields. A device timestamp and sequence number are optional. | partial | JSON events with a name and typed fields: `test_channels.py`, T1 to T31. Severity and source module are not required. |
+| LOG-3 | M | B | Support structured log events with a stable event name or ID, severity, source module and typed fields. A device timestamp and sequence number are optional. | partial | JSON events with a name and typed fields: `test_channels.py`, T1 to T35. Severity and source module are not required. |
 | LOG-4 | M | B | A log contract defines each event and its fields. It is machine-readable, versioned, and usable without the harness. | planned | Planned for 0.3.0. The gateway's contract is a table in `docs/reference-app.md`. |
 | LOG-5 | M | B | Check structured logs against the contract. Contract violations are reported separately from decoding errors. Whether violations fail the test is configurable. | planned | Today, each line must only be a JSON object with an event name: `test_channels.py` |
 | LOG-6 | M | P | Bootloader output, plain text, partial lines and corrupt data are recorded without stopping log capture. The decoder recovers at the next valid entry. | partial | Lines that aren't events are recorded as `log.invalid`, and capture continues, but they fail the test: `test_channels.py` |

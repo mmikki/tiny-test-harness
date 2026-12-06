@@ -62,10 +62,11 @@ values so that scenarios run in seconds.
 | `batch_interval` | Longest time a reading waits for a batch, in seconds | 5 |
 | `status_interval` | How often the status is republished, in seconds | 30 |
 | `backoff_base`, `backoff_max` | Limits for retry delays, in seconds | 1, 60 |
-| `connect_timeout` | Time limit for the broker's CONNACK, and for each SUBACK, in seconds | 5 |
+| `keepalive` | MQTT keep-alive, in seconds. The broker can override it in its CONNACK. | 30 |
+| `connect_timeout` | Time limit for the TCP connection and TLS handshake to the broker, and for each acknowledgement the gateway waits for: CONNACK, SUBACK, a batch's PUBACK, and the offline status's PUBACK when stopping. In seconds. | 5 |
 | `subscribe_attempts` | Command subscription attempts on one connection before reconnecting | 6 |
 | `max_spool_files` | Readings kept while offline before the oldest are dropped | 1000 |
-| `http_timeout` | Time limit for each HTTPS connection and read, in seconds | 10 |
+| `http_timeout` | Time limit for each HTTPS connection, TLS handshake and read, in seconds | 10 |
 | `renew_fraction` | Renew when less than this fraction of the certificate's lifetime is left | 0.33 |
 | `key_storage` | Where the private keys are kept: `file`, or `pkcs11` for a PKCS#11 token (see "Key storage") | `file` |
 | `pkcs11_module`, `pkcs11_token`, `pkcs11_pin_file` | The PKCS#11 library, the token's label, and a file that holds the user PIN | Required with `pkcs11` |
@@ -124,7 +125,11 @@ deleted only after the broker acknowledges the batch.
 Before sending a batch, the gateway stores its ID and files in
 `pending_batch.json`. If the acknowledgement does not arrive, for example
 because the connection is lost, the gateway sends exactly that batch again
-first, with the same ID, even if more readings have arrived. The cloud can
+first, with the same ID, even if more readings have arrived. If the
+connection stays open but the PUBACK does not arrive within
+`connect_timeout`, the gateway disconnects with reason code `0x04`, so the
+broker publishes its will, and connects again: MQTT sends a message again
+only on a new connection. The cloud can
 then recognise the duplicate. If some of the batch's files have been dropped
 meanwhile, the content has changed, so the batch gets a new ID.
 
@@ -146,7 +151,8 @@ gateway knows.
 
 Its will is a retained `{"state": "offline"}` on the same topic, so the broker
 publishes that if the gateway disappears. When it stops cleanly, on SIGTERM, it
-publishes the same message itself before disconnecting.
+publishes the same message itself before disconnecting. It waits at most
+`connect_timeout` for that message's PUBACK.
 
 **Reconnecting.** After a failed connection, the gateway waits a random time
 between 0 and `min(backoff_max, backoff_base * 2^attempt)` seconds. `attempt`
@@ -318,6 +324,25 @@ use SoftHSM2, a software token, behind the same interface.
   one is deleted from the token. When a new key is rejected or not used, it
   is deleted too.
 
+### Time limits
+
+A peer that accepts a connection and then says nothing must not stop the
+gateway. Every wait has a limit:
+
+| Wait | Limit | What happens then |
+|---|---|---|
+| TCP connection and TLS handshake to the broker | `connect_timeout` | The attempt fails; reconnect with backoff. |
+| CONNACK | `connect_timeout` | The attempt fails; reconnect with backoff. |
+| SUBACK | `connect_timeout` | The subscription failed (stage 2). |
+| A batch's PUBACK | `connect_timeout` | Disconnect, and connect again (stage 1, "Batches"). |
+| Any packet on an open connection | `keepalive`: a PINGREQ after `keepalive` seconds of silence, and the PINGRESP within `keepalive` more | The connection is lost; reconnect. |
+| The offline status's PUBACK when stopping | `connect_timeout` | Disconnect and exit anyway. |
+| Each HTTPS connection, TLS handshake and read | `http_timeout` | Enrollment, renewal or the download fails, and is retried as specified. |
+
+`http_timeout` applies to each read, not to a whole download, so a slow but
+steady download is not cut off. Scenarios T32 to T35 check each limit with a
+silent peer.
+
 ### Logs
 
 The gateway writes one JSON object per line to stderr:
@@ -386,11 +411,18 @@ and their fields, but not on any other output.
 | T29 | 1 | When the CONNACK sets a Server Keep Alive of 1 s, the gateway pings every second instead of every `keepalive` seconds. Measured from the PINGREQ packets. | MQTT packets |
 | T30 | 3 | With keys in a token: at first start, the gateway generates its key in the token. The key is sensitive, never extractable and generated in the token (`CKA_LOCAL`). No private key is in any of the gateway's files. The CSR, the certificate and the token hold the same public key, and TLS works with it. | Token, HTTP, MQTT |
 | T31 | 3 | With keys in a token: after a renewal, the token holds the new key and the previous one. After a renewal that is rolled back, the rejected key and the key before it are deleted. | Token, HTTP, MQTT, files |
+| T32 | 1 | When the network goes silent without closing the connection, the gateway notices within twice `keepalive`, and each new attempt gives up after `connect_timeout` in the TLS handshake. Once the network is back, it goes online. A stop while the network is silent takes about `connect_timeout`, and the broker's will still tells the cloud. | Network faults, logs, DUT control |
+| T33 | 1 | A CONNACK that never arrives fails the attempt after `connect_timeout`, and the gateway connects again. | MQTT packets, logs |
+| T34 | 1 | A PUBACK that never arrives, on a connection that stays open, makes the gateway disconnect after `connect_timeout` with reason code `0x04` and send the same batch, with the same ID, on a new connection. | MQTT packets, logs, files |
+| T35 | 2–3 | A provisioning service or update server that accepts the request and never answers: enrollment and the download each give up after `http_timeout`, retry, and succeed when answered. | HTTP, logs |
 | Tour | – | Normal operation from first start to a clean stop: enrollment, online, telemetry, a command, a config bundle, renewal and stop. It also checks the installation sequence and its timing, and a data budget for the whole tour. Written to be drawn as a sequence diagram (`docs/sequence-diagrams.md`). | All |
 
 T18 to T20 were added after the coverage report showed that no test triggered
 `command_invalid`, `config_invalid` or `renewal_failed`
-(`docs/history/analytics-evaluation.md`). `internal_error` is still untriggered: it
+(`docs/history/analytics-evaluation.md`). T32 to T35 were added after a review of every wait in the gateway found
+that none of the time limits was tested, and that a lost PUBACK stopped
+telemetry for good while the connection stayed open.
+`internal_error` is still untriggered: it
 reports a bug in the gateway, so no correct test path should reach it.
 
 ## 7. Known bugs
@@ -401,8 +433,8 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | ID | Name | Effect | Stage | Caught by |
 |---|---|---|---|---|
 | B-1 | `no-hostname-check` | Does not check server host names, for HTTPS or MQTT. | 1 | T6 |
-| B-2 | `delete-before-ack` | Deletes readings when publishing, before the acknowledgement. | 1 | T1, T3, T17 |
-| B-3 | `random-batch-id` | Gives a resent batch a new ID, so duplicates cannot be recognised. | 1 | T3 |
+| B-2 | `delete-before-ack` | Deletes readings when publishing, before the acknowledgement. | 1 | T1, T3, T17, T34 |
+| B-3 | `random-batch-id` | Gives a resent batch a new ID, so duplicates cannot be recognised. | 1 | T3, T34 |
 | B-4 | `no-jitter` | Retries without random variation. | 1 | T7 |
 | B-5 | `unbounded-spool` | Never drops readings. | 1 | T4 |
 | B-6 | `status-not-retained` | Publishes the status without the retain flag. | 1 | T5, T22 |
@@ -418,6 +450,10 @@ comma-separated list of names. Without it, the gateway is meant to be correct.
 | B-16 | `ignore-suback` | Assumes that the command subscription worked, without reading the SUBACK. This is how the gateway first behaved. | 3 | T24, T25, T26 |
 | B-17 | `lose-connack-reason` | Logs "connection closed before CONNACK" when the broker refuses the connection, instead of the broker's reason. This is how the gateway first behaved. | 3 | T23 |
 | B-18 | `key-generated-outside` | With keys in a token: creates each key in memory and then puts it into the token. Everything works, but the key existed outside the token. | 3 | T30, T31 |
+| B-19 | `no-connack-timeout` | Waits for the CONNACK without a time limit. | 3 | T33 |
+| B-20 | `no-puback-timeout` | Waits for a batch's PUBACK without a time limit, so telemetry stops while the connection stays open. This is how the gateway first behaved. | 3 | T34 |
+| B-21 | `no-http-timeout` | Makes HTTPS requests without a time limit. | 3 | T35 |
+| B-22 | `no-stop-timeout` | When stopping, waits for the offline status's PUBACK without a time limit. | 3 | T32 |
 
 B-12 concerns key files, so it applies only with `key_storage` `file`.
 

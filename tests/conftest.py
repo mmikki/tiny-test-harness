@@ -19,6 +19,7 @@ import trustme
 from tiny_test_harness import Directory, ExpectationFailed, HttpServer, Journal, Record
 
 UPLOADER = Path(__file__).parent.parent / "examples" / "telemetry_uploader" / "uploader.py"
+UPLOADER_TIMEOUT = 1.0  # seconds, for each connection and read
 
 
 @pytest.fixture
@@ -66,7 +67,7 @@ class Uploader:
 
     def start(self, url: str, ca_file: Path | None = None) -> Record:
         command = [sys.executable, str(UPLOADER), "--spool", str(self.spool.path)]
-        command += ["--url", url, "--interval", "0.1"]
+        command += ["--url", url, "--interval", "0.1", "--timeout", str(UPLOADER_TIMEOUT)]
         if ca_file:
             command += ["--ca-file", str(ca_file)]
 

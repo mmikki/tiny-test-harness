@@ -4,7 +4,7 @@
 #
 #   scripts/check.sh                 # the CI checks: lint types unit samples package
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
-#   scripts/check.sh release         # CI on 3.11 to 3.13, bug matrix, stability: about 15 min
+#   scripts/check.sh release         # CI on 3.11 to 3.13, bug matrix, stability: about 20 min
 #   scripts/check.sh lint unit       # any steps, in this order
 #   scripts/check.sh fix             # format the code and apply safe lint fixes
 #
@@ -14,7 +14,7 @@
 #   unit       the harness's own tests, with the 90% coverage gate
 #   samples    the sample applications' suites, with key files and with keys in a token
 #   package    build the package, install it into a clean environment, run a smoke test
-#   bugs       the bug matrix: every injected bug must be caught as declared (about 6 min)
+#   bugs       the bug matrix: every injected bug must be caught as declared (about 8 min)
 #   stability  the whole suite several times, with no failure
 #   fix        ruff format, and ruff check --fix (not part of any group)
 #
