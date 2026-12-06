@@ -119,6 +119,22 @@ def test_a_broker_that_cannot_start_reports_its_log(journal, ca, tmp_path):
             broker.start(timeout=3)
 
 
+def test_a_broker_that_is_missing_or_confined_says_what_to_do(journal, ca, tmp_path):
+    files = broker_files(ca, tmp_path / "b")
+    with Mosquitto(journal, tmp_path / "b", **files, executable="no-such-mosquitto") as broker:
+        with pytest.raises(HarnessError, match="'no-such-mosquitto' not found. Install Mosquitto"):
+            broker.start()
+
+    # What Mosquitto prints when AppArmor keeps it from reading its
+    # configuration: the message alone doesn't name the cause.
+    confined = tmp_path / "confined-mosquitto"
+    confined.write_text('#!/bin/sh\necho "1796: Error: Unable to open config file $2."\nexit 1\n')
+    confined.chmod(0o755)
+    with Mosquitto(journal, tmp_path / "b", **files, executable=str(confined)) as broker:
+        with pytest.raises(HarnessError, match="(?s)Unable to open config file.*AppArmor confines"):
+            broker.start(timeout=3)
+
+
 def test_a_failing_broker_log_reader_fails_the_run(tmp_path, ca, monkeypatch):
     own = Journal(tmp_path / "own.db")
     original = own.append
