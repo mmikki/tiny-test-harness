@@ -6,7 +6,7 @@ everything in one timeline, and checks the device's behaviour across all of
 them. When a test fails, the recorded timeline shows what happened. When it
 passes, the reports show what was tested.
 
-**Status:** 0.1.0, the first release. The API may still change before 1.0
+**Status:** 0.2.0. The API may still change before 1.0
 (semantic versioning, see `CHANGELOG.md`). Linux is the supported platform.
 This is a hobby project, maintained on a best-effort basis.
 

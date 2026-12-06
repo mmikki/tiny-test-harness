@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+Ready for a first trial with a real application. `docs/using-in-your-project.md`
+is new: it sets up the harness in another repository.
+
 ### Breaking
 
 - **`MqttClient.wait_for_publish()` keeps a position for each topic
@@ -75,5 +80,6 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mmikki/tiny-test-harness/releases/tag/v0.1.0
