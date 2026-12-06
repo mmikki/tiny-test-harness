@@ -935,8 +935,9 @@ def main() -> None:
     parser.add_argument("--source-root", type=Path, default=Path.cwd(),
                         help="where test IDs' paths start, to show the test's code")  # fmt: skip
     parser.add_argument("--format", choices=["html", "mermaid"], default="html")
-    parser.add_argument("-o", "--out", type=Path, default=Path("sequence.html"))
+    parser.add_argument("-o", "--out", type=Path, help="default: sequence.html, or sequence.mmd for Mermaid")
     args = parser.parse_args()
+    args.out = args.out or Path("sequence.html" if args.format == "html" else "sequence.mmd")
     model = build(args.db, args.test, args.run, args.source_root)
     args.out.write_text(render(model) if args.format == "html" else mermaid(model))
     steps = model["steps"]

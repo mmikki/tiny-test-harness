@@ -1,9 +1,18 @@
 # High-level architecture
 
-Status: draft for review. This is a possible design, not a decision to build
-it. The tool evaluation in [requirements.md](requirements.md#6-evaluating-existing-tools)
-may replace parts of it or make it unnecessary. Terms and requirement IDs are
-defined in that document.
+Status: the design from the concept phase, and most of it is built.
+Sections 1 to 5 describe how the harness works. Section 5.1 covers the MQTT
+proxy that was added later. Some of the plan was not built, or was built
+differently:
+- SQLite is the only database. PostgreSQL and SQLAlchemy (section 6, D-6)
+  were not needed.
+- Each record is committed at once, not saved in batches (D-2).
+- Serial logs and hardware control are not built yet.
+
+Sections 8 to 10 are kept as the concept phase's decisions, risks and plan.
+[history.md](history.md) tells what happened to them. Where this document and
+the code differ, the code is right. Terms and requirement IDs are defined in
+[requirements.md](requirements.md).
 
 ## 1. Main ideas
 

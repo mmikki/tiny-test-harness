@@ -61,6 +61,9 @@ scripts/check.sh                # the same quality checks as CI, with a summary
 Then open `.reports/tour.html` in a browser.
 `docs/sequence-diagrams.md` explains how to read it.
 
+New here? [docs/project-map.md](docs/project-map.md) shows the repository as
+an annotated tree, and suggests an order for learning it.
+
 ## A first test
 
 ```python
@@ -119,6 +122,8 @@ and injectable bugs that the tests must catch.
 
 ## Documentation
 
+- [docs/project-map.md](docs/project-map.md): a map of the repository, and
+  where to start.
 - [docs/sequence-diagrams.md](docs/sequence-diagrams.md): sequence diagrams,
   for architects and product people as well as testers.
 - [docs/architecture.md](docs/architecture.md): how the harness is built, and

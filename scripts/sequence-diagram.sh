@@ -3,6 +3,7 @@
 #
 #   scripts/sequence-diagram.sh            # the tour of normal operation
 #   scripts/sequence-diagram.sh t16        # any test, by part of its name
+#   GATEWAY_BUGS=no-puback-timeout scripts/sequence-diagram.sh t34   # with a bug
 #
 # Writes .reports/<name>.html (open it in a browser) and .reports/<name>.mmd
 # (Mermaid, for Markdown documents). The diagram is drawn even if the test
@@ -26,7 +27,7 @@ fi
 
 echo "Running the test that matches '$name'..."
 podman run --rm --init --volume "$PWD:/work:Z" \
-    --env TTH_JOURNAL="/work/$journal" --env NAME="$name" "$image" sh -c '
+    --env TTH_JOURNAL="/work/$journal" --env NAME="$name" --env GATEWAY_BUGS "$image" sh -c '
         python -m pytest -q -p no:cacheprovider tests/sensor_gateway -k "$NAME" | tail -n 1
         python -m tiny_test_harness.reports.sequence "$TTH_JOURNAL" "$NAME" -o ".reports/$NAME.html" &&
         python -m tiny_test_harness.reports.sequence "$TTH_JOURNAL" "$NAME" --format mermaid -o ".reports/$NAME.mmd" >/dev/null

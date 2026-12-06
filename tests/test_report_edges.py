@@ -209,6 +209,13 @@ def test_the_sequence_command_line(gallery, tmp_path, monkeypatch, capsys):
         assert (tmp_path / name).stat().st_size > 0
     assert "steps" in capsys.readouterr().out
 
+    # Without -o, the file is named for its format.
+    monkeypatch.chdir(tmp_path)
+    for fmt, name in (("html", "sequence.html"), ("mermaid", "sequence.mmd")):
+        monkeypatch.setattr(sys, "argv", ["sequence", str(gallery), "t42", "--format", fmt])
+        sequence.main()
+        assert (tmp_path / name).read_text().startswith("<!" if fmt == "html" else "sequenceDiagram")
+
 
 def test_body_and_certificate_descriptions():
     assert sequence._duration(86400) == "1 d" and sequence._duration(7200) == "2 h"

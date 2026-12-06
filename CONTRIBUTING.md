@@ -4,6 +4,9 @@ Thank you for your interest. Please know before you start: this is a hobby
 project, maintained on a best-effort basis. There is no release schedule,
 and replies to issues and pull requests may take a while.
 
+New to the code? `docs/project-map.md` shows where everything is, and
+suggests what to read first.
+
 ## Running the checks
 
 Everything runs in a container, so nothing needs to be installed on your
