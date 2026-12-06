@@ -1,0 +1,64 @@
+# The release gates of docs/maintaining.md, section 3. Every job runs a
+# step of scripts/check.sh, as a developer does locally, in the same test
+# container (Podman).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-types:
+    name: Lint, format and types
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh lint types
+        env:
+          VERBOSE: "1"
+
+  harness-tests:
+    name: Harness tests and coverage, Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh unit
+        env:
+          PYTHON: ${{ matrix.python }}
+          VERBOSE: "1"
+
+  sample-suites:
+    name: Sample applications, keys in ${{ matrix.key_storage }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        key_storage: [file, pkcs11]
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh samples
+        env:
+          GATEWAY_KEY_STORAGE: ${{ matrix.key_storage }}
+          VERBOSE: "1"
+
+  package:
+    name: Package builds, installs and loads
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh package
+        env:
+          VERBOSE: "1"

@@ -1,0 +1,145 @@
+# Maintaining
+
+How the project is versioned, what a release needs, how to make one, and
+what comes next. `CONTRIBUTING.md` covers day-to-day changes. The decisions
+behind this page are in the archived
+[productization plan](history/productization.md).
+
+## 1. Versions and the public API
+
+The project uses **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`). The
+version in `pyproject.toml` is the single source. The pytest plugin records
+it in every run's metadata as `harness_version`. Each release is a git tag
+`vX.Y.Z` on `main`, with an entry in `CHANGELOG.md`.
+
+SemVer only means something once it's clear what is covered:
+
+| Covered | Examples | Notes |
+|---|---|---|
+| Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic` and `tls_hello` | Names starting with `_` are private. |
+| Journal schema and record vocabulary | The schema version (3 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
+| pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL` and `TTH_LABEL` | |
+| Command-line tools | `python -m tiny_test_harness`, and the report commands' arguments | The reports are **experimental** until 1.0. Their arguments may still change in a minor release. |
+
+**Not covered:**
+- the HTML layout of the reports;
+- the sample applications in `examples/`, which version themselves (the
+  gateway is at 1.0.0);
+- the test suite's fixtures;
+- the contents of the test container.
+
+**Before and after 1.0:**
+- **0.x:** a minor release may break the API, but every break is listed
+  under "Breaking" in the changelog. Patch releases only fix bugs.
+- **1.0:** made when the public API is frozen and documented, and the
+  scope in section 5 is met.
+- **After 1.0:** breaking changes only in a major release. A deprecated name
+  keeps working, with a `DeprecationWarning`, until the next major release.
+
+## 2. Coverage
+
+Every module must keep at least **90% line and branch coverage** from the
+harness's own tests in `tests/`, and so must the total. `CONTRIBUTING.md`
+says how to write tests that get there without chasing numbers.
+
+- **What counts:** only the harness's own tests. The sample applications'
+  suites are integration evidence (section 3), so they are left out:
+  `tests/sensor_gateway`, `tests/comparison` and
+  `tests/test_telemetry_uploader.py`. Coverage also follows subprocesses, so
+  the PKCS#11 helper and the plugin's `pytester` runs count.
+- **How it's checked:** `scripts/coverage.sh` runs the harness tests with
+  coverage in the test container. `scripts/check_coverage.py` then fails if
+  the total or any module is below 90%. A module that can't reach the target
+  for a reason in its design goes into the checker's `EXCEPTIONS` list, with
+  that reason and its own floor. The list is empty.
+- **Where it stands:** 98.5% on 2026-12-06. The lowest module is
+  `mqtt_proxy.py`, at 94.7%.
+- **Why the gate stays at 90%:** a higher gate would push the next race or
+  operating system failure towards a test that patches internals. Practice
+  holds the line instead.
+
+**Left uncovered on purpose** (46 lines and 30 branches on 2026-12-06):
+- **Races at close time,** such as a socket closed or a request arriving
+  while a server shuts down, and TLS write back-pressure in the MQTT proxy.
+- **Operating system failures,** such as a file deleted during a scan, or a
+  broker that ignores SIGTERM.
+
+A test for these would have to patch internals to force the timing, which
+tests the patch more than the code. Where the behaviour matters, a test
+makes the race certain instead, for example REC-7: every background failure
+fails the run.
+
+## 3. Release gates
+
+A release needs every gate below that is in CI, nightly or done by hand to
+be green. The gates still to be built are planned in section 5.
+
+**Where they run:**
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every
+  push to `main`.
+- **The nightly workflow** (`nightly.yml`) runs the slow gates. On GitHub's
+  runners, which have fewer processors, the bug matrix takes about 25
+  minutes.
+- **Locally,** `scripts/check.sh` runs any or all of them, under the same
+  step names, in the same test container. `scripts/check.sh release` runs
+  every gate, in about 20 minutes.
+
+| Gate | What | Where |
+|---|---|---|
+| Lint and format | ruff check and ruff format (`[tool.ruff]` in `pyproject.toml`) | CI |
+| Types | mypy on `src/` (`[tool.mypy]`) | CI |
+| Unit tests and coverage | Section 2, on Python 3.11, 3.12 and 3.13 | CI: `scripts/coverage.sh` |
+| Sample application suites | The sensor gateway with key files and with keys in a PKCS#11 token, the comparison tests, and the telemetry uploader | CI: `scripts/podman-test.sh` |
+| Package | Build the sdist and wheel, install the wheel into a clean environment, and run a test that uses the plugin | CI: `scripts/check-package.sh` |
+| Bug matrix | Every injected bug is caught by the tests declared to catch it, no undeclared test fails, and no clean run fails | Nightly: `scripts/check.sh bugs`. The expectations are in `tests/sensor_gateway/bugs.toml`. |
+| Stability | The whole suite five times, in parallel, with no failure | Nightly: `scripts/check.sh stability` |
+| Documentation | Follow the README's quick start from a fresh clone (QUA-5: a first test within 15 minutes), and look at the reports from a run | By hand. The README's example is a test (`tests/test_readme_example.py`). |
+| Release notes | A changelog entry, with any breaking changes listed | By hand |
+| Platforms | Linux x86-64 and arm64 | Only x86-64 so far. arm64 is planned. |
+| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for 0.3.0 |
+| Security | `pip-audit` on the dependencies, and a secrets scan, besides the REC-9 tests in CI | Planned |
+
+**On GitHub,** `main` is protected by a ruleset: the CI checks must pass,
+and force pushes and deletion are blocked. No review is required: with one
+maintainer, it would block every merge, because GitHub doesn't let authors
+approve their own pull requests. Add it if the project gains maintainers.
+Dependabot keeps the workflows' actions up to date
+(`.github/dependabot.yml`), and alerts on vulnerable dependencies. Secret
+scanning with push protection, and private vulnerability reporting, are on.
+
+## 4. Making a release
+
+1. **Branch:** work on a branch, and open a pull request to `main`. Its CI
+   must pass.
+2. **Version:** in the pull request, set the version in `pyproject.toml`,
+   and move the changelog's "Unreleased" entries under the new version and
+   today's date.
+3. **Gates:** the latest nightly run is green, or `scripts/check.sh release`
+   passes locally. Do the documentation gate by hand.
+4. **Merge** with a squash merge, so `main` keeps one commit per change.
+5. **Tag and publish the release notes:**
+
+   ```sh
+   git switch main && git pull
+   git tag -a vX.Y.Z -m "tiny-test-harness X.Y.Z" && git push origin vX.Y.Z
+   gh release create vX.Y.Z --title "X.Y.Z" --notes "<the changelog entry>"
+   ```
+
+6. **Package:** not published yet. Distribution, PyPI included, is decided
+   in 0.3.0 (section 5).
+
+## 5. Roadmap
+
+| Milestone | Contents |
+|---|---|
+| **0.1.0** | The first release. |
+| **0.2.0** | Standard fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token. The sensor gateway's fixtures rewritten on top of them, which proves they work. |
+| **0.3.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **Hardware, once a reference device is chosen** | Serial logs (LOG-1), the DUT adapter (DEV-4 to DEV-6), and validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. Compare labgrid and pytest-embedded as their base first (`docs/requirements.md`, section 6). |
+| **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
+
+**Standing decisions** (2026-12-05):
+- **Platform:** Linux.
+- **Storage:** SQLite. PostgreSQL (REC-6) is not planned.
+- **Maintenance:** a hobby project, maintained on a best-effort basis.
+- **Hardware:** the only open point is the choice of the reference device.

@@ -1,0 +1,56 @@
+# Latencies of the sensor gateway, for tiny_test_harness.reports.performance.
+# Each pairs a record (`from`) with the first later record that matches `to`.
+# The selector keys are described in that module's docstring.
+#
+# The tests use short settings (conftest.py, TEST_CONFIG): batch_interval 0.5 s,
+# backoff_base 0.05 s and backoff_max 0.5 s. Several latencies follow them.
+
+[[latency]]
+name = "Start-up to online"
+about = "From process start to the retained online status. Includes Python start-up."
+from = { type = "dut.started" }
+to = { type = "mqtt.publish", direction = "inbound", topic = "devices/+/status", body = { state = "online" } }
+
+[[latency]]
+name = "Reading to telemetry"
+about = "From a reading file appearing to the next telemetry batch. Bounded by batch_interval."
+from = { type = "file.write", channel = "spool" }
+to = { type = "mqtt.publish", direction = "inbound", topic = "devices/+/telemetry" }
+
+[[latency]]
+name = "Command to reply"
+about = "From a command to its first reply. install_bundle replies `accepted` first."
+from = { type = "mqtt.publish", direction = "outbound", topic = "devices/+/commands" }
+to = { type = "mqtt.publish", direction = "inbound", topic = "devices/+/responses" }
+same = ["request_id"]
+
+[[latency]]
+name = "Bundle served to installed"
+about = "From the bundle's HTTP response to the bundle_installed event: hash check and install."
+from = { type = "http.response", channel = "updates", status = 200 }
+to = { type = "log.event", event = "bundle_installed" }
+
+[[latency]]
+name = "Certificate issued to online"
+about = "From the provisioning service's certificate to the online status with it."
+from = { type = "http.response", channel = "provisioning", status = 200 }
+to = { type = "mqtt.publish", direction = "inbound", topic = "devices/+/status", body = { state = "online" } }
+
+[[latency]]
+name = "Server error to retry"
+about = "From an HTTP 503 to the next request to the same service. Backoff with jitter."
+from = { type = "http.response", status = 503 }
+to = { type = "http.request" }
+same = ["channel"]
+
+[[latency]]
+name = "Network back to reconnect"
+about = "From the proxy accepting connections again to the gateway's next connection. Backoff with jitter."
+from = { type = "fault.accepting", channel = "link" }
+to = { type = "tcp.connected", channel = "link" }
+
+[[latency]]
+name = "Stop to offline"
+about = "From SIGTERM to the offline status that the gateway publishes itself."
+from = { type = "dut.stop_requested" }
+to = { type = "mqtt.publish", direction = "inbound", topic = "devices/+/status", body = { state = "offline" } }

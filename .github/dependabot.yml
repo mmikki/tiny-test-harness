@@ -1,0 +1,13 @@
+# Dependabot: keep the GitHub Actions in the workflows up to date. Alerts for
+# vulnerable Python packages come from the repository's security settings and
+# need no entry here. Python package updates are left out on purpose: the
+# package declares minimum versions, so routine bumps would only be noise.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

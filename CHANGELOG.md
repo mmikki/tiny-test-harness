@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a
+minor release may change the public API. Every such change is listed under
+"Breaking". `docs/maintaining.md`, section 1, defines the public API.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-06
+
+The first release.
+
+### Added
+
+- **Channels:**
+  - an HTTP/HTTPS server that the test controls step by step;
+  - a TCP proxy for network faults and data use;
+  - a Mosquitto broker and an MQTT client;
+  - an MQTT-aware proxy that ends TLS and records, holds, drops, replaces,
+    answers and injects packets;
+  - device processes with structured log checks;
+  - directory watching;
+  - SoftHSM2 PKCS#11 tokens with key protection checks.
+- **An MQTT 3.1.1 and 5.0 codec** that decodes permissively, lists protocol
+  violations, and can encode invalid packets.
+- **TLS:**
+  - test certificate authorities;
+  - client certificate records;
+  - ClientHello and ServerHello recording on proxies and servers.
+- **Checks:**
+  - waits on any channel;
+  - `expect_sequence()` for order and timing;
+  - `expect_data_at_most()` for data budgets.
+- **Recording:**
+  - an SQLite journal at schema version 3, with run metadata;
+  - removal of secrets and private keys before storing.
+- **The pytest plugin:** a journal per run, and test outcomes.
+- **Reports**, experimental: sequence diagrams in HTML and Mermaid, timing,
+  performance, stability, and log event coverage.
+- **The sample applications** (a sensor gateway and a telemetry uploader),
+  with their specifications, test suites and injectable bugs.
+
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mmikki/tiny-test-harness/releases/tag/v0.1.0

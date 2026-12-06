@@ -1,0 +1,411 @@
+"""The reports against journals that hold every kind of record: a gallery test
+for the sequence diagram, and a small set of runs for the multi-run reports.
+Each report's command-line entry point runs too."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from datetime import timedelta
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+from tiny_test_harness.journal import Journal, Record
+from tiny_test_harness.pki import CertificateAuthority
+from tiny_test_harness.reports import _charts, _dataset, _db, _page, coverage, performance, sequence, stability, timing
+
+GALLERY = "tests/test_gallery.py::test_t42_every_kind_of_record[v1]"
+
+
+def csr_pem() -> bytes:
+    key = ec.generate_private_key(ec.SECP256R1())
+    csr = (
+        x509.CertificateSigningRequestBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "gw-001")]))
+        .sign(key, hashes.SHA256())
+    )
+    return csr.public_bytes(serialization.Encoding.PEM)
+
+
+def set_times(path, times: dict[int, float]) -> None:
+    """Give records chosen monotonic times, so gaps are deterministic."""
+    with sqlite3.connect(path) as db:
+        for seq, t in times.items():
+            db.execute("UPDATE records SET mono_time = ?, wall_time = ? WHERE seq = ?", (t, 1.8e9 + t, seq))
+
+
+def packet(journal, packet_type, sender, fields=None, body=None, **extra):
+    attributes = {"packet": packet_type, "sender": sender, "version": 5, "fields": fields or {},
+                  "violations": extra.pop("violations", []), "size": 10, **extra}  # fmt: skip
+    return journal.append("message", "mqtt.packet", channel="mqtt", connection_id="mqtt-1",
+                          direction="inbound" if sender == "client" else "outbound",
+                          attributes=attributes, body=body)  # fmt: skip
+
+
+@pytest.fixture
+def gallery(tmp_path):
+    """A journal with one test that holds every record type the sequence
+    diagram draws, and the test's source file."""
+    path = tmp_path / "gallery.db"
+    j = Journal(path)
+    j.start_test(GALLERY)
+    a = j.append
+    # Setup: the broker, a chain of proxies in front of it, a token and a directory.
+    a("lifecycle", "broker.started", channel="broker", attributes={"port": 1883})
+    a("lifecycle", "proxy.listening", channel="mqtt", attributes={"port": 2000, "upstream": "127.0.0.1:1883"})
+    a("lifecycle", "proxy.listening", channel="link", attributes={"port": 3000, "upstream": "127.0.0.1:2000"})
+    a("lifecycle", "token.created", channel="token", attributes={"label": "gateway", "module": "libsofthsm2.so"})
+    a("lifecycle", "file.snapshot", channel="spool", attributes={"path": "/s", "files": ["a.json"]})
+    a("lifecycle", "test.call_started")
+    a("lifecycle", "test.section", attributes={"title": "1. Everything"})
+    a("lifecycle", "dut.started", channel="gw", direction="outbound", attributes={"run": 1})
+    a("message", "dut.stdout", channel="gw", direction="inbound", body=b"hello from stdout")
+    a("message", "log.event", channel="gw", direction="inbound",
+      attributes={"event": "started", "level": "info", "time": "t", "version": "1"})  # fmt: skip
+    a("message", "log.event", channel="gw", direction="inbound", attributes={"event": "slow", "level": "warning"})
+    a("message", "log.invalid", channel="gw", direction="inbound", body=b"Traceback")
+    for line in ("New client connected from 1.2.3.4:5 as gw-001 (p5, c1, k30, u'gw-001').",
+                 "New client connected from 1.2.3.4:6 as harness-cloud (p5, c1, k10, u'cloud').",
+                 "OpenSSL Error[0]: error:0A000086:SSL routines::certificate verify failed",
+                 "Saving in-memory database"):  # fmt: skip
+        a("message", "log.text", channel="broker", direction="inbound", attributes={"line": line})
+    a("lifecycle", "broker.stop_requested", channel="broker", direction="outbound")
+    a("lifecycle", "broker.stopped", channel="broker", attributes={"exit_code": 0})
+    a("message", "log.text", channel="other", direction="inbound", attributes={"line": "a log of another kind"})
+    # The link and TLS.
+    a("lifecycle", "tcp.connected", channel="link", connection_id="link-1", attributes={"peer": "p"})
+    a("lifecycle", "tls.client_hello", channel="link", connection_id="link-1", direction="inbound",
+      attributes={"versions": ["TLS 1.3"], "ciphers": ["TLS_AES_256_GCM_SHA384"], "groups": ["x25519"],
+                  "key_shares": [], "signature_algorithms": [], "server_name": "localhost", "alpn": []})  # fmt: skip
+    a("lifecycle", "tls.server_hello", channel="link", connection_id="link-1", direction="outbound",
+      attributes={"version": "TLS 1.3", "cipher": "TLS_AES_256_GCM_SHA384", "group": "x25519",
+                  "hello_retry": True})  # fmt: skip
+    a("lifecycle", "tcp.refused", channel="link", connection_id="link-2")
+    a("lifecycle", "tcp.upstream_failed", channel="link", connection_id="link-3", attributes={"error": "refused"})
+    a("lifecycle", "tcp.closed", channel="link", connection_id="link-1",
+      attributes={"bytes_to_server": 1000, "bytes_to_client": 2000})  # fmt: skip
+    # HTTPS with a client certificate, a CSR and a certificate.
+    ca = CertificateAuthority("Gallery CA")
+    issued = ca.issue("gw-001", valid_for=timedelta(hours=2))
+    a("lifecycle", "tcp.accepted", channel="prov", connection_id="prov-1", attributes={"peer": "p"})
+    a("lifecycle", "tls.handshake", channel="prov", connection_id="prov-1",
+      attributes={"version": "TLSv1.3", "cipher": "TLS_AES_256_GCM_SHA384",
+                  "peer_certificate": {"common_name": "gw-001", "serial": "abcdef123456", "sha256": "00"}})  # fmt: skip
+    request = a("message", "http.request", channel="prov", connection_id="prov-1", direction="inbound",
+                attributes={"method": "POST", "target": "/v1/enroll", "headers": []}, body=csr_pem())  # fmt: skip
+    a("result", "expect.passed", channel="prov", related_to=request.seq, attributes={"expected": "an HTTP request"})
+    a("message", "http.response", channel="prov", connection_id="prov-1", direction="outbound",
+      related_to=request.seq, attributes={"status": 200},
+      body=json.dumps({"certificate": issued.chain_pem.decode(), "port": 1883, "ok": True}).encode())  # fmt: skip
+    a("message", "http.response", channel="prov", connection_id="prov-1", direction="outbound",
+      attributes={"status": 599, "cut_after": 10, "length": 100}, body=b"\x00\x01binary")  # fmt: skip
+    a("message", "http.informational", channel="prov", direction="outbound", attributes={"status": 100})
+    a("lifecycle", "http.unanswered", channel="prov", related_to=request.seq)
+    a("lifecycle", "http.invalid_request", channel="prov", attributes={"error": "bad"})
+    a("lifecycle", "http.send_failed", channel="prov", attributes={"status": 200, "error": "reset"})
+    a("lifecycle", "fault.connection_dropped", channel="prov", connection_id="prov-1")
+    a("lifecycle", "tls.handshake_failed", channel="prov", connection_id="prov-2", attributes={"error": "unknown ca"})
+    a("lifecycle", "tcp.closed", channel="prov", connection_id="prov-1",
+      attributes={"reason": "client", "bytes_to_server": 10, "bytes_to_client": 20})  # fmt: skip
+    # The harness's MQTT client.
+    a("lifecycle", "mqtt.connected", channel="cloud")
+    a("lifecycle", "mqtt.subscribed", channel="cloud", attributes={"topics": ["devices/#"]})
+    a("message", "mqtt.publish", channel="cloud", direction="inbound",
+      attributes={"topic": "devices/gw/status", "qos": 1, "retain": True}, body=b'{"state": "online"}')  # fmt: skip
+    a("message", "mqtt.publish", channel="cloud", direction="outbound",
+      attributes={"topic": "devices/gw/commands", "qos": 1, "retain": False}, body=b"[1, 2]")  # fmt: skip
+    a("lifecycle", "mqtt.publish_failed", channel="cloud")
+    a("lifecycle", "mqtt.disconnected", channel="cloud")
+    # MQTT packets through the proxy.
+    packet(j, "CONNECT", "client", {"client_id": "gw-001", "keep_alive": 5, "clean_start": True, "protocol_level": 5,
+                                    "will": {"topic": "s", "qos": 1, "retain": True}, "username": "u"})  # fmt: skip
+    packet(j, "CONNACK", "server", {"reason_code": 0x87, "session_present": False})
+    packet(j, "CONNACK", "server", {"reason_code": 0, "session_present": True}, injected=True)
+    packet(j, "SUBSCRIBE", "client", {"subscriptions": [{"topic_filter": "c/#", "qos": 1}]})
+    packet(j, "SUBACK", "server", {"reason_codes": [0x80]})
+    packet(j, "UNSUBSCRIBE", "client", {"topic_filters": ["c/#"]})
+    packet(j, "UNSUBACK", "server", {"reason_codes": [0]})
+    packet(j, "PUBLISH", "client", {"topic": "t", "qos": 1, "packet_id": 7, "retain": True, "dup": True}, body=b"x")
+    packet(j, "PUBACK", "server", {"packet_id": 7, "reason_code": 0x10})
+    packet(j, "PINGREQ", "client", violations=["1 unexpected bytes at the end of PINGREQ"])
+    packet(j, "DISCONNECT", "client", {"reason_code": 4})
+    for action in ("intercepting", "held", "released", "dropped", "replaced", "answered", "injected", "other"):
+        a("lifecycle", f"fault.mqtt_{action}", channel="mqtt", direction="outbound", attributes={"packet": "SUBACK"})
+    a("lifecycle", "fault.hold", channel="link", direction="outbound", attributes={"direction": "to_client"})
+    # Files, folded by their numbers.
+    for n in (1, 2, 3):
+        a("lifecycle", "file.write", channel="spool", direction="outbound", attributes={"name": f"r-00{n}.json"})
+        a("lifecycle", "file.created", channel="spool", attributes={"name": f"r-00{n}.json"}, body=b"{}")
+    a("lifecycle", "file.delete", channel="spool", direction="outbound", attributes={"name": "a.json"})
+    a("lifecycle", "file.deleted", channel="spool", attributes={"name": "a.json"})
+    a("lifecycle", "file.modified", channel="spool", attributes={"name": "b.json", "replaced": True}, body=b"{}")
+    a("lifecycle", "file.created", channel="spool", attributes={"name": "c.json", "removed": ["token"]},
+      body=b'{"token": "[removed: token]"}')  # fmt: skip
+    # The token.
+    a("lifecycle", "token.key_imported", channel="token", direction="outbound", attributes={"label": "factory"})
+    snapshot = a("lifecycle", "token.objects", channel="token", attributes={"objects": [
+        {"class": "private_key", "label": "gw-1", "local": True, "never_extractable": True, "sensitive": True},
+        {"class": "private_key", "label": "factory", "local": False}]})  # fmt: skip
+    a("result", "expect.passed", channel="token", related_to=snapshot.seq, attributes={"expected": "protected key"})
+    # Checks without evidence: a failed wait, a data budget, and sequence steps.
+    a("result", "expect.failed", channel="gw", attributes={"expected": "log event never"})
+    a("result", "expect.passed", attributes={"expected": "data use at most total 9 B", "data": {
+        "channels": ["link"], "sent": 1, "received": 2, "limits": {"total": 9}}})  # fmt: skip
+    a("result", "expect.passed", channel="gw", related_to=request.seq,
+      attributes={"expected": "install, step 1/2", "sequence": {"elapsed": 0.12}})  # fmt: skip
+    a("result", "expect.failed", channel="gw",
+      attributes={"expected": "install, step 2/2", "sequence": {"elapsed": None}, "problem": "too late"})  # fmt: skip
+    a("lifecycle", "custom.thing", channel="gw")
+    a("lifecycle", "dut.stop_requested", channel="gw", direction="outbound", attributes={"signal": "SIGTERM"})
+    a("lifecycle", "dut.exited", channel="gw", attributes={"run": 1, "exit_code": -9, "expected": False})
+    a("lifecycle", "test.call_finished")
+    a("lifecycle", "tcp.closed", channel="mqtt", connection_id="mqtt-1",
+      attributes={"closed_by": "client", "packets_from_client": 3, "packets_from_server": 2})  # fmt: skip
+    j.finish_test("failed", "AssertionError: gallery\nmore")
+    last = j.last_seq
+    j.close()
+    set_times(path, {seq: seq * 0.01 + (0.8 if seq > last // 2 else 0) for seq in range(1, last + 1)})
+    source = tmp_path / "tests" / "test_gallery.py"
+    source.parent.mkdir()
+    source.write_text("def helper():\n    pass\n\n\ndef test_t42_every_kind_of_record(x):\n    assert x\n    y = 1\n")
+    return path
+
+
+def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
+    model = sequence.build(gallery, "t42", None, tmp_path)
+    roles = {p["id"]: p["role"] for p in model["participants"]}
+    assert roles["broker"] == "MQTT broker" and roles["token"] == "PKCS#11 token"
+    assert roles["prov"] == "HTTPS service" and roles["spool"] == "directory" and roles["gw"] == "device under test"
+    labels = [s["label"] for s in model["steps"]]
+    for expected in ("MQTT session accepted", "TLS handshake rejected", "TLS HelloRetryRequest",
+                     "599", "connection refused", "CONNACK · Not authorized", "test sends SUBACK unprompted",
+                     "test fault: other", "test writes r-001…003.json", "custom.thing",
+                     "2 private keys in the token", "check failed: log event never",
+                     "test stops the broker", "broker stopped"):  # fmt: skip
+        assert any(expected in label for label in labels), expected
+    secret = next(s for s in model["steps"] if s["label"] == "created c.json")
+    assert "removed from the record: token" in secret["detail"]
+    request = next(s for s in model["steps"] if s["record"]["type"] == "http.request")
+    assert "as gw-001 (serial abcdef12…)" in request["detail"] and "CSR for gw-001" in request["detail"]
+    response = next(s for s in model["steps"] if s["label"] == "200 OK")
+    assert "certificate gw-001 from Gallery CA, valid 2 h" in response["detail"]
+    assert model["source"]["asserts"] == [1]
+    assert model["data_budgets"][0]["limits"] == {"total": 9}
+    assert "{{" not in sequence.render(model)
+    text = sequence.mermaid(model)
+    assert "s later" in text and "--x" in text and "-->>" in text
+
+
+def test_the_sequence_command_line(gallery, tmp_path, monkeypatch, capsys):
+    for fmt, name in (("html", "out.html"), ("mermaid", "out.mmd")):
+        monkeypatch.setattr(sys, "argv", ["sequence", str(gallery), "t42", "--format", fmt,
+                                          "--source-root", str(tmp_path), "-o", str(tmp_path / name)])  # fmt: skip
+        sequence.main()
+        assert (tmp_path / name).stat().st_size > 0
+    assert "steps" in capsys.readouterr().out
+
+    # Without -o, the file is named for its format.
+    monkeypatch.chdir(tmp_path)
+    for fmt, name in (("html", "sequence.html"), ("mermaid", "sequence.mmd")):
+        monkeypatch.setattr(sys, "argv", ["sequence", str(gallery), "t42", "--format", fmt])
+        sequence.main()
+        text = (tmp_path / name).read_text()
+        assert text.startswith("sequenceDiagram") if fmt == "mermaid" else "<title>" in text
+
+
+def test_body_and_certificate_descriptions():
+    assert sequence._duration(86400) == "1 d" and sequence._duration(7200) == "2 h"
+    assert sequence._duration(300) == "5 min" and sequence._duration(5) == "5 s"
+    assert sequence.describe_pem("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----") is None
+    assert sequence.describe_pem("-----BEGIN SOMETHING-----") is None
+    assert sequence.describe_body(None) == ("", "")
+    assert sequence.describe_body(b"\xff\xfe")[0] == "2 B binary"
+    assert sequence.describe_body(b"plain text") == ("", "plain text")
+    assert sequence.describe_body(b"[1, 2]")[0] == ""
+    summary, preview = sequence.describe_body(json.dumps({f"k{i}": "v" * 3000 for i in range(5)}).encode())
+    assert summary.count("=") == 4 and preview.endswith("…")
+    assert sequence.describe_body(("x" * (sequence.MAX_PREVIEW + 10)).encode())[1].endswith("…")
+    assert sequence.title_of("t.py::test_tour_of_a_gateway") == ("Tour of a sequence", "Tour of a gateway")
+    assert sequence._span("r-1-2.json", "r-3.json") == "r-1-2.json … r-3.json"
+    assert sequence._span("same-1", "same-1") == "same-1"
+    assert sequence.test_source("missing.py::test_x", sequence.TEMPLATE.parent) is None
+    assert sequence.test_source("sequence.py::not_there", sequence.TEMPLATE.parent) is None
+    assert sequence.mqtt_label("UNKNOWN", {}, None, 0) == ("UNKNOWN", "")
+
+
+def test_certificates_are_not_described_without_cryptography(monkeypatch):
+    issued = CertificateAuthority("CA").issue("gw-1")
+    assert sequence.describe_pem(issued.chain_pem.decode())
+    monkeypatch.setitem(sys.modules, "cryptography", None)  # as if it were not installed
+    assert sequence.describe_pem(issued.chain_pem.decode()) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields", "version", "expected"),
+    [
+        ("CONNECT", {"client_id": "d", "keep_alive": 60, "protocol_level": 4},
+         4, ("CONNECT · MQTT 3.1.1", "client 'd' · keep-alive 60 s")),
+        ("CONNECT", {"client_id": "d", "keep_alive": 5, "protocol_level": 5, "clean_start": True,
+                     "will": {"topic": "s", "qos": 1, "retain": False}, "username": ""},
+         5, ("CONNECT · MQTT 5.0", "client 'd' · keep-alive 5 s · clean start · will s QoS 1 · user ")),
+        ("PUBLISH", {"topic": "t", "qos": 0}, 5, ("PUBLISH t", "QoS 0 · 3 B")),
+        ("PUBLISH", {"topic": "t", "qos": 1, "packet_id": 9, "retain": True, "dup": True},
+         5, ("PUBLISH t", "QoS 1 · id 9 · retained · DUP · 3 B")),
+        ("PUBACK", {"packet_id": 9, "reason_code": 0}, 5, ("PUBACK id 9", "")),
+    ],
+)  # fmt: skip
+def test_mqtt_packets_are_labelled_with_what_matters(kind, fields, version, expected):
+    assert sequence.mqtt_label(kind, fields, version, 3) == expected
+
+
+# --- The multi-run reports -------------------------------------------------------
+
+
+def make_run(directory, name, label, outcomes: dict[str, tuple[str, str | None]], durations: dict[str, float]):
+    """One journal: each test has a call, an HTTP exchange, a log event and a
+    closed connection, with a wait between them."""
+    path = directory / f"{name}.db"
+    j = Journal(path)
+    j.set_metadata(label=label, dut="gateway")
+    times, extra = {}, 0.0
+    for test_id, (outcome, message) in outcomes.items():
+        if outcome == "missing":
+            continue
+        j.start_test(test_id)
+        first = j.append("lifecycle", "test.call_started")
+        j.append("lifecycle", "dut.started", channel="gw", attributes={"run": 1})
+        j.append("message", "http.request", channel="prov", direction="inbound",
+                 attributes={"method": "GET", "target": "/x"}, body=b'{"id": 1}')  # fmt: skip
+        j.append("message", "http.response", channel="prov", direction="outbound", attributes={"status": 200},
+                 body=b'{"id": 1}')  # fmt: skip
+        j.append("message", "log.event", channel="gw", direction="inbound", attributes={"event": "event_a"})
+        j.append("message", "mqtt.publish", channel="cloud", direction="outbound", attributes={"topic": "c"},
+                 body=b'{"command": "reboot"}')  # fmt: skip
+        j.append("lifecycle", "fault.hold", channel="link")
+        j.append("lifecycle", "file.write", channel="spool", attributes={"name": "r-001.json"})
+        j.append("lifecycle", "tcp.closed", channel="link", attributes={"bytes_to_server": 100, "bytes_to_client": 50})
+        last = j.append("lifecycle", "test.call_finished")
+        if outcome != "unfinished":
+            j.finish_test(outcome, message)
+        for seq in range(first.seq, last.seq + 1):
+            times[seq] = extra + (seq - first.seq) * 0.01 + (0.5 if seq == first.seq + 3 else 0)
+        extra += 10
+    j.close()
+    set_times(path, times)
+    with sqlite3.connect(path) as db:
+        for test_id, seconds in durations.items():
+            db.execute("UPDATE tests SET started_at = 1.8e9 - 1, finished_at = 1.8e9 - 1 + ? WHERE test_id = ?",
+                       (seconds, test_id))  # fmt: skip
+    return path
+
+
+@pytest.fixture
+def runs_dir(tmp_path):
+    directory = tmp_path / "runs"
+    directory.mkdir()
+    ids = [f"tests/t.py::test_t{n}_thing_{n}" for n in (1, 2, 3)] + ["tests/t.py::" + "test_" + "x" * 60]
+    passed = {i: ("passed", None) for i in ids}
+    make_run(directory, "none-0", "no bug", passed, {ids[0]: 1.0, ids[1]: 2.0})
+    make_run(directory, "none-1", "no bug",
+             {**passed, ids[2]: ("failed", "AssertionError: /tmp/abc/x 0xdeadbeef01 took 1.5 s")},
+             {ids[0]: 3.0, ids[1]: 2.1})  # fmt: skip
+    make_run(directory, "bug-a-0", "bug-a", {**passed, ids[0]: ("failed", "AssertionError: wrong 42"),
+                                             ids[1]: ("unfinished", None), ids[3]: ("missing", None)}, {})  # fmt: skip
+    same_failure = ("failed", "AssertionError: /tmp/abc/x 0xdeadbeef01 took 1.5 s")
+    make_run(directory, "bug-b-0", "bug-b", {**passed, ids[2]: same_failure}, {})
+    return directory
+
+
+def run_main(module, monkeypatch, capsys, *args) -> str:
+    monkeypatch.setattr(sys, "argv", [module.__name__, *map(str, args)])
+    module.main()
+    return capsys.readouterr().out
+
+
+def test_multi_run_reports_from_the_command_line(runs_dir, tmp_path, monkeypatch, capsys):
+    source = tmp_path / "dut.py"
+    source.write_text('log("event_a")\nlog("event_b")\nlog("event_a")\n')
+    latencies = tmp_path / "latencies.toml"
+    latencies.write_text("""
+[[latency]]
+name = "Request to response"
+from = { type = "http.request" }
+to = { type = "http.response", status = 200 }
+same = ["id"]
+[[latency]]
+name = "Never happens"
+from = { type = "dut.started" }
+to = { type = "log.event", event = "nope" }
+""")
+    out = tmp_path / "out.html"
+    assert "4 runs" in run_main(stability, monkeypatch, capsys, runs_dir, "-o", out)
+    page = out.read_text()
+    assert "flaky" in page and "also in clean runs" in page and "varies" in page
+    assert "4 runs" in run_main(timing, monkeypatch, capsys, runs_dir, "-o", out)
+    assert "4 runs" in run_main(performance, monkeypatch, capsys, runs_dir, "--latencies", latencies, "-o", out)
+    assert "Never happens" in out.read_text()
+    assert "4 runs" in run_main(coverage, monkeypatch, capsys, runs_dir, "--events-from", source, "-o", out)
+    assert "event_b" in out.read_text()
+    assert coverage.catalogue([source]) == ["event_a", "event_b"]
+
+
+def test_timing_without_usable_runs(tmp_path):
+    path = tmp_path / "none-0.db"
+    j = Journal(path)
+    j.start_test("t::test_x")
+    j.finish_test("passed")
+    j.close()
+    assert "No clean runs with test.call_* records" in timing.render(_dataset.load([path]))
+
+
+def test_dataset_and_page_helpers():
+    def rec(type, direction=None, body=None, **attributes):
+        return Record(seq=1, kind="message", type=type, wall_time=0, mono_time=0, channel="c",
+                      direction=direction, attributes=attributes, body=body)  # fmt: skip
+
+    assert _dataset.brief(rec("http.request", method="GET", target="/a")) == "GET /a"
+    assert _dataset.brief(rec("http.response", status=204)) == "HTTP 204"
+    assert _dataset.brief(rec("mqtt.publish", "outbound", topic="a/b")) == "publish …/b"
+    assert _dataset.brief(rec("mqtt.publish", "inbound", topic="a/b")) == "message …/b"
+    assert _dataset.brief(rec("log.event", event="e")) == "log e"
+    assert _dataset.brief(rec("log.text")) == "c log"
+    assert _dataset.brief(rec("file.created", name="r-12.json")) == "created r-*.json"
+    assert _dataset.brief(rec("test.section", title="x" * 40)).endswith("…")
+    assert _dataset.brief(rec("test.call_started")) == "test function start"
+    assert _dataset.brief(rec("other.thing")) == "other.thing"
+    assert _dataset.stimulus_label(rec("dut.started", run=2)) == "process restarted"
+    assert _dataset.stimulus_label(rec("http.response", status=200, cut_after=3)) == "HTTP 200 (cut short)"
+    assert _dataset.stimulus_label(rec("fault.connection_dropped")) == "HTTP connection dropped"
+    assert _dataset.stimulus_label(rec("fault.hold")) == "hold"
+    assert _dataset.stimulus_label(rec("mqtt.publish", "outbound", body=b"not json", topic="a")) == "publish …/a"
+    assert _dataset.stimulus_label(rec("file.write", name="a.json")) == "test writes a.json"
+    assert _dataset.stimulus_label(rec("log.event")) is None
+    assert _dataset.percentile([4.0], 95) == 4.0
+    assert _dataset.TestRun("t.py::test_t3_x", "passed", None, 0, 1).name == "T3 x"
+    assert _dataset.label_of(__import__("pathlib").Path("none-3.db")) == "no bug"
+    assert [_page.seconds(v) for v in (12, 1.5, 0.5, 0.005)] == ["12.0 s", "1.50 s", "500 ms", "5.0 ms"]
+    assert [_page.size(v) for v in (2e6, 20000, 1500, 10)] == ["2.0 MB", "20 kB", "1.5 kB", "10 B"]
+    assert _charts.bar(0, 0, 0, 10, "red", True) == ""
+    assert stability.signature(None) == "(no message)"
+    assert _db.text(None) is None and _db.text(b"\xff") is None
+
+
+def test_report_database_errors(tmp_path):
+    with pytest.raises(SystemExit, match="no such file"):
+        _db.connect(tmp_path / "missing.db")
+    path = tmp_path / "j.db"
+    j = Journal(path)
+    for name in ("t::test_one", "t::test_two"):
+        j.start_test(name)
+        j.finish_test("passed")
+    j.close()
+    db = _db.connect(path)
+    with pytest.raises(SystemExit, match="no test matches"):
+        _db.find_test(db, "three")
+    with pytest.raises(SystemExit, match="matches several tests"):
+        _db.find_test(db, "test_")
