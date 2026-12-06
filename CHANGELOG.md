@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Large firmware downloads and diagnostics uploads, and a warning for a
+request left unanswered by mistake.
+
 ### Added
 
 - **A warning for a request left unanswered by mistake (E-16).**
@@ -106,6 +111,7 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mmikki/tiny-test-harness/releases/tag/v0.1.0

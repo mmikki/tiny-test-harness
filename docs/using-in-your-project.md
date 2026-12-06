@@ -3,7 +3,7 @@
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
 [Podman](https://podman.io/docs/installation). Everything it shows was run
-against release 0.2.0.
+against release 0.3.0.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -13,7 +13,7 @@ seeing the sample gateway tested makes the steps below easier to follow.
 The harness tests a device **from the outside**, so your application needs
 no code from it. It needs three things:
 
-- **It runs where the tests run.** In 0.2.0, the harness starts the device
+- **It runs where the tests run.** In 0.3.0, the harness starts the device
   as a local process (`DutProcess`). A device on separate hardware, with a
   serial console, isn't supported yet (`docs/maintaining.md`, section 5).
 - **Its endpoints and trust can be configured.** The test starts the servers
@@ -40,7 +40,7 @@ RUN apt-get update \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 
 RUN pip install --no-cache-dir \
-    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.2.0" \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.3.0" \
     pytest paho-mqtt cryptography trustme
 
 WORKDIR /work
@@ -238,9 +238,8 @@ pattern is the same: an `HttpServer` fixture in place of the broker, and the
 test answers each request with `request.respond()`, as in
 `tests/test_telemetry_uploader.py`. Answer each request before waiting for
 the next one, because the client is usually still waiting for the answer.
-From the next release, the harness warns if you don't, and
-`request.leave_unanswered()` says that the silence is intended, for example
-to test a client's time limit.
+The harness warns if you don't. `request.leave_unanswered()` says that the
+silence is intended, for example to test a client's time limit.
 
 **Run it:**
 
@@ -304,7 +303,7 @@ in a browser). `docs/sequence-diagrams.md` explains how to read it.
 | Lost or delayed connections, refusals, data use | `TcpProxy` between the device and its server | T3, T7, T32 in `tests/sensor_gateway/` |
 | Single MQTT packets: lost acknowledgements, refusals, injected packets | `MqttProxy` in front of the broker | T23 to T29, T33, T34 |
 | HTTPS downloads, cut off and resumed, with client certificates | `HttpServer` with an `ssl_context` | T10 to T12, T35 |
-| Large firmware downloads and diagnostics uploads, 100 MB or more, also to a slow device (from the next release) | `HttpServer` | `tests/test_large_transfers.py` |
+| Large firmware downloads and diagnostics uploads, 100 MB or more, also to a slow device | `HttpServer` | `tests/test_large_transfers.py` |
 | Enrollment with a CA that signs the device's requests | `tiny_test_harness.pki` | T13 to T16 |
 | Files the device reads and writes | `Directory` | T1, T10 |
 | Keys in a PKCS#11 token | `tiny_test_harness.pkcs11` | T30, T31 |
