@@ -236,7 +236,11 @@ log("stopped")
  With an HTTP device, the
 pattern is the same: an `HttpServer` fixture in place of the broker, and the
 test answers each request with `request.respond()`, as in
-`tests/test_telemetry_uploader.py`.
+`tests/test_telemetry_uploader.py`. Answer each request before waiting for
+the next one, because the client is usually still waiting for the answer.
+From the next release, the harness warns if you don't, and
+`request.leave_unanswered()` says that the silence is intended, for example
+to test a client's time limit.
 
 **Run it:**
 

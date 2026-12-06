@@ -1,7 +1,7 @@
 from .channel import Channel
 from .checks import Step, expect_sequence, step
 from .files import Directory, FileChange
-from .http_server import Connection, HandshakeFailed, HttpServer, Request
+from .http_server import Connection, HandshakeFailed, HttpServer, Request, UnansweredRequestWarning
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .process import DutProcess, Exit, LogEvent
 from .tcp_proxy import TcpProxy
@@ -25,6 +25,7 @@ __all__ = [
     "Step",
     "TcpProxy",
     "Traffic",
+    "UnansweredRequestWarning",
     "expect_data_at_most",
     "expect_sequence",
     "format_timeline",

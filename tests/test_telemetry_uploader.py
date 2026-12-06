@@ -111,6 +111,7 @@ def test_gives_up_on_a_server_that_does_not_answer(http_server1, spool, uploader
     # The server accepts the request and never answers. Without a time limit,
     # the uploader would wait forever and never send anything again.
     unanswered = http_server1.wait_for_http_request()
+    unanswered.leave_unanswered()
     retry = http_server1.wait_for_http_request(timeout=UPLOADER_TIMEOUT + 2)
     waited = retry.record.mono_time - unanswered.record.mono_time
     assert UPLOADER_TIMEOUT <= waited <= UPLOADER_TIMEOUT + 1, waited

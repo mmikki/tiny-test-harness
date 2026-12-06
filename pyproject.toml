@@ -45,6 +45,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-p", "pytester"]
+# A request left unanswered by mistake makes tests pass by luck (E-16).
+filterwarnings = ["error::tiny_test_harness.UnansweredRequestWarning"]
 
 # Coverage of the harness by its own tests (docs/maintaining.md, section 2).
 # scripts/coverage.sh runs them and checks each module.
