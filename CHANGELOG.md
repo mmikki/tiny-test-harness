@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Breaking
+
+- **`MqttClient.wait_for_publish()` keeps a position for each topic
+  filter.** A wait on one topic no longer skips messages on other topics,
+  so a test can follow a device's status and its telemetry separately. A
+  test that relied on the skipping can now get an earlier message on the
+  other topic. `expect_no_publish()` still counts every message after the
+  latest one returned, whatever its topic.
+
 ## [0.1.0] - 2026-12-06
 
 The first release.

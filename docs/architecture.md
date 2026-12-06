@@ -163,6 +163,9 @@ channel's position for that kind of wait, then moves the position to it.
 - A wait skips records that do not match, and will not return them later. Tests
   must therefore wait for things in the order they expect them. Skipped records
   stay in the journal, so searches can still find them.
+- The MQTT client's `wait_for_publish()` keeps a position for each topic
+  filter, because a device's topics are independent streams: waiting for
+  telemetry must not skip the statuses that arrived before it (E-14).
 - A wait returns an object for the record. It gives access to the record's
   fields and to any follow-up actions, such as `respond()` for an HTTP request.
 - Failures that a test expects have their own waits, such as
