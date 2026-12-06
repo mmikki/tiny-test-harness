@@ -1,7 +1,8 @@
 # Requirements
 
-Status: draft for review. Requirements with origin **R** have been decided.
-The others are proposals.
+Status: reviewed. The project owner accepted every requirement on
+2026-12-06 (decision D-4 in `docs/productization.md`). The *Status* and
+*Evidence* columns show what release 0.1.0 meets.
 
 See [architecture.md](architecture.md) for a design that could meet these
 requirements.
@@ -41,8 +42,9 @@ assumption before we build the harness.
 - Other protocols in the first version, such as CoAP or Bluetooth. CH-6 keeps
   the option open.
 - Automatic responses. Tests decide every response (CH-7).
-- MQTT server mode, where the harness acts as the broker and can record and
-  control every packet. The first version uses a standard broker (MQTT-7).
+- An MQTT broker of our own. Mosquitto provides the broker's behaviour
+  (MQTT-7). A recording proxy in front of it shows and controls every packet
+  (MQTT-3, MQTT-6), and a scripted MQTT server may follow (MQTT-12).
 
 ## 2. Terms
 
@@ -58,6 +60,8 @@ assumption before we build the harness.
 | Expectation | A check that matching records do, or do not, appear in the journal. |
 | Log contract | A versioned definition of the structured log events that tests may rely on. |
 | Test result | A test's outcome: passed, failed, inconclusive, error or skipped. |
+| Client mode | The DUT and the harness are both clients of a standard MQTT broker. The harness sees the messages the DUT publishes. |
+| Proxy mode | A recording MQTT proxy sits between the DUT and the broker. It ends TLS, records every MQTT packet, and lets the test hold, drop, replace, answer or inject packets. |
 
 Directions are from the harness's point of view. **Inbound** is from the DUT to
 the harness, and **outbound** is from the harness to the DUT. An outbound
@@ -81,77 +85,105 @@ for the product's design.
 
 - **B**: stated in, or directly follows from, the original project brief.
 - **P**: proposed while drafting, and needs explicit review.
-- **R**: decided by the project owner when reviewing the drafts.
+- **R**: decided by the project owner when reviewing the drafts, or added
+  later at the owner's request.
 
-All priorities are proposals, including those for requirements from the brief.
-IDs are permanent. If a requirement is dropped, its ID is not reused.
+The owner accepted every requirement and priority in the review of
+2026-12-06, whatever its origin. IDs are permanent. If a requirement is
+dropped, its ID is not reused.
+
+**Status**, for release 0.1.0
+
+- **done**: implemented, with the evidence given.
+- **partial**: some of it is implemented. The cell says what is missing.
+- **planned**: not implemented yet.
+- **unmeasured**: a quality requirement that has not been measured yet.
+
+**Evidence** names the harness's tests, in `tests/`, and the sample
+gateway's scenarios (T1 to T31, `docs/reference-app.md`, section 6), whose
+tests are in `tests/sensor_gateway/`.
 
 ## 4. Functional requirements
 
 ### 4.1 Devices
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| DEV-1 | M | B | When the DUT is a client, the harness provides the endpoint it connects to. |
-| DEV-2 | S | B | When the DUT is a server, the harness connects to it as a client. |
-| DEV-3 | M | P | The DUT needs no harness-specific code. The endpoint address, credentials and trusted certificates are set through the product's normal configuration. Structured log checks need firmware that implements a log contract, but the other channels work without one. |
-| DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. |
-| DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. |
-| DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. |
-| DEV-7 | M | P | Every record from or about a DUT identifies that DUT. The first version needs to support only one DUT per test. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| DEV-1 | M | B | When the DUT is a client, the harness provides the endpoint it connects to. | done | `test_harness.py`, `test_mqtt.py`, `test_mqtt_proxy.py`; T1 to T31 |
+| DEV-2 | S | B | When the DUT is a server, the harness connects to it as a client. | planned |  |
+| DEV-3 | M | P | The DUT needs no harness-specific code. The endpoint address, credentials and trusted certificates are set through the product's normal configuration. Structured log checks need firmware that implements a log contract, but the other channels work without one. | done | The sample gateway is configured only through its own settings: T1 to T31 |
+| DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. | planned | The DUT adapter is left out for now (D-9). |
+| DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. | partial | `DutProcess` starts, stops and kills a local process, and records each action: `test_channels.py`, T17. No replaceable adapter yet. |
+| DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. | planned |  |
+| DEV-7 | M | P | Every record from or about a DUT identifies that DUT. The first version needs to support only one DUT per test. | partial | One DUT per test. The run's metadata names the DUT, but records have no DUT field: `test_harness.py` |
 
 ### 4.2 All channels
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| CH-1 | M | B | Protocol messages and logs share common record fields and the same expectation behaviour. Protocol-specific fields are still available. |
-| CH-2 | M | P | A channel declares whether it can send, receive or both. Trying to send on a receive-only channel gives a clear error. |
-| CH-3 | M | P | A record keeps the original message bytes, as far as the protocol layer exposes them, alongside any decoded form. Data that cannot be decoded is still recorded, along with the error. REC-9 and REC-10 define the exceptions. |
-| CH-4 | M | B | Tests can send and check structured JSON payloads. Other formats, such as CBOR and Protocol Buffers, can be added as plug-ins. |
-| CH-5 | S | B | Payloads can be validated against a schema, starting with JSON Schema. Tests can deliberately send payloads that break the schema. |
-| CH-6 | S | P | A new channel type can be added without changing the core or the database schema. |
-| CH-7 | M | R | Tests control every response and action of the harness. The harness never answers the DUT on its own. In MQTT client mode, the broker answers the DUT instead (MQTT-7). |
-| CH-8 | M | R | All channels work the same way. A test waits for the next matching record on a channel, and each test action is recorded before it takes effect. A wait returns an object that gives access to the record and to any follow-up actions, such as responding to a request. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| CH-1 | M | B | Protocol messages and logs share common record fields and the same expectation behaviour. Protocol-specific fields are still available. | done | `test_harness.py`, `test_channels.py` |
+| CH-2 | M | P | A channel declares whether it can send, receive or both. Trying to send on a receive-only channel gives a clear error. | partial | A receive-only channel has no send methods, but channels don't declare what they can do. |
+| CH-3 | M | P | A record keeps the original message bytes, as far as the protocol layer exposes them, alongside any decoded form. Data that cannot be decoded is still recorded, along with the error. REC-9 and REC-10 define the exceptions. | partial | Bytes are kept for MQTT packets in proxy mode, HTTP bodies and file contents; undecodable MQTT packets and log lines are recorded: `test_mqtt_codec.py`, `test_channels.py`. Client mode keeps the payload, not the packet. |
+| CH-4 | M | B | Tests can send and check structured JSON payloads. Other formats, such as CBOR and Protocol Buffers, can be added as plug-ins. | partial | JSON: `test_harness.py`, T8. No plug-ins for other formats. |
+| CH-5 | S | B | Payloads can be validated against a schema, starting with JSON Schema. Tests can deliberately send payloads that break the schema. | planned |  |
+| CH-6 | S | P | A new channel type can be added without changing the core or the database schema. | done | The MQTT proxy and the PKCS#11 token were added without changing the core or the database schema. |
+| CH-7 | M | R | Tests control every response and action of the harness. The harness never answers the DUT on its own. In MQTT client mode, the broker answers the DUT instead (MQTT-7). In proxy mode, the broker answers unless the test intercepts the packet (MQTT-6). | done | `test_harness.py`, `test_mqtt_proxy.py` |
+| CH-8 | M | R | All channels work the same way. A test waits for the next matching record on a channel, and each test action is recorded before it takes effect. A wait returns an object that gives access to the record and to any follow-up actions, such as responding to a request. | done | `test_harness.py`, `test_channels.py` |
 
 ### 4.3 MQTT
 
-The first version uses **client mode**. The DUT and the harness are both
-clients of a standard broker, such as Mosquitto. This is enough to check what
-the DUT publishes, and when. **Server mode**, where the harness acts as the
-broker, is needed to verify how the DUT uses the protocol itself. It is out of
-scope for now.
+The harness has two MQTT modes, and a test can use both at once.
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| MQTT-1 | M | B | Support MQTT 3.1.1 over TCP and TLS. |
-| MQTT-2 | S | P | Support MQTT 5.0 over TCP and TLS. |
-| MQTT-3 | S | P | In server mode, record all control packets in both directions, not just published messages. This includes connection parameters, the will, subscriptions, acknowledgements and keep-alive packets. |
-| MQTT-4 | M | B | Send messages to the DUT with a chosen topic, payload, QoS and retain flag. The broker's normal delivery rules apply, so the packet the DUT receives may have a different QoS or retain flag. |
-| MQTT-5 | M | P | Follow the MQTT rules for sessions, retained messages and wills, including across reconnects. Each test starts from a known broker state unless it asks to keep the existing state. |
-| MQTT-6 | S | P | In server mode, tests can refuse or drop a connection, and delay or withhold acknowledgements. |
-| MQTT-7 | M | R | In client mode, the harness starts a standard broker for the DUT and connects to it as a client. It records every message published on the topics that tests watch. Tests wait for published messages and check their topic, payload, QoS, retain flag and timing. |
-| MQTT-8 | S | P | In client mode, record the broker's log, so that connections, disconnections and TLS failures that the harness cannot see directly are still in the journal. |
+- **Client mode** (MQTT-7): the DUT and the harness are both clients of a
+  standard broker, Mosquitto. This is enough to check what the DUT
+  publishes, and when.
+- **Proxy mode** (MQTT-3, MQTT-6, MQTT-11): a recording proxy between the
+  DUT and the broker shows how the DUT uses the protocol itself: its
+  CONNECT, MQTT version, subscriptions, acknowledgements and keep-alives.
+  The test can also change what the broker answers. A mature broker still
+  provides sessions, retained messages and wills.
+
+A **scripted server** (MQTT-12), where the test decides every answer and no
+broker runs, is not needed yet. `docs/architecture.md`, section 5.1, says
+when to revisit it.
+
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| MQTT-1 | M | B | Support MQTT 3.1.1 over TCP and TLS. | done | `test_mqtt.py`, `test_mqtt_proxy.py` (both versions) |
+| MQTT-2 | S | P | Support MQTT 5.0 over TCP and TLS. | done | `test_mqtt_codec.py`, `test_mqtt_proxy.py`; the gateway uses 5.0: T22 |
+| MQTT-3 | S | P | In proxy mode, record all control packets in both directions, not just published messages. This includes connection parameters, the will, subscriptions, acknowledgements and keep-alive packets. | done | `test_mqtt_proxy.py`; T22 |
+| MQTT-4 | M | B | Send messages to the DUT with a chosen topic, payload, QoS and retain flag. The broker's normal delivery rules apply, so the packet the DUT receives may have a different QoS or retain flag. | done | `test_mqtt.py`; T8, T9 |
+| MQTT-5 | M | P | Follow the MQTT rules for sessions, retained messages and wills, including across reconnects. Each test starts from a known broker state unless it asks to keep the existing state. | done | `test_mqtt.py`; T3 (broker restart), T5 (retained status and will) |
+| MQTT-6 | S | P | In proxy mode, tests can refuse or drop a connection; delay, withhold or replace acknowledgements; answer a packet in place of the other side; and inject packets that either side could send, such as a DISCONNECT from the server. | done | `test_mqtt_proxy.py`, `test_proxy_edges.py`; T23 to T29 |
+| MQTT-7 | M | R | In client mode, the harness starts a standard broker for the DUT and connects to it as a client. It records every message published on the topics that tests watch. Tests wait for published messages and check their topic, payload, QoS, retain flag and timing. | done | `test_mqtt.py`; T1 to T12 |
+| MQTT-8 | S | P | In client mode, record the broker's log, so that connections, disconnections and TLS failures that the harness cannot see directly are still in the journal. | done | `test_mqtt.py`; T6 |
+| MQTT-9 | S | R | Decode MQTT 3.1.1 and 5.0 permissively. A packet that breaks the protocol is recorded with a list of its violations, not rejected, and bytes that cannot be decoded are recorded as they are. | done | `test_mqtt_codec.py`, `test_codec_edges.py`, checked against paho-mqtt, Mosquitto and the independent codec mqtt5 |
+| MQTT-10 | S | R | Tests can encode packets with any field values, including invalid flags, lengths and properties, to test how the DUT handles them. | done | `test_codec_edges.py`, `test_mqtt_proxy.py` |
+| MQTT-11 | S | R | In proxy mode, TLS ends at the proxy. The proxy checks and records the DUT's client certificate, and connects to the broker with a certificate for the same identity, so the broker's access rules still apply. Passwords are never recorded. | done | `test_mqtt_proxy.py`; T22 |
+| MQTT-12 | C | R | A scripted MQTT server, without a broker, where the test decides every answer. Needed for enhanced authentication, sessions whose state the test defines entirely, or running where Mosquitto isn't available. | planned | Not now: `docs/architecture.md`, section 5.1 |
 
 ### 4.4 HTTP
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| HTTP-1 | M | B, R | Provide an HTTP/1.1 server over TCP and TLS. The test decides how to handle each request, for example by responding or dropping the connection. Requests still unanswered when the test ends are recorded as unanswered, and their connections are closed. |
-| HTTP-2 | S | B | Send HTTP/1.1 requests to a server DUT, over TCP and TLS. |
-| HTTP-3 | M | P | Record the method, target, status, headers and body, and link each response to its request. |
-| HTTP-4 | S | P | Support the transfers typically used for firmware downloads, including large bodies, chunked encoding and range requests. |
-| HTTP-5 | S | P | Tests can delay or truncate a response, or drop the connection. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| HTTP-1 | M | B, R | Provide an HTTP/1.1 server over TCP and TLS. The test decides how to handle each request, for example by responding or dropping the connection. Requests still unanswered when the test ends are recorded as unanswered, and their connections are closed. | done | `test_harness.py`, `test_http_edges.py`; T10, T13 |
+| HTTP-2 | S | B | Send HTTP/1.1 requests to a server DUT, over TCP and TLS. | planned |  |
+| HTTP-3 | M | P | Record the method, target, status, headers and body, and link each response to its request. | done | `test_harness.py`, `test_http_edges.py` |
+| HTTP-4 | S | P | Support the transfers typically used for firmware downloads, including large bodies, chunked encoding and range requests. | partial | Large bodies and range requests: T10, T11. No chunked encoding. |
+| HTTP-5 | S | P | Tests can delay or truncate a response, or drop the connection. | done | Truncating with `cut_after` and dropping the connection: `test_http_edges.py`, T11. A test delays a response by waiting before it responds. |
 
 ### 4.5 TLS
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| TLS-1 | M | B | Support TLS 1.2 and 1.3 for MQTT and HTTP. |
-| TLS-2 | M | P | Support mutual TLS, where the client also presents a certificate. |
-| TLS-3 | M | P | Use supplied certificates or generate test ones. Generated server certificates can be valid, expired, not yet valid, issued for the wrong host, or signed by an untrusted CA. |
-| TLS-4 | M | P | Record the result of each handshake. On success, include the TLS version and cipher suite, plus the requested server name (SNI) and peer certificate if available. On failure, include the error seen by the harness. |
-| TLS-5 | S | P | Tests can restrict the TLS versions and cipher suites on offer. |
-| TLS-6 | C | P | Support pre-shared keys (PSK). |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| TLS-1 | M | B | Support TLS 1.2 and 1.3 for MQTT and HTTP. | done | T21: TLS 1.3 servers, and a server limited to TLS 1.2 |
+| TLS-2 | M | P | Support mutual TLS, where the client also presents a certificate. | done | `test_harness.py` (`test_client_certificate_is_recorded`), `test_mqtt_proxy.py` |
+| TLS-3 | M | P | Use supplied certificates or generate test ones. Generated server certificates can be valid, expired, not yet valid, issued for the wrong host, or signed by an untrusted CA. | partial | Valid, wrong-host and untrusted-CA certificates: T6. Short-lived ones expire during a test: T15. No ready-made expired or not-yet-valid certificates. |
+| TLS-4 | M | P | Record the result of each handshake. On success, include the TLS version and cipher suite, plus the requested server name (SNI) and peer certificate if available. On failure, include the error seen by the harness. | done | `test_harness.py`, `test_tls_hello.py`; T21 |
+| TLS-5 | S | P | Tests can restrict the TLS versions and cipher suites on offer. | done | Tests give the servers their own TLS settings: T21 |
+| TLS-6 | C | P | Support pre-shared keys (PSK). | planned |  |
+| TLS-7 | S | R | Record what each TLS client offers in its ClientHello: versions, cipher suites, groups, signature algorithms, server name and ALPN. Where the harness forwards the handshake, also record what the server chose in its ServerHello. | done | `test_tls_hello.py`; T21 |
+| TLS-8 | S | R | Tests can keep the DUT's private keys in a PKCS#11 token. The harness sets up a software token, imports keys into it, and records the token's objects, so a test can check that a key was generated in the token and cannot be extracted. | done | `test_pkcs11.py`, `test_tls_pkcs11_edges.py`; T30, T31 |
 
 When a DUT rejects a certificate, the harness may see only a generic TLS alert
 or a closed connection. A test that checks the *reason* for the rejection
@@ -159,7 +191,9 @@ usually needs a log event from the DUT as well. Tests that depend on
 certificate dates also need the DUT's clock to be in a known state.
 
 In MQTT client mode, the DUT's TLS handshakes are with the broker, so the
-harness sees them only through the broker's log (MQTT-8).
+harness sees them only through the broker's log (MQTT-8). A TCP proxy in
+front of the broker records the ClientHello and the ServerHello (TLS-7),
+and in proxy mode the handshake itself ends at the harness (MQTT-11).
 
 ### 4.6 Logs
 
@@ -170,16 +204,16 @@ may differ from what it did. Where possible, tests should check behaviour
 through the protocol and use logs for internal state that cannot be seen any
 other way.
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| LOG-1 | M | P | Receive logs from a serial port and from the output of a simulated DUT process. |
-| LOG-2 | S | P | Other log sources, such as RTT, UDP syslog or an MQTT topic, can be added as plug-ins. |
-| LOG-3 | M | B | Support structured log events with a stable event name or ID, severity, source module and typed fields. A device timestamp and sequence number are optional. |
-| LOG-4 | M | B | A log contract defines each event and its fields. It is machine-readable, versioned, and usable without the harness. |
-| LOG-5 | M | B | Check structured logs against the contract. Contract violations are reported separately from decoding errors. Whether violations fail the test is configurable. |
-| LOG-6 | M | P | Bootloader output, plain text, partial lines and corrupt data are recorded without stopping log capture. The decoder recovers at the next valid entry. |
-| LOG-7 | S | P | If logs have sequence numbers, detect gaps. If a gap could hide a matching log event, a check that the event did *not* occur is inconclusive and does not pass. |
-| LOG-8 | S | P | Framing and decoding can be replaced independently, so that binary log formats can be supported. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| LOG-1 | M | P | Receive logs from a serial port and from the output of a simulated DUT process. | partial | The output of a DUT process: `test_channels.py`. No serial port yet. |
+| LOG-2 | S | P | Other log sources, such as RTT, UDP syslog or an MQTT topic, can be added as plug-ins. | planned |  |
+| LOG-3 | M | B | Support structured log events with a stable event name or ID, severity, source module and typed fields. A device timestamp and sequence number are optional. | partial | JSON events with a name and typed fields: `test_channels.py`, T1 to T31. Severity and source module are not required. |
+| LOG-4 | M | B | A log contract defines each event and its fields. It is machine-readable, versioned, and usable without the harness. | planned | Planned for 0.3.0. The gateway's contract is a table in `docs/reference-app.md`. |
+| LOG-5 | M | B | Check structured logs against the contract. Contract violations are reported separately from decoding errors. Whether violations fail the test is configurable. | planned | Today, each line must only be a JSON object with an event name: `test_channels.py` |
+| LOG-6 | M | P | Bootloader output, plain text, partial lines and corrupt data are recorded without stopping log capture. The decoder recovers at the next valid entry. | partial | Lines that aren't events are recorded as `log.invalid`, and capture continues, but they fail the test: `test_channels.py` |
+| LOG-7 | S | P | If logs have sequence numbers, detect gaps. If a gap could hide a matching log event, a check that the event did *not* occur is inconclusive and does not pass. | planned |  |
+| LOG-8 | S | P | Framing and decoding can be replaced independently, so that binary log formats can be supported. | planned |  |
 
 Only events in the contract are a stable interface for tests. Other log text
 may change at any time and is recorded for diagnosis.
@@ -190,29 +224,31 @@ Applications often exchange data with other applications through files. The
 harness treats a directory like any other channel. Tests act as the other
 application, and the harness records what happens to the files.
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| FILE-1 | M | R | Watch directories, and record each matching file that is created, modified or deleted, with its content at that time. REC-10 limits the size. |
-| FILE-2 | M | R | Tests can create, replace and delete files as another application would, including by writing a temporary file and renaming it. Each action is recorded before it takes effect. |
-| FILE-3 | M | P | The time to detect a change is documented. A change that is undone before the next check may be missed, such as a file that is created and then deleted. |
-| FILE-4 | S | P | Watch and change files on a DUT that runs on separate hardware, for example over SSH. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| FILE-1 | M | R | Watch directories, and record each matching file that is created, modified or deleted, with its content at that time. REC-10 limits the size. | done | `test_harness.py`, `test_channels.py`; T1, T10 |
+| FILE-2 | M | R | Tests can create, replace and delete files as another application would, including by writing a temporary file and renaming it. Each action is recorded before it takes effect. | done | `test_harness.py`; T1 to T4 |
+| FILE-3 | M | P | The time to detect a change is documented. A change that is undone before the next check may be missed, such as a file that is created and then deleted. | done | The module documentation of `tiny_test_harness.files`; `test_channels.py` |
+| FILE-4 | S | P | Watch and change files on a DUT that runs on separate hardware, for example over SSH. | planned |  |
 
 The harness cannot tell who changed a file, so it records the effects of the
 tests' own actions as well.
 
 ### 4.8 Expectations
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| EXP-1 | M | B | Wait up to a time limit for a record that matches given fields or a custom condition. Conditions can use values from earlier records, such as a request ID. |
-| EXP-2 | M | P | Check that no matching record appears during a time window. |
-| EXP-3 | M | P | Every expectation has a defined starting point in the journal, so a message that arrives before the test starts waiting is not missed. By default, this is the start of the test. |
-| EXP-4 | M | P | Matching a record does not remove it or hide it from other expectations. |
-| EXP-5 | S | P | Check the order of records within or across channels. Checks across channels use a stated timing tolerance. If the records are too close together to establish their order, the result is inconclusive. |
-| EXP-6 | M | P | A failed expectation shows what was expected, the time window, the closest non-matching records and the surrounding timeline. |
-| EXP-7 | M | R | A test can wait for the next matching record on a channel (CH-8). The time limit of such a wait starts when the test calls it. |
-| EXP-8 | M | P | Failures that a test expects, such as a failed TLS handshake, have their own waits. A test never needs to catch a failed expectation in order to pass. |
-| EXP-9 | S | R | Tests can require that the next record on a channel matches without skipping any, and can check how many matching records occurred during a period. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| EXP-1 | M | B | Wait up to a time limit for a record that matches given fields or a custom condition. Conditions can use values from earlier records, such as a request ID. | done | `test_harness.py`, `test_channels.py` |
+| EXP-2 | M | P | Check that no matching record appears during a time window. | done | `test_channels.py`, `test_mqtt_proxy.py`; T6 |
+| EXP-3 | M | P | Every expectation has a defined starting point in the journal, so a message that arrives before the test starts waiting is not missed. By default, this is the start of the test. | done | `test_harness.py` (`test_finds_events_that_happened_before_the_wait`) |
+| EXP-4 | M | P | Matching a record does not remove it or hide it from other expectations. | done | `test_harness.py` |
+| EXP-5 | S | P | Check the order of records within or across channels. Checks across channels use a stated timing tolerance. If the records are too close together to establish their order, the result is inconclusive. | partial | Order across channels: EXP-10. No timing tolerance or inconclusive result yet. |
+| EXP-6 | M | P | A failed expectation shows what was expected, the time window, the closest non-matching records and the surrounding timeline. | partial | A failure shows what was expected, the time limit and the latest records: `test_harness.py` (`test_timeout_shows_the_timeline`). It doesn't pick out the closest non-matching records. |
+| EXP-7 | M | R | A test can wait for the next matching record on a channel (CH-8). The time limit of such a wait starts when the test calls it. | done | `test_harness.py` |
+| EXP-8 | M | P | Failures that a test expects, such as a failed TLS handshake, have their own waits. A test never needs to catch a failed expectation in order to pass. | done | `test_harness.py`, for example `wait_for_handshake_failure()`; T6, T21 |
+| EXP-9 | S | R | Tests can require that the next record on a channel matches without skipping any, and can check how many matching records occurred during a period. | partial | Counting changes and packets: `test_channels.py`, `test_mqtt_proxy.py`. No general "next without skipping" wait. |
+| EXP-10 | S | R | Check that records happen in a given order, each within a time limit of the one before, and all within a total time limit. A failure shows how far the sequence got. | done | `test_checks.py`; the tour |
+| EXP-11 | S | R | Check that the data on a connection, in each direction, stays within a stated budget. | done | `test_channels.py`, `test_channel_edges.py`; the tour |
 
 An inconclusive result does not pass the test. It is reported separately from a
 failed expectation (see RUN-4).
@@ -225,46 +261,47 @@ much more attention to what tests can verify (EXP-2, EXP-9).
 
 ### 4.9 Recording and storage
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| REC-1 | M | B, R | Store everything that happens on a configured channel, whether or not a test checks it. This includes every message, connection attempt, TLS handshake, file change and test action. REC-8 to REC-10 define the limits. |
-| REC-2 | M | P | Each record has a sequence number unique within its run, a wall-clock time and a monotonic time. Where they apply, it also has a channel, direction, connection, DUT and test. |
-| REC-3 | M | P | Also store lifecycle events and expectation results. Each result refers to the records it relied on. |
-| REC-4 | M | P | Store what is needed to interpret a run: the firmware, harness and test versions, the log contract version if used, and the configuration without secrets. Unknown values are stored as unknown. |
-| REC-5 | M | B | SQLite is the default database and needs no separate server. |
-| REC-6 | S | B | PostgreSQL can be used without changing any tests. It supports several harness processes writing to one database at the same time. |
-| REC-7 | M | P | If a record cannot be stored, the affected run ends with an error. It must never be reported as passed. |
-| REC-8 | M | P | If the harness process crashes, it loses at most the last second of records. An unfinished run can be recognised as incomplete. |
-| REC-9 | M | P | Remove configured secrets, such as passwords, tokens and authorization headers, before storage. This covers the original bytes, decoded data and error text. Records show where data was removed. Generated private keys are never stored in the database. |
-| REC-10 | S | P | Bodies are stored in full by default. If a size limit is configured, a longer body is shortened and stored with its original size and hash, and is marked as truncated. If REC-9 applies to the body, the size and hash are calculated after secrets are removed. |
-| REC-11 | S | P | Query records by run, test, channel, time and common fields, and export a run as JSON Lines. |
-| REC-12 | M | P | The database schema is versioned. Upgrades preserve existing data, and an unsupported version gives a clear error. |
-| REC-13 | S | P | Old runs can be deleted according to a retention policy. |
-| REC-14 | M | R | Store each test's result: its outcome, start and end times, and why it did not pass. Results and records can be queried together, for example to list every failed test in a run with its records. A test that never finished can be recognised. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| REC-1 | M | B, R | Store everything that happens on a configured channel, whether or not a test checks it. This includes every message, connection attempt, TLS handshake, file change and test action. REC-8 to REC-10 define the limits. | done | `test_harness.py`, `test_channels.py`, `test_mqtt_proxy.py` |
+| REC-2 | M | P | Each record has a sequence number unique within its run, a wall-clock time and a monotonic time. Where they apply, it also has a channel, direction, connection, DUT and test. | partial | Sequence number, both times, channel, direction, connection and test: `test_harness.py`. No DUT field (DEV-7). |
+| REC-3 | M | P | Also store lifecycle events and expectation results. Each result refers to the records it relied on. | done | `test_checks.py`, `test_harness.py` |
+| REC-4 | M | P | Store what is needed to interpret a run: the firmware, harness and test versions, the log contract version if used, and the configuration without secrets. Unknown values are stored as unknown. | partial | Label, DUT and its version, injected bugs, branch, commit and host: `test_harness.py` (`test_run_metadata_is_stored_and_merged`). The configuration isn't stored. |
+| REC-5 | M | B | SQLite is the default database and needs no separate server. | done | `test_harness.py` |
+| REC-6 | S | B | PostgreSQL can be used without changing any tests. It supports several harness processes writing to one database at the same time. | planned | SQLite only in 0.x (D-10). |
+| REC-7 | M | P | If a record cannot be stored, the affected run ends with an error. It must never be reported as passed. | done | `test_harness.py` (`test_storage_failure_is_reported_and_run_stays_incomplete`) |
+| REC-8 | M | P | If the harness process crashes, it loses at most the last second of records. An unfinished run can be recognised as incomplete. | done | Each record is committed before a test can see it: `test_harness.py` (`test_records_are_in_the_database_when_a_wait_returns`). Unfinished runs show as incomplete: `test_cli_and_plugin.py` |
+| REC-9 | M | P | Remove configured secrets, such as passwords, tokens and authorization headers, before storage. This covers the original bytes, decoded data and error text. Records show where data was removed. Generated private keys are never stored in the database. | done | `test_harness.py` (`test_private_keys_and_configured_secrets_are_not_stored`), `test_mqtt_proxy.py` (`test_a_password_is_never_recorded`) |
+| REC-10 | S | P | Bodies are stored in full by default. If a size limit is configured, a longer body is shortened and stored with its original size and hash, and is marked as truncated. If REC-9 applies to the body, the size and hash are calculated after secrets are removed. | partial | File contents only: `test_channel_edges.py` |
+| REC-11 | S | P | Query records by run, test, channel, time and common fields, and export a run as JSON Lines. | partial | `python -m tiny_test_harness` shows a run's tests, outcomes and records: `test_cli_and_plugin.py`. No JSON Lines export. |
+| REC-12 | M | P | The database schema is versioned. Upgrades preserve existing data, and an unsupported version gives a clear error. | done | `test_harness.py` (`test_upgrades_a_version_1_database`, `test_rejects_unknown_schema_version`) |
+| REC-13 | S | P | Old runs can be deleted according to a retention policy. | planned |  |
+| REC-14 | M | R | Store each test's result: its outcome, start and end times, and why it did not pass. Results and records can be queried together, for example to list every failed test in a run with its records. A test that never finished can be recognised. | done | `test_harness.py` (`test_plugin_stores_test_outcomes`), `test_cli_and_plugin.py` |
 
 ### 4.10 Running tests
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| RUN-1 | M | B | Tests are written in Python. |
-| RUN-2 | M | P | Work with pytest for finding tests, managing setup and reporting results. The core does not depend on pytest. |
-| RUN-3 | M | P | Run unattended in CI and produce a JUnit XML report. |
-| RUN-4 | M | P | Reports distinguish failed expectations, inconclusive results and harness or environment errors, such as a missing serial port. A failure is classified by its cause, not by when it is detected. For example, a DUT crash found while cleaning up after a test is a failure. |
-| RUN-5 | M | P | Run on Linux. Other operating systems can be considered later. |
-| RUN-6 | S | P | Independent harness processes can run on one computer without conflicting over ports, broker state or DUTs. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| RUN-1 | M | B | Tests are written in Python. | done | Every test |
+| RUN-2 | M | P | Work with pytest for finding tests, managing setup and reporting results. The core does not depend on pytest. | done | Only `pytest_plugin.py` imports pytest. |
+| RUN-3 | M | P | Run unattended in CI and produce a JUnit XML report. | done | pytest's `--junitxml`; CI runs unattended (`.github/workflows/ci.yml`) |
+| RUN-4 | M | P | Reports distinguish failed expectations, inconclusive results and harness or environment errors, such as a missing serial port. A failure is classified by its cause, not by when it is detected. For example, a DUT crash found while cleaning up after a test is a failure. | partial | Failures and harness errors are separate, and a DUT crash found in cleanup is a failure: `test_harness.py` (`test_plugin_stores_test_outcomes`). No inconclusive outcome yet. |
+| RUN-5 | M | P | Run on Linux. Other operating systems can be considered later. | done | CI on Linux |
+| RUN-6 | S | P | Independent harness processes can run on one computer without conflicting over ports, broker state or DUTs. | partial | The bug matrix runs 6 suites at once (`scripts/bug_matrix.py --jobs`). Mosquitto's port is chosen just before it starts, so two processes could rarely pick the same one. |
+| RUN-7 | C | R | Make reports from journals, for people: sequence diagrams of a test's traffic, timing and latency, stability across runs, and which behaviour of the DUT the tests saw. They are experimental until 1.0.0. | partial | Experimental: `test_reports.py`, `test_report_edges.py` |
 
 ## 5. Quality requirements
 
 The numbers below are starting points. We should replace them with
 measurements from real devices before using them as acceptance criteria.
 
-| ID | Pri | Origin | Requirement |
-|---|---|---|---|
-| QUA-1 | S | P | On a typical developer computer with SQLite, record 500 messages of 1 KiB per second for 10 minutes without losing any. |
-| QUA-2 | S | P | At that rate, the harness adds no more than 10 ms to 99% of protocol exchanges, excluding delays requested by the test. |
-| QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. |
-| QUA-4 | M | P | The harness can be tested automatically without hardware, using a simulated DUT. |
-| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. |
+| ID | Pri | Origin | Requirement | Status | Evidence |
+|---|---|---|---|---|---|
+| QUA-1 | S | P | On a typical developer computer with SQLite, record 500 messages of 1 KiB per second for 10 minutes without losing any. | unmeasured | Planned for 0.3.0. |
+| QUA-2 | S | P | At that rate, the harness adds no more than 10 ms to 99% of protocol exchanges, excluding delays requested by the test. | unmeasured | Planned for 0.3.0. |
+| QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. | partial | Each channel timestamps data when it reads it, and the journal adds both times before storing: `test_harness.py`. Delays aren't documented per channel type yet. |
+| QUA-4 | M | P | The harness can be tested automatically without hardware, using a simulated DUT. | done | Every test in CI, with the sample applications as DUTs |
+| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | unmeasured | Checked by hand before a release (`docs/productization.md`, section 3). |
 
 ## 6. Evaluating existing tools
 
@@ -333,11 +370,11 @@ The working assumptions below apply until we have answers.
 |---|---|---|---|
 | Q-1 | Which devices, operating systems and connections should we support first? | Determines the DUT adapters and the trial setup. | One network-connected device with a serial log, plus a simulated build. |
 | Q-2 | Can the firmware's log output be changed? | Decides whether log contracts are practical. | Yes, for firmware we control. Other firmware is tested without one. |
-| Q-3 | Is every MQTT packet needed, or only published messages? | MQTT-3 has the largest effect on the architecture. If published messages are enough, a standard broker and a subscriber may do. | **Answered:** published messages are enough at first, so the first version uses client mode. Server mode may follow when the protocol itself must be verified. |
+| Q-3 | Is every MQTT packet needed, or only published messages? | MQTT-3 has the largest effect on the architecture. If published messages are enough, a standard broker and a subscriber may do. | **Answered:** every packet is needed to verify how a DUT uses the protocol. Client mode covers published messages, and proxy mode records every packet in front of the same broker (MQTT-3). |
 | Q-4 | Can every DUT be pointed at a test server and given a test CA? | If not, the harness cannot be its TLS endpoint. | Yes. |
-| Q-5 | Are MQTT 5.0 or PSK needed at the start? | Both affect the choice of libraries. | No. |
+| Q-5 | Are MQTT 5.0 or PSK needed at the start? | Both affect the choice of libraries. | **Answered:** MQTT 5.0, yes: the sample gateway uses it, and the harness supports it (MQTT-2). PSK, no (TLS-6). |
 | Q-6 | Are the records for debugging only, or also formal test evidence? | Formal evidence may need audit trails, access control and tamper detection. | Debugging and regression analysis only. |
 | Q-7 | Who will use the harness, and will several test stations share results? | Determines when PostgreSQL is needed. | One developer or a small team, starting with SQLite. |
 | Q-8 | Will one test need several DUTs? | Affects configuration and the test API. | Not in the first version. |
 | Q-9 | How do tests reach the files of a DUT that runs on separate hardware? | FILE-4 needs a remote way to watch and change files. | Not needed in the first version. A local or simulated DUT shares a directory with the harness. |
-| Q-10 | Does test control (CH-7) also cover protocol mechanics, such as TLS handshakes, HTTP `100 Continue`, and MQTT keep-alives and acknowledgements? | If yes, the MQTT design changes (architecture section 5.1). | **Answered:** no. MQTT server mode is out of scope, so the broker handles the MQTT protocol mechanics. The HTTP server handles TLS handshakes and `100 Continue` automatically, and records them. |
+| Q-10 | Does test control (CH-7) also cover protocol mechanics, such as TLS handshakes, HTTP `100 Continue`, and MQTT keep-alives and acknowledgements? | If yes, the MQTT design changes (architecture section 5.1). | **Answered:** for MQTT, yes, in proxy mode: tests can hold, drop, replace or answer acknowledgements and keep-alives (MQTT-6). Otherwise the broker handles them. The HTTP server handles TLS handshakes and `100 Continue` automatically, and records them. |

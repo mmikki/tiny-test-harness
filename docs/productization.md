@@ -1,6 +1,6 @@
 # Productization plan
 
-Status: decisions recorded 2026-12-05. D-4 (the requirements review) is still in progress.
+Status: decisions recorded 2026-12-05. The requirements review (D-4) finished on 2026-12-06.
 
 The proof of concept has been evaluated with two sample applications. The
 reviewers consider it close to being useful as a verification tool for a real
@@ -20,7 +20,7 @@ section.
 | D-1 | Versioning, and what counts as the public API | **Decided:** SemVer 2.0.0. The API covers the Python API, the journal schema and record vocabulary, and the pytest plugin. Releases start at 0.1.0. | 1 |
 | D-2 | Coverage target and gate | **Met:** 90% line and branch coverage for every module, from the harness's own tests. Today it's 97.4% (`scripts/coverage.sh`). Remaining step: run the gate in CI. | 2 |
 | D-3 | Release gates | **Decided:** the checklist in section 3, run in CI | 3 |
-| D-4 | Which proposed requirements to accept, change or drop | **In progress:** the owner is reviewing the requirements | 4 |
+| D-4 | Which proposed requirements to accept, change or drop | **Decided (2026-12-06):** the owner accepted every requirement. The MQTT requirements now describe proxy mode, and the new capabilities have requirements of their own. | 4 |
 | D-5 | Licence | **Decided:** Apache-2.0 | 5 |
 | D-6 | Copyright holder | **Decided:** the owner, as an individual, under their full name | 5 |
 | D-7 | Product name | **Decided:** keep `tiny-test-harness`. The project is still small and focused. | 5 |
@@ -179,6 +179,24 @@ checks every delay.
   and secret scanning with push protection.
 
 ## 4. Requirements review
+
+**Done (2026-12-06).** The owner accepted every requirement. Since then,
+`docs/requirements.md` has:
+- **Status and Evidence columns.** For 0.1.0: 50 requirements done, 21
+  partial, 15 planned and 3 quality requirements unmeasured.
+- **The MQTT section rewritten for proxy mode.** MQTT-3 and MQTT-6 now
+  describe the proxy, which meets them, and MQTT-9 to MQTT-12 are new: the
+  permissive codec, invalid packets, TLS at the proxy, and a scripted
+  server for later.
+- **New requirements for the other new capabilities:** TLS-7 (ClientHello
+  and ServerHello), TLS-8 (PKCS#11 tokens), EXP-10 (sequences), EXP-11
+  (data budgets) and RUN-7 (reports). Run metadata was already REC-4.
+- **The outdated answers fixed:** Q-3, Q-5, Q-10 and section 4.5.
+
+Splitting the combined requirements, item 6 below, is left for later, so
+that IDs don't change during the first release.
+
+The findings of the review, as written before it:
 
 `docs/requirements.md` has about 90 requirements in ten groups, with
 priorities, origins and permanent IDs. That's a good base. It isn't ready to
