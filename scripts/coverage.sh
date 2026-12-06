@@ -1,6 +1,6 @@
 #!/bin/sh
 # Measure the harness's coverage by its own tests, in the test container, and
-# check every module against the target (docs/productization.md, section 2).
+# check every module against the target (docs/maintaining.md, section 2).
 #
 #   scripts/coverage.sh            # report, and fail below the targets
 #

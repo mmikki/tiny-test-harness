@@ -6,7 +6,7 @@ everything in one timeline, and checks the device's behaviour across all of
 them. When a test fails, the recorded timeline shows what happened. When it
 passes, the reports show what was tested.
 
-**Status:** 0.x, before the first release. The API may still change
+**Status:** 0.1.0, the first release. The API may still change before 1.0
 (semantic versioning, see `CHANGELOG.md`). Linux is the supported platform.
 This is a hobby project, maintained on a best-effort basis.
 
@@ -142,8 +142,9 @@ and injectable bugs that the tests must catch.
 - [docs/requirements.md](docs/requirements.md): the requirements.
 - [docs/reference-app.md](docs/reference-app.md): the sample gateway's
   specification, test scenarios and injected bugs.
-- [docs/productization.md](docs/productization.md): the road to the first
-  release.
+- [docs/maintaining.md](docs/maintaining.md): versions, release gates,
+  making a release, and the roadmap.
+- [docs/history.md](docs/history.md): how the project got here.
 
 ## Licence
 

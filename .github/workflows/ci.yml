@@ -1,4 +1,4 @@
-# The release gates of docs/productization.md, section 3. Every job runs a
+# The release gates of docs/maintaining.md, section 3. Every job runs a
 # step of scripts/check.sh, as a developer does locally, in the same test
 # container (Podman).
 name: CI

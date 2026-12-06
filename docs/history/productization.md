@@ -1,5 +1,10 @@
 # Productization plan
 
+> **Archived** at the 0.1.0 release. This plan led the project to its first
+> release, and is kept as it was then. What is still in force (versions,
+> coverage, release gates and the roadmap) is in
+> [maintaining.md](../maintaining.md).
+
 Status: decisions recorded 2026-12-05. The requirements review (D-4) finished on 2026-12-06.
 
 The proof of concept has been evaluated with two sample applications. The

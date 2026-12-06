@@ -34,7 +34,7 @@ how to evaluate existing tools before building one. The
 | Analytics | Prototypes of sequence diagrams, a timing profile, a stability grid and a coverage map. Then run metadata, a guided tour test, and declared latencies. | The sequence diagram persuaded people who don't write tests. Coverage found three untested behaviours on its first run. | [analytics-evaluation.md](history/analytics-evaluation.md), sections 1–8 |
 | First demo, four reviewers | Data budgets, order and timing checks, TLS handshake recording, a strict TLS policy, an MQTT codec, and an MQTT proxy that ends TLS | The proxy found two real problems in the gateway (section 4). A scripted MQTT server was judged unnecessary for now. | analytics-evaluation.md, section 9; [architecture.md](architecture.md), section 5.1 |
 | Second demo | PKCS#11 tokens: SoftHSM2 in tests, and the gateway's keys in a token through OpenSSL's pkcs11-provider | The whole gateway suite passes with keys in a token. A dedicated check catches a key made outside the token, which every functional test misses. | analytics-evaluation.md, section 10 |
-| Productization | Decisions on versioning, licence, name and scope. Coverage raised from 76% to 98.5%. The repository files, CI, and the requirements review. A test for every time limit in the sample apps. | Ready for the first release | [productization.md](productization.md) |
+| Productization | Decisions on versioning, licence, name and scope. Coverage raised from 76% to 98.5%. The repository files, CI, and the requirements review. A test for every time limit in the sample apps. | Ready for the first release | [productization.md](history/productization.md) |
 
 ## 3. Decisions that shaped the design
 
@@ -123,4 +123,4 @@ These were found during the evaluation, and are still open:
 - **E-11:** sending large responses without holding the journal, so a slow
   client can't stop all recording.
 - **Hardware:** serial logs, the DUT adapter, and validation on a reference
-  device. These wait until that device is chosen (productization, D-9).
+  device. These wait until that device is chosen ([maintaining.md](maintaining.md), section 5).

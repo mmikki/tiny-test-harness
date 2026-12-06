@@ -4,12 +4,13 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0, a
 minor release may change the public API. Every such change is listed under
-"Breaking". `docs/productization.md`, section 1, defines the public API.
+"Breaking". `docs/maintaining.md`, section 1, defines the public API.
 
 ## [Unreleased]
 
-The first release, 0.1.0, is being prepared. It will contain what the proof
-of concept built.
+## [0.1.0] - 2026-12-06
+
+The first release.
 
 ### Added
 
@@ -40,3 +41,6 @@ of concept built.
   performance, stability, and log event coverage.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
+
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mmikki/tiny-test-harness/releases/tag/v0.1.0

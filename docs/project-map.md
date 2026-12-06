@@ -95,9 +95,9 @@ tiny-test-harness/
 │   ├── reference-app.md     the sample gateway: specification, scenarios, bugs
 │   ├── architecture.md      how the harness is built, and why
 │   ├── requirements.md      what the harness must do, and how far it is
-│   ├── productization.md    the road to the first release
+│   ├── maintaining.md       versions, release gates, releases, roadmap
 │   ├── history.md           how the project got here
-│   └── history/             the concept phase's working documents
+│   └── history/             working documents, from concept to 0.1.0
 │
 ├── scripts/
 │   ├── podman-test.sh       run tests in the container: any pytest arguments

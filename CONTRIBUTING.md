@@ -46,7 +46,7 @@ sample applications' suites don't count towards it. Most modules are near
 - **Remove code that can't run,** rather than testing it.
 - **Leave real races uncovered,** such as a socket closed during shutdown,
   unless the behaviour matters enough to make the race certain in a test.
-  `docs/productization.md`, section 2, lists what is uncovered and why.
+  `docs/maintaining.md`, section 2, lists what is uncovered and why.
 
 **Style and types.** ruff formats and lints the code, and mypy checks the
 types of `src/`. The configuration is in `pyproject.toml`.

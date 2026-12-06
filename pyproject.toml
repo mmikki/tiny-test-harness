@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tiny-test-harness"
-version = "0.0.1"
+version = "0.1.0"
 description = "Test embedded applications from the outside: protocols, logs and files in one recorded timeline"
 readme = "README.md"
 license = "Apache-2.0"
@@ -40,7 +40,7 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = ["-p", "tiny_test_harness.pytest_plugin", "-p", "pytester"]
 
-# Coverage of the harness by its own tests (docs/productization.md, section 2).
+# Coverage of the harness by its own tests (docs/maintaining.md, section 2).
 # scripts/coverage.sh runs them and checks each module.
 [tool.coverage.run]
 source = ["tiny_test_harness"]
@@ -59,7 +59,7 @@ exclude_also = [
     "\\.\\.\\.$",
 ]
 
-# Lint and format (docs/productization.md, section 3).
+# Lint and format (docs/maintaining.md, section 3).
 [tool.ruff]
 line-length = 120
 target-version = "py311"
@@ -74,7 +74,7 @@ select = ["E", "F", "W", "B", "UP", "I"]
 # Reports build HTML and CSS from strings, which read better unwrapped.
 "src/tiny_test_harness/reports/*.py" = ["E501"]
 
-# Type checks (docs/productization.md, section 3).
+# Type checks (docs/maintaining.md, section 3).
 [tool.mypy]
 python_version = "3.11"
 files = ["src"]

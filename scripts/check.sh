@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run the project's quality checks locally, the same way CI does
-# (docs/productization.md, section 3). Everything runs in the test container.
+# (docs/maintaining.md, section 3). Everything runs in the test container.
 #
 #   scripts/check.sh                 # the CI checks: lint types unit samples package
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute

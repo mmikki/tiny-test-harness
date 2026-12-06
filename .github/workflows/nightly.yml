@@ -1,4 +1,4 @@
-# The slow release gates (docs/productization.md, section 3): the bug matrix
+# The slow release gates (docs/maintaining.md, section 3): the bug matrix
 # and the stability runs. Nightly on the default branch, and on demand.
 name: Nightly
 

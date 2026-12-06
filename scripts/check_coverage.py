@@ -4,7 +4,7 @@
 
 Every module must reach TARGET, and so must the total. A module that can't,
 for a reason in its design, is listed in EXCEPTIONS with that reason and its
-own floor. docs/productization.md explains the target.
+own floor. docs/maintaining.md, section 2, explains the target.
 """
 
 from __future__ import annotations

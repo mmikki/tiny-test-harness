@@ -1,7 +1,7 @@
 # Requirements
 
 Status: reviewed. The project owner accepted every requirement on
-2026-12-06 (decision D-4 in `docs/productization.md`). The *Status* and
+2026-12-06 (decision D-4 in `docs/history/productization.md`). The *Status* and
 *Evidence* columns show what release 0.1.0 meets.
 
 See [architecture.md](architecture.md) for how the harness is designed.
@@ -302,7 +302,7 @@ measurements from real devices before using them as acceptance criteria.
 | QUA-2 | S | P | At that rate, the harness adds no more than 10 ms to 99% of protocol exchanges, excluding delays requested by the test. | unmeasured | Planned for 0.3.0. |
 | QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. | partial | Each channel timestamps data when it reads it, and the journal adds both times before storing: `test_harness.py`. Delays aren't documented per channel type yet. |
 | QUA-4 | M | P | The harness can be tested automatically without hardware, using a simulated DUT. | done | Every test in CI, with the sample applications as DUTs |
-| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | unmeasured | Checked by hand before a release (`docs/productization.md`, section 3). |
+| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | unmeasured | Checked by hand before a release (`docs/maintaining.md`, section 3). |
 
 ## 6. Evaluating existing tools
 
@@ -332,7 +332,7 @@ this as a whole. The candidates do neighbouring jobs:
 | Wireshark and tshark, OpenTelemetry | Packet capture and analysis, and traces from instrumented software | **Different job:** they observe traffic or the device's own traces, but don't act as its peers or check its behaviour. |
 
 **Where a comparison is still worth making:** when the hardware work starts
-(`docs/productization.md`, D-9), compare labgrid and pytest-embedded as the
+(`docs/maintaining.md`, section 5), compare labgrid and pytest-embedded as the
 base for serial logs and the DUT adapter, before building either. That
 follows the method below: building is the last resort.
 
