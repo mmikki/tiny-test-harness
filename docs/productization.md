@@ -357,12 +357,17 @@ their full name in `LICENSE` and the copyright notice. That means:
 
 ### GitHub settings
 
-- **Default branch:** `main`, which doesn't exist yet. Protect it: require
-  the CI gates and one review, and disallow force pushes.
-- **Security:** Dependabot alerts and updates, secret scanning with push
-  protection, and private vulnerability reporting.
-- **Releases:** GitHub releases from tags, and PyPI trusted publishing from
-  an Actions workflow (no stored token).
+- **Default branch:** `main`, which doesn't exist yet. Protect it with a
+  ruleset: require the CI checks, and block force pushes and deletion. No
+  required review: with one maintainer, it would block every merge, because
+  GitHub doesn't let authors approve their own pull requests. Add it if the
+  project gains maintainers.
+- **Security:** Dependabot alerts and security updates, secret scanning
+  with push protection, and private vulnerability reporting. The last two
+  need the repository to be public. `.github/dependabot.yml` keeps the
+  workflows' actions up to date.
+- **Releases:** GitHub releases from tags. PyPI trusted publishing waits
+  until distribution is decided (section 6).
 - **Description:** the repository's description and topics.
 
 ### Name and history (D-7, D-8)

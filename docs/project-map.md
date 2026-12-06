@@ -108,8 +108,10 @@ tiny-test-harness/
 │
 ├── Containerfile            the test container: Python, Mosquitto, SoftHSM2
 ├── pyproject.toml           the package, and the ruff, mypy and pytest settings
-└── .github/workflows/       CI on pull requests and on main, and the nightly
-                             bug matrix and stability runs
+└── .github/
+    ├── workflows/           CI on pull requests and on main, and the nightly
+    │                        bug matrix and stability runs
+    └── dependabot.yml       monthly updates of the workflows' actions
 ```
 
 These are written by runs, and are not in Git:
