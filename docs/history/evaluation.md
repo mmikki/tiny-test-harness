@@ -1,5 +1,10 @@
 # Evaluation: sensor gateway
 
+> **Archived.** A working document from the concept phase, kept as it was
+> written. It describes the project at that time, not today: see
+> [history.md](../history.md) for what happened next, and the
+> [project map](../project-map.md) for the current documentation.
+
 Status: complete. Sections 1 to 5 cover stage 1, section 6 stage 2, and
 section 8 stage 3. Section 9 is the final verdict that
 [reference-app.md](../reference-app.md), section 8, asks for.

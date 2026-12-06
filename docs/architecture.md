@@ -9,7 +9,9 @@ differently:
 - Each record is committed at once, not saved in batches (D-2).
 - Serial logs and hardware control are not built yet.
 
-Sections 8 to 10 are kept as the concept phase's decisions, risks and plan.
+Passages marked with a date or a "Status" are snapshots of that day: sizes
+and test counts have grown since. Sections 8 to 10 are kept as the concept
+phase's decisions, risks and plan.
 [history.md](history.md) tells what happened to them. Where this document and
 the code differ, the code is right. Terms and requirement IDs are defined in
 [requirements.md](requirements.md).

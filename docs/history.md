@@ -8,7 +8,7 @@ shaped it. It's the short version.
 - **The full commit history** of the concept and proof-of-concept phase is
   kept under the git tag `poc-archive`.
 - **The working documents** of that phase are in [history/](history/),
-  unchanged.
+  unchanged apart from a note at the top of each.
 
 ## 1. The question
 
@@ -34,7 +34,7 @@ how to evaluate existing tools before building one. The
 | Analytics | Prototypes of sequence diagrams, a timing profile, a stability grid and a coverage map. Then run metadata, a guided tour test, and declared latencies. | The sequence diagram persuaded people who don't write tests. Coverage found three untested behaviours on its first run. | [analytics-evaluation.md](history/analytics-evaluation.md), sections 1–8 |
 | First demo, four reviewers | Data budgets, order and timing checks, TLS handshake recording, a strict TLS policy, an MQTT codec, and an MQTT proxy that ends TLS | The proxy found two real problems in the gateway (section 4). A scripted MQTT server was judged unnecessary for now. | analytics-evaluation.md, section 9; [architecture.md](architecture.md), section 5.1 |
 | Second demo | PKCS#11 tokens: SoftHSM2 in tests, and the gateway's keys in a token through OpenSSL's pkcs11-provider | The whole gateway suite passes with keys in a token. A dedicated check catches a key made outside the token, which every functional test misses. | analytics-evaluation.md, section 10 |
-| Productization | Decisions on versioning, licence, name and scope. Coverage raised from 76% to 97.4%. The repository files. | Ready for a first release once the requirements review is done | [productization.md](productization.md) |
+| Productization | Decisions on versioning, licence, name and scope. Coverage raised from 76% to 98.5%. The repository files, CI, and the requirements review. A test for every time limit in the sample apps. | Ready for the first release | [productization.md](productization.md) |
 
 ## 3. Decisions that shaped the design
 
@@ -62,7 +62,7 @@ how to evaluate existing tools before building one. The
 
 ## 4. What the tests found
 
-**Injected bugs.** 18 bugs can be switched on in the sample gateway. Each is
+**Injected bugs.** 22 bugs can be switched on in the sample gateway. Each is
 caught by the tests expected to catch it. Some are caught only by a
 dedicated check, because every connection still works: legacy TLS (B-15),
 and a key generated outside the token (B-18).
@@ -81,6 +81,10 @@ and a key generated outside the token (B-18).
 - **A held packet that wasn't dropped (productization).** In the harness
   itself: when a connection was dropped, a packet that a test had already
   taken from its rule wasn't marked dropped.
+- **A lost PUBACK stopped telemetry (productization, T34).** If the broker
+  never acknowledged a batch on a connection that stayed open, the gateway
+  waited for good. A review of every wait in the sample apps found it, and
+  found that none of their time limits had a test (T32 to T35).
 
 ## 5. Reviewer feedback
 
@@ -104,6 +108,12 @@ support.
 
 These were found during the evaluation, and are still open:
 
+- **Existing tools for the hardware work.** The tools listed in
+  [requirements.md](requirements.md), section 6, were never rated, because
+  the harness grew into a different kind of tool. That section explains how
+  each relates to it. labgrid and pytest-embedded do what the hardware work
+  needs, serial consoles and board control, and should be compared as its
+  base before anything is built.
 - **An independent trial.** Every test so far was written by the person who
   built the harness. Whether others can use it, and whether it finds bugs
   nobody knew of, is untested.

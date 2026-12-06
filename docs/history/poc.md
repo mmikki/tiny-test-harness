@@ -1,5 +1,10 @@
 # Proof of concept
 
+> **Archived.** A working document from the concept phase, kept as it was
+> written. It describes the project at that time, not today: see
+> [history.md](../history.md) for what happened next, and the
+> [project map](../project-map.md) for the current documentation.
+
 Status: working PoC for trying out the design. The code and API are not final,
 and building it does not replace the [tool evaluation](../requirements.md#6-evaluating-existing-tools).
 

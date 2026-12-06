@@ -1,5 +1,10 @@
 # Evaluation: analytics prototypes
 
+> **Archived.** A working document from the concept phase, kept as it was
+> written. It describes the project at that time, not today: see
+> [history.md](../history.md) for what happened next, and the
+> [project map](../project-map.md) for the current documentation.
+
 Status: prototypes built and tried on real journals, 2026-12-05. Decisions and
 follow-up work are in section 8.
 

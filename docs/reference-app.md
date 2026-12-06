@@ -90,7 +90,9 @@ state/
 ```
 
 Every file in the state directory is written to a temporary file and then
-renamed, so a crash never leaves a partly written file.
+renamed, so a crash never leaves a partly written file. The exception is a
+partial download, `downloads/<sha256>.part`, which grows as data arrives so
+that a later attempt can resume it.
 
 ## 5. Behaviour
 
@@ -370,8 +372,9 @@ The gateway writes one JSON object per line to stderr:
 
 `mqtt_disconnected` and `batch_sent` were added while writing the stage 1
 tests, `command_repeated`, `command_invalid` and `internal_error` while
-building stage 2, and `enrollment_failed` and `renewal_failed` in stage 3. Without `batch_sent`, a test cannot tell whether the gateway has tried
-to publish while the broker's acknowledgements are held back.
+building stage 2, and `enrollment_failed` and `renewal_failed` in stage 3.
+Without `batch_sent`, a test cannot tell whether the gateway has tried to
+publish while the broker's acknowledgements are held back.
 
 This list is the gateway's log contract (LOG-4). Tests may rely on these events
 and their fields, but not on any other output.
@@ -419,16 +422,18 @@ and their fields, but not on any other output.
 
 T18 to T20 were added after the coverage report showed that no test triggered
 `command_invalid`, `config_invalid` or `renewal_failed`
-(`docs/history/analytics-evaluation.md`). T32 to T35 were added after a review of every wait in the gateway found
-that none of the time limits was tested, and that a lost PUBACK stopped
-telemetry for good while the connection stayed open.
-`internal_error` is still untriggered: it
-reports a bug in the gateway, so no correct test path should reach it.
+(`docs/history/analytics-evaluation.md`). T32 to T35 were added after a
+review of every wait in the gateway found that none of the time limits was
+tested, and that a lost PUBACK stopped telemetry for good while the
+connection stayed open. `internal_error` is still untriggered: it reports a
+bug in the gateway, so no correct test path should reach it.
 
 ## 7. Known bugs
 
 Bugs are switched on with the environment variable `GATEWAY_BUGS`, as a
 comma-separated list of names. Without it, the gateway is meant to be correct.
+The Stage column says in which stage the bug was added: B-16 to B-22 were
+added in stage 3 or later, although some concern earlier features.
 
 | ID | Name | Effect | Stage | Caught by |
 |---|---|---|---|---|
@@ -469,9 +474,12 @@ The evaluation explains both (`docs/history/evaluation.md`).
 The "Caught by" column is measured. The same lists, machine-readable, are in
 `tests/sensor_gateway/bugs.toml`. `scripts/check.sh bugs` checks that every
 bug is still caught by exactly these tests.
+
 ## 8. Evaluation
 
-The gateway should answer these questions about the harness:
+**Done.** [evaluation.md](history/evaluation.md) answers these questions,
+and its verdict was to continue with the harness. The questions are kept as
+they were set before the evaluation:
 
 1. **Bugs caught:** which known bugs do the tests catch, with and without the
    harness?
@@ -509,7 +517,8 @@ clearer, and if its gaps can be fixed without redesigning it.
 ## 10. Environment
 
 Tests run in a Podman container, so nothing is installed on the host. The
-container has Python, Mosquitto and the project's dependencies. The repository
+container has Python, Mosquitto, SoftHSM2, OpenSSL's pkcs11-provider and the
+project's dependencies. The repository
 is mounted into it, so code changes need no rebuild. The gateway runs as a
 process inside the same container, and all servers use `localhost`.
 
@@ -518,5 +527,5 @@ scripts/podman-test.sh                       # run all tests
 scripts/podman-test.sh tests/test_harness.py # run some of them
 ```
 
-The gateway's code goes in `examples/sensor_gateway/`, and its tests in
+The gateway's code is in `examples/sensor_gateway/`, and its tests are in
 `tests/sensor_gateway/`.

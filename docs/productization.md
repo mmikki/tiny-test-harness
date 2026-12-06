@@ -7,8 +7,7 @@ reviewers consider it close to being useful as a verification tool for a real
 embedded project. This document lists what must be true before the first
 release to `main`, and what follows after it.
 
-The measurements in this document were taken on branch
-`feature/stage-3-provisioning` at commit `b87bfb3`.
+Each measurement in this document is dated where it is given.
 
 ## Decisions
 
@@ -18,7 +17,7 @@ section.
 | # | Decision | Outcome | Section |
 |---|---|---|---|
 | D-1 | Versioning, and what counts as the public API | **Decided:** SemVer 2.0.0. The API covers the Python API, the journal schema and record vocabulary, and the pytest plugin. Releases start at 0.1.0. | 1 |
-| D-2 | Coverage target and gate | **Met:** 90% line and branch coverage for every module, from the harness's own tests. Today it's 97.4% (`scripts/coverage.sh`). Remaining step: run the gate in CI. | 2 |
+| D-2 | Coverage target and gate | **Met:** 90% line and branch coverage for every module, from the harness's own tests. 98.5% on 2026-12-06 (`scripts/coverage.sh`). The gate runs in CI. | 2 |
 | D-3 | Release gates | **Decided:** the checklist in section 3, run in CI | 3 |
 | D-4 | Which proposed requirements to accept, change or drop | **Decided (2026-12-06):** the owner accepted every requirement. The MQTT requirements now describe proxy mode, and the new capabilities have requirements of their own. | 4 |
 | D-5 | Licence | **Decided:** Apache-2.0 | 5 |
@@ -68,8 +67,8 @@ SemVer only means something once it's clear what is covered.
 2. **Gates:** all release gates in section 3 pass in CI.
 3. **Tag:** merge to `main`, tag `vX.Y.Z`, and create a GitHub release from
    the changelog entry.
-4. **Publish:** publish to PyPI from CI with trusted publishing, if D-7
-   includes PyPI.
+4. **Publish:** not for 0.1.0. Distribution, PyPI included, is decided in
+   0.3.0 (section 6 and the milestones).
 
 ## 2. Unit test coverage
 
@@ -192,7 +191,9 @@ for new code near 100%, and says how to get there without the numbers game.
 
 ## 3. Quality actions for each release
 
-The release gates. A release needs all of them green.
+The release gates. A release needs every gate that is in CI, nightly or by
+hand to be green. The gates still to be built (performance, `pip-audit`
+and the secrets scan, and arm64) are planned in the milestones.
 
 **Where they run:**
 - **CI** (`.github/workflows/ci.yml`) runs most of them on every pull request
@@ -341,13 +342,13 @@ their full name in `LICENSE` and the copyright notice. That means:
 
 | Needed | State |
 |---|---|
-| `README.md`: purpose, a quick start against the sample gateway, and links | Missing |
-| `LICENSE` | Missing |
-| `CHANGELOG.md` | Missing |
-| `CONTRIBUTING.md`: how to run the tests in the container, style, DCO sign-off, and a policy for AI-assisted contributions | Missing |
-| `SECURITY.md`: how to report vulnerabilities privately. The harness runs TLS interceptors and creates CAs, so it must also say that it's for test environments only. | Missing |
+| `README.md`: purpose, a quick start against the sample gateway, and links | Done |
+| `LICENSE` and `NOTICE` | Done |
+| `CHANGELOG.md` | Done |
+| `CONTRIBUTING.md`: how to run the tests in the container, style, DCO sign-off, and a policy for AI-assisted contributions | Done |
+| `SECURITY.md`: how to report vulnerabilities privately. The harness runs TLS interceptors and creates CAs, so it must also say that it's for test environments only. | Done |
 | `CODE_OF_CONDUCT.md`, issue and pull request templates, `CODEOWNERS` | **Left out for now** (owner, 2026-12-05). A code of conduct needs a private contact for reports. Reconsider if the project gains contributors. |
-| A user guide and an API reference, separate from the design documents | Missing. `architecture.md` and the evaluation documents are design records, not user documentation. |
+| A user guide and an API reference, separate from the design documents | Partly. `docs/project-map.md` is a map and a learning path, and `docs/sequence-diagrams.md` a guide to the diagrams. A user guide and an API reference are planned for 1.0. |
 
 **Already checked:**
 - **Commit identity:** every commit uses the GitHub noreply address.
@@ -384,9 +385,13 @@ is lost.
    the reviewers' feedback rounds.
 4. **The working documents:** `poc.md`, `evaluation.md` and
    `analytics-evaluation.md` are in `docs/history/`. Their content is
-   unchanged, and only their links were updated. They are records of how
-   the product came about, not user documentation. This plan follows them
-   at the release, once 0.1.0 is done.
+   unchanged: only their links were updated, and a note at the top says
+   they are archived. They are records of how the product came about, not
+   user documentation. This plan follows them at the release, once 0.1.0 is
+   done. Before it moves, its live parts move out: the coverage rules of
+   section 2 and the release gates of section 3 are referred to from
+   `CONTRIBUTING.md`, `scripts/coverage.sh`, `scripts/check_coverage.py` and
+   the CI workflows.
 
 ## 6. Other open questions
 
@@ -396,7 +401,7 @@ is lost.
   reset, power and flashing (DEV-4 to DEV-6). That's the largest gap
   between today and 1.0.
 - **Ready-made fixtures, or examples?** Each project now writes its own
-  `conftest.py`, like the gateway's 383 lines. The question is whether the
+  `conftest.py`, like the gateway's 387 lines. The question is whether the
   plugin should provide standard fixtures, such as a broker, an MQTT proxy,
   a token and HTTP servers, so that a real project needs less code.
 - **Real hardware validation before 1.0:** run against at least one real

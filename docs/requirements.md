@@ -4,8 +4,7 @@ Status: reviewed. The project owner accepted every requirement on
 2026-12-06 (decision D-4 in `docs/productization.md`). The *Status* and
 *Evidence* columns show what release 0.1.0 meets.
 
-See [architecture.md](architecture.md) for a design that could meet these
-requirements.
+See [architecture.md](architecture.md) for how the harness is designed.
 
 ## 1. Purpose
 
@@ -21,8 +20,10 @@ connection, the device logs the reason and reconnects.
 Checking this today usually means combining a broker, an HTTP stub, a serial
 reader and custom glue code. The project's central assumption is that **one
 recorded timeline, with one way to check it across all channels, is worth
-having as a reusable tool**. The evaluation in section 6 must test this
-assumption before we build the harness.
+having as a reusable tool**. Section 6 describes how existing tools were to
+be evaluated first. The project instead built the harness and measured it
+against tests written without it. Section 6 also explains why, and how the
+harness relates to those tools.
 
 ### In scope
 
@@ -84,7 +85,7 @@ for the product's design.
 **Origin**
 
 - **B**: stated in, or directly follows from, the original project brief.
-- **P**: proposed while drafting, and needs explicit review.
+- **P**: proposed while drafting, and accepted in the owner's review.
 - **R**: decided by the project owner when reviewing the drafts, or added
   later at the owner's request.
 
@@ -304,6 +305,38 @@ measurements from real devices before using them as acceptance criteria.
 | QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | unmeasured | Checked by hand before a release (`docs/productization.md`, section 3). |
 
 ## 6. Evaluating existing tools
+
+### Status (2026-12-06): not done as planned, and why
+
+The rest of this section is the plan as written before the harness was
+built. The candidates were never rated against the requirements. The
+project built the harness, and measured it against tests written with plain
+pytest, paho-mqtt and Python's HTTP server
+([history/evaluation.md](history/evaluation.md)).
+
+A rating now would mostly measure a difference in purpose. The harness
+became a particular kind of tool: it plays the network peers of one device,
+the test decides each of their answers, and everything goes into one
+timeline that the checks read. The owner's search found no tool that does
+this as a whole. The candidates do neighbouring jobs:
+
+| Tool | What it is for | How it relates to the harness |
+|---|---|---|
+| pytest-embedded | Espressif's pytest plugins: flash a board, talk to its serial console, run on QEMU or Wokwi | **Complements it.** It brings a board up and reads its console, which the harness doesn't do yet (LOG-1, DEV-4 to DEV-6). It doesn't play the device's servers. |
+| labgrid | Board control: power, serial console, bootloader and shell, and sharing boards in a lab. Also a pytest plugin. | **Complements it,** for the same hardware gap. Lab management is out of scope here (section 1). |
+| Zephyr Twister | Builds and runs Zephyr's test suites on boards and emulators | **Different scope:** mostly tests that run on the target, which are out of scope here (section 1). |
+| mitmproxy | An interactive proxy for HTTP and HTTPS, with scripts that change traffic. Raw TCP since version 7. MQTT only through community scripts. | **Overlaps** with the TCP proxy and the HTTP server, but is built for a person inspecting traffic, not for a test that decides each answer and checks it in one timeline with the device's logs and files. |
+| WireMock, pytest-httpserver | HTTP stubs, whose answers are set up before the requests arrive | **Overlap** with the HTTP server. The harness instead lets the test answer each request when it arrives (CH-7). |
+| Eclipse Mosquitto, Eclipse Paho | An MQTT broker, and an MQTT client | **Used by** the harness. aMQTT, a Python broker, wasn't needed. |
+| Robot Framework, OpenHTF | Test frameworks: keyword-driven tests, and hardware test phases with measurements | **Alternatives to pytest** as the test runner. pytest was kept ([history.md](history.md), section 5). |
+| Wireshark and tshark, OpenTelemetry | Packet capture and analysis, and traces from instrumented software | **Different job:** they observe traffic or the device's own traces, but don't act as its peers or check its behaviour. |
+
+**Where a comparison is still worth making:** when the hardware work starts
+(`docs/productization.md`, D-9), compare labgrid and pytest-embedded as the
+base for serial logs and the DUT adapter, before building either. That
+follows the method below: building is the last resort.
+
+### The plan, as written before the harness was built
 
 The evaluation covers combinations of tools as well as individual ones, since
 it is unlikely that a single tool will cover every area.

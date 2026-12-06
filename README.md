@@ -107,6 +107,17 @@ tests and records:
 podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 python -m tiny_test_harness
 ```
 
+## How it relates to other tools
+
+Board tools such as labgrid and pytest-embedded flash a board, control its
+power and read its serial console. Proxies such as mitmproxy, and HTTP stubs
+such as WireMock, show or fake the traffic. This harness plays the network
+peers of one device, lets the test decide each of their answers, and checks
+the device's behaviour in one timeline with its logs and files. It
+complements the board tools; it doesn't yet reach real hardware itself.
+[docs/requirements.md](docs/requirements.md#6-evaluating-existing-tools),
+section 6, compares it with each of these tools.
+
 ## Sample applications
 
 Two sample applications show how the harness is used. Each has a test suite
