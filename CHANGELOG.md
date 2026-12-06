@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Breaking
+
+- **`MqttClient.wait_for_publish()` keeps a position for each topic
+  filter.** A wait on one topic no longer skips messages on other topics,
+  so a test can follow a device's status and its telemetry separately. A
+  test that relied on the skipping can now get an earlier message on the
+  other topic. `expect_no_publish()` still counts every message after the
+  latest one returned, whatever its topic.
+
 ### Added
 
 - **The pytest plugin loads by itself** wherever the harness is installed,
@@ -26,14 +35,11 @@ minor release may change the public API. Every such change is listed under
   to AppArmor, which confines `/usr/sbin/mosquitto` on Ubuntu, also inside
   containers.
 
-### Breaking
+### Fixed
 
-- **`MqttClient.wait_for_publish()` keeps a position for each topic
-  filter.** A wait on one topic no longer skips messages on other topics,
-  so a test can follow a device's status and its telemetry separately. A
-  test that relied on the skipping can now get an earlier message on the
-  other topic. `expect_no_publish()` still counts every message after the
-  latest one returned, whatever its topic.
+- **The sequence report's Mermaid output** no longer crashes on a test that
+  recorded nothing at the device's edges, such as one whose broker failed to
+  start. It draws a note that says so.
 
 ## [0.1.0] - 2026-12-06
 
