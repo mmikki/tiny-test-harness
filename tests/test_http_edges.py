@@ -10,10 +10,11 @@ import struct
 import sys
 import threading
 import time
+import warnings
 
 import pytest
 
-from tiny_test_harness import ExpectationFailed, HarnessError, HttpServer, Journal
+from tiny_test_harness import ExpectationFailed, HarnessError, HttpServer, Journal, UnansweredRequestWarning
 from tiny_test_harness import http_server as http_module
 
 
@@ -142,6 +143,26 @@ def test_a_cut_off_response_and_a_dropped_connection(plain):
     sock = raw_request(plain.port, b"GET /c HTTP/1.1\r\nHost: x\r\n\r\n")
     plain.wait_for_http_request().drop_connection()
     assert read_all(sock) == b""
+
+
+def test_waiting_for_a_new_request_while_one_is_unanswered_warns(plain):
+    # The client of an unanswered request is usually waiting for the answer,
+    # not sending a new request: a test that waits anyway passes by luck (E-16).
+    first_client = raw_request(plain.port, b"GET /first HTTP/1.1\r\nHost: x\r\n\r\n")
+    first = plain.wait_for_http_request()
+    second_client = raw_request(plain.port, b"GET /second HTTP/1.1\r\nHost: x\r\n\r\n")
+    with pytest.warns(UnansweredRequestWarning, match=f"#{first.record.seq} GET /first is unanswered"):
+        second = plain.wait_for_http_request()
+
+    # Once it's answered, or left unanswered on purpose, there's no warning.
+    first.respond(204)
+    second.leave_unanswered()
+    third_client = raw_request(plain.port, b"GET /third HTTP/1.1\r\nHost: x\r\n\r\n")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plain.wait_for_http_request().respond(204)
+    for client in (first_client, second_client, third_client):
+        client.close()
 
 
 def test_keep_alive_and_100_continue(plain):

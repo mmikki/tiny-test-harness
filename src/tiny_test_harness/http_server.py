@@ -13,6 +13,7 @@ import socket
 import ssl
 import struct
 import threading
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -64,6 +65,10 @@ class Connection:
         return self.record.attributes.get("peer_certificate")
 
 
+class UnansweredRequestWarning(UserWarning):
+    """A test waits for a new request while one it received is unanswered."""
+
+
 class Request:
     """A received request. The client waits until the test answers it."""
 
@@ -71,6 +76,7 @@ class Request:
         self._peer = peer
         self._lock = threading.Lock()
         self._answered = False
+        self._left_unanswered = False
         self.done = threading.Event()
         self.record = record
 
@@ -210,6 +216,17 @@ class Request:
             raise HarnessError(f"request #{self.record.seq} has already been answered")
         self._answered = True
 
+    def leave_unanswered(self) -> None:
+        """Leave this request unanswered on purpose, for example to test the
+        client's time limit. The connection stays open and silent, and later
+        waits for requests don't warn about it."""
+        self._left_unanswered = True
+
+    @property
+    def pending(self) -> bool:
+        """Whether the test still owes this request an answer."""
+        return not self._answered and not self._left_unanswered
+
     def abandon(self) -> None:
         """Release a request that the test never answered."""
         with self._lock:
@@ -245,6 +262,7 @@ class HttpServer(Channel):
         self._closing = False
         self._peers: list[_Peer] = []
         self.requests: dict[int, Request] = {}
+        self._returned: list[Request] = []  # by wait_for_http_request()
 
         self._listener = socket.create_server((host, port))
         self._listener.settimeout(0.1)  # so the accept loop notices close()
@@ -305,7 +323,24 @@ class HttpServer(Channel):
         This does not depend on wait_for_connection(), because one connection
         can carry several requests. An invalid or incomplete request raises
         ExpectationFailed.
+
+        Waiting while a request that an earlier wait returned is unanswered
+        warns with UnansweredRequestWarning: its client is probably waiting
+        for that answer, not sending a new request. Answer it first, or call
+        its leave_unanswered() if the silence is the point of the test.
         """
+        with self._lock:
+            pending = [r for r in self._returned if r.pending]
+        if pending:
+            earlier = ", ".join(f"#{r.record.seq} {r.method} {r.target}" for r in pending)
+            warnings.warn(
+                UnansweredRequestWarning(
+                    f"{self.name}: waiting for a new request while {earlier} is unanswered. "
+                    "Its client is probably waiting for the answer. Answer it first, "
+                    "or call leave_unanswered() on it if the silence is the point of the test."
+                ),
+                stacklevel=2,
+            )
         failed = "http.invalid_request"
         types = {"http.request", failed}
         record = self._next("request", "an HTTP request", lambda r: r.type in types, timeout)
@@ -314,7 +349,9 @@ class HttpServer(Channel):
             raise ExpectationFailed(f"invalid request: {record.attributes['error']}")
         self._result(True, "an HTTP request", record)
         with self._lock:
-            return self.requests[record.seq]
+            request = self.requests[record.seq]
+            self._returned.append(request)
+            return request
 
     def traffic(self) -> Traffic:
         """Bytes on the wire since the server started, on open and closed

@@ -8,6 +8,16 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **A warning for a request left unanswered by mistake (E-16).**
+  `wait_for_http_request()` warns with `UnansweredRequestWarning` when an
+  earlier request is still unanswered: its client is probably waiting for
+  that answer, so such a test passes only by luck. `request.leave_unanswered()`
+  says that the silence is intended, for example to test a client's time
+  limit. A project can make the warning an error with pytest's
+  `filterwarnings`, as this repository does.
+
 ## [0.2.0] - 2026-12-06
 
 Ready for a first trial with a real application. `docs/using-in-your-project.md`

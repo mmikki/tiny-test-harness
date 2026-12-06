@@ -125,7 +125,8 @@ def test_t35_enrollment_gives_up_on_a_silent_provisioning_service(gateway, provi
     gateway.remove_identity()
     gateway.start()
 
-    unanswered = provisioning.wait_for_http_request()  # and never answered
+    unanswered = provisioning.wait_for_http_request()
+    unanswered.leave_unanswered()  # the gateway's time limit is what's tested
     failed = gateway.wait_for_log("enrollment_failed", timeout=HTTP_TIMEOUT + 2)
     assert "timed out" in failed["reason"], failed["reason"]
     waited = failed.record.mono_time - unanswered.record.mono_time
@@ -145,7 +146,8 @@ def test_t35_a_download_gives_up_on_a_silent_update_server(gateway, cloud, state
     send_command(cloud, "c-1", "install_bundle", **args)
     assert wait_for_reply(cloud, "c-1")["status"] == "accepted"
 
-    unanswered = update_server.wait_for_http_request()  # and never answered
+    unanswered = update_server.wait_for_http_request()
+    unanswered.leave_unanswered()  # the gateway's time limit is what's tested
     retrying = gateway.wait_for_log("download_retry", timeout=HTTP_TIMEOUT + 2)
     assert "timed out" in retrying["reason"], retrying["reason"]
     waited = retrying.record.mono_time - unanswered.record.mono_time
