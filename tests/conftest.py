@@ -1,7 +1,7 @@
 """Fixtures for testing the example telemetry uploader.
 
-The journal fixtures come from tiny_test_harness.pytest_plugin, which
-pyproject.toml enables.
+The journal fixtures come from tiny_test_harness.pytest_plugin, which pytest
+loads through the package's entry point.
 """
 
 from __future__ import annotations

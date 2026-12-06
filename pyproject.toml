@@ -26,6 +26,12 @@ classifiers = [
 Repository = "https://github.com/mmikki/tiny-test-harness"
 Changelog = "https://github.com/mmikki/tiny-test-harness/blob/main/CHANGELOG.md"
 
+# pytest loads the plugin automatically wherever the package is installed.
+# The entry point's name is the module's, so `-p tiny_test_harness.pytest_plugin`,
+# which 0.1.0 needed, still works and loads it only once.
+[project.entry-points.pytest11]
+"tiny_test_harness.pytest_plugin" = "tiny_test_harness.pytest_plugin"
+
 [project.optional-dependencies]
 test = ["pytest>=8", "trustme>=1.2", "paho-mqtt>=2.1", "cryptography>=44", "mqtt5>=0.8", "python-pkcs11>=0.10", "coverage>=7.10", "hypothesis>=6.100", "ruff>=0.8", "mypy>=1.13"]
 gateway = ["paho-mqtt>=2.1", "cryptography>=44"]
@@ -38,7 +44,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-p", "tiny_test_harness.pytest_plugin", "-p", "pytester"]
+addopts = ["-p", "pytester"]
 
 # Coverage of the harness by its own tests (docs/maintaining.md, section 2).
 # scripts/coverage.sh runs them and checks each module.
