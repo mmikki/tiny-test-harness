@@ -63,7 +63,8 @@ Each channel needs some extra packages or tools:
 `mosquitto-test` by default. On Ubuntu hosts, AppArmor confines
 `/usr/sbin/mosquitto`, also inside containers, to the packaged service's
 paths. The broker then fails with "Unable to open config file", which
-doesn't name the real cause. The copy avoids that. Without AppArmor, you can
+doesn't name the real cause; from the next release, the harness's error adds
+a hint. The copy avoids the problem. Without AppArmor, you can
 pass `executable="mosquitto"` instead.
 
 ## 3. Turn on the pytest plugin

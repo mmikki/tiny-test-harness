@@ -33,6 +33,15 @@ from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 
 START_TIMEOUT = 5.0
+SETUP_GUIDE = "docs/using-in-your-project.md, section 2"
+# The configuration file is the harness's own, so failing to open it usually
+# means the system did not let Mosquitto read it.
+APPARMOR_HINT = (
+    "\nThe configuration file exists, so the system probably kept Mosquitto from "
+    "reading it. On Ubuntu, AppArmor confines /usr/sbin/mosquitto to the packaged "
+    "service's paths, also inside containers. Run a copy at another path, such as "
+    f"mosquitto-test, which Mosquitto() uses by default ({SETUP_GUIDE})."
+)
 SEND_TIMEOUT = 5.0
 
 
@@ -100,12 +109,18 @@ class Mosquitto(Channel):
         """Start the broker, and return once it accepts connections."""
         if self.running:
             raise RuntimeError(f"{self.name} is already running")
-        self._process = subprocess.Popen(
-            [self.executable, "-c", str(self.config_file)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
+        try:
+            self._process = subprocess.Popen(
+                [self.executable, "-c", str(self.config_file)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+        except FileNotFoundError as error:
+            raise HarnessError(
+                f"{self.name}: {self.executable!r} not found. Install Mosquitto, and copy its "
+                f"executable to mosquitto-test, or pass executable= ({SETUP_GUIDE})."
+            ) from error
         started = self.journal.last_seq
         self._reader = threading.Thread(target=self._read, args=(self._process.stdout,))
         self._reader.start()
@@ -114,7 +129,8 @@ class Mosquitto(Channel):
             if self._process.poll() is not None or time.monotonic() > deadline:
                 self._terminate()
                 lines = [r.attributes["line"] for r in self.log_lines()][-10:]
-                raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines))
+                hint = APPARMOR_HINT if any("Unable to open config file" in line for line in lines) else ""
+                raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines) + hint)
         return self.journal.append("lifecycle", "broker.started", channel=self.name, attributes={"port": self.port})
 
     def stop(self) -> Record:

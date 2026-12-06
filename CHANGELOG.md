@@ -19,6 +19,13 @@ minor release may change the public API. Every such change is listed under
   failing the test. `wait_for_line()` and `log_lines()` check them, and JSON
   events in the same stream still work.
 
+### Changed
+
+- **Clearer errors when Mosquitto can't run.** A missing executable says
+  how to install it, and a broker that can't read its configuration points
+  to AppArmor, which confines `/usr/sbin/mosquitto` on Ubuntu, also inside
+  containers.
+
 ### Breaking
 
 - **`MqttClient.wait_for_publish()` keeps a position for each topic
