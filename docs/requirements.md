@@ -302,7 +302,7 @@ measurements from real devices before using them as acceptance criteria.
 | QUA-2 | S | P | At that rate, the harness adds no more than 10 ms to 99% of protocol exchanges, excluding delays requested by the test. | unmeasured | Planned for 0.3.0. |
 | QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. | partial | Each channel timestamps data when it reads it, and the journal adds both times before storing: `test_harness.py`. Delays aren't documented per channel type yet. |
 | QUA-4 | M | P | The harness can be tested automatically without hardware, using a simulated DUT. | done | Every test in CI, with the sample applications as DUTs |
-| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | unmeasured | Checked by hand before a release (`docs/maintaining.md`, section 3). |
+| QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | partial | The machine's part, measured from a fresh clone on 2026-12-06: the test image builds in 18 s without cache, and the README's first test then passes in 2 s. Downloading Podman's base image comes on top. A new user's own time, reading and following the steps, isn't measured yet: that needs someone new to the project. |
 
 ## 6. Evaluating existing tools
 
