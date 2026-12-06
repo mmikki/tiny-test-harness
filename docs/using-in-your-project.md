@@ -268,11 +268,22 @@ Each line becomes a `log.event` record, which `wait_for_log()`,
 fails the test**, as a broken log contract. Output on stdout is free-form:
 it's recorded, but not checked.
 
-If your application logs plain text to stderr, you have two choices in
-0.1.0: send the plain text to stdout and the events to stderr, or run the
-application without log checks for now, by starting it outside
-`DutProcess`, as `tests/conftest.py` starts the telemetry uploader. A mode
-for plain-text logs is a candidate for a later release.
+If your application logs plain text to stderr, start it with
+`DutProcess(..., log_contract=False)`. Lines that aren't JSON events are
+then recorded as plain text, and don't fail the test. `wait_for_line()`
+checks them:
+
+```python
+with DutProcess(journal, command, name="app", log_contract=False) as app:
+    app.start()
+    app.wait_for_line("listening on port")
+```
+
+JSON events in the same stream still become events, so an application can
+move to a log contract one event at a time. This option comes with the next
+release. In 0.1.0, send the plain text to stdout instead, or start the
+application outside `DutProcess`, as `tests/conftest.py` starts the
+telemetry uploader.
 
 The events and their fields are your **log contract**: write them down, as
 `docs/reference-app.md`, section 5, does for the sample gateway. Tests

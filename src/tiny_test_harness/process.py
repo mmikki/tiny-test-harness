@@ -6,6 +6,11 @@ recorded as `log.invalid`, and fails the test when the process is closed,
 because it breaks the log contract. Lines on stdout are recorded as
 `dut.stdout`.
 
+An application that also logs plain text to stderr can be started with
+`log_contract=False`. Its JSON events are still `log.event` records, and its
+other lines become `log.text` records, which wait_for_line() and log_lines()
+check, without failing the test.
+
 Each exit is recorded as `dut.exited`, after every line the process wrote.
 An exit that the test did not cause, with stop() or kill(), fails the test
 when the process is closed.
@@ -75,11 +80,13 @@ class DutProcess(Channel):
         name: str = "dut",
         env: dict[str, str] | None = None,
         cwd: str | Path | None = None,
+        log_contract: bool = True,
     ):
         super().__init__(journal, name)
         self.command = [str(part) for part in command]
         self.env = env
         self.cwd = cwd
+        self.log_contract = log_contract
         self._process: subprocess.Popen | None = None
         self._run = 0
         self._stopping = False
@@ -180,6 +187,30 @@ class DutProcess(Channel):
         self._result(True, what, record)
         return LogEvent(record)
 
+    def wait_for_line(self, containing: str, timeout: float = DEFAULT_TIMEOUT) -> Record:
+        """Return the next plain-text log line that contains this text.
+
+        Plain-text lines are recorded only with log_contract=False. Like other
+        waits, this skips lines that do not match.
+        """
+        what = f"log line containing {containing!r}"
+        record = self._next(
+            "line",
+            what,
+            lambda r: r.type == "log.text" and containing in r.attributes["line"],
+            timeout,
+        )
+        self._result(True, what, record)
+        return record
+
+    def log_lines(self, containing: str = "") -> list[Record]:
+        """Return the plain-text log lines so far that contain this text, without waiting."""
+        return [
+            r
+            for r in self.journal.records(self._start)
+            if r.channel == self.name and r.type == "log.text" and containing in r.attributes["line"]
+        ]
+
     def log_events(self, event: str | None = None) -> list[LogEvent]:
         """Return all log events with this name so far, without waiting."""
         return [
@@ -259,6 +290,11 @@ class DutProcess(Channel):
                     self.journal.append(
                         "message", "log.event", channel=self.name,
                         direction="inbound", attributes=event,
+                    )  # fmt: skip
+                elif not self.log_contract:
+                    self.journal.append(
+                        "message", "log.text", channel=self.name, direction="inbound",
+                        attributes={"line": line.decode(errors="replace")},
                     )  # fmt: skip
                 else:
                     self.journal.append(
