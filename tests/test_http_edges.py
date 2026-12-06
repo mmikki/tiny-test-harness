@@ -182,9 +182,9 @@ def test_keep_alive_and_100_continue(plain):
 
 
 def test_too_large_and_broken_requests_end_the_connection(plain, monkeypatch):
-    monkeypatch.setattr(http_module, "MAX_BODY_BYTES", 10)
+    plain.max_body_bytes = 10
     sock = raw_request(plain.port, b"POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 20\r\n\r\n" + b"z" * 20)
-    with pytest.raises(ExpectationFailed, match="request body is too large"):
+    with pytest.raises(ExpectationFailed, match="request body is larger than 10 bytes"):
         plain.wait_for_http_request()
     sock.close()
 

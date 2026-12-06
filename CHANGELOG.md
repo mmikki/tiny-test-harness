@@ -17,6 +17,21 @@ minor release may change the public API. Every such change is listed under
   says that the silence is intended, for example to test a client's time
   limit. A project can make the warning an error with pytest's
   `filterwarnings`, as this repository does.
+- **Large HTTP bodies, such as 100 MB firmware images and diagnostics
+  uploads (E-11).** A response body over 1 MiB is sent without holding the
+  journal, so every channel keeps recording, and a new `http.response_sent`
+  record marks its end. Its time limit applies to progress: a slow but
+  steady client may take as long as it needs, and one that takes no data
+  for 5 s fails the send. `HttpServer(body_record_limit=...)` sets how much
+  of a body the journal keeps.
+
+### Changed
+
+- **Request bodies up to 1 GiB are accepted,** instead of 16 MB, and
+  `HttpServer(max_body_bytes=...)` sets the limit.
+- **The journal keeps a body over 1 MiB as its first 64 KiB,** with its
+  length and SHA-256 in `body_bytes` and `body_sha256`. `request.body` still
+  returns the whole body. Use `body_record_limit=None` to keep every body.
 
 ## [0.2.0] - 2026-12-06
 
