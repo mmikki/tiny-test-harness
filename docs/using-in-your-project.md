@@ -69,8 +69,9 @@ pass `executable="mosquitto"` instead.
 ## 3. Turn on the pytest plugin
 
 The plugin gives each test a `journal` fixture, and records every run in
-`harness.db`. In 0.1.0 it isn't switched on automatically, so add it to your
-pytest configuration, for example in `pytest.ini`:
+`harness.db`. From the next release, pytest loads it by itself wherever the
+harness is installed. In 0.1.0 it isn't switched on automatically, so add it
+to your pytest configuration, for example in `pytest.ini`:
 
 ```ini
 [pytest]
@@ -78,7 +79,8 @@ addopts = -p tiny_test_harness.pytest_plugin
 testpaths = tests
 ```
 
-Without it, pytest reports "fixture 'journal' not found".
+With 0.1.0 and without it, pytest reports "fixture 'journal' not found". The line
+does no harm in later releases.
 
 ## 4. A first suite
 

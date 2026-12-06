@@ -8,6 +8,13 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **The pytest plugin loads by itself** wherever the harness is installed,
+  through a `pytest11` entry point. A project no longer needs
+  `-p tiny_test_harness.pytest_plugin`, and the line still works if it has
+  one.
+
 ### Breaking
 
 - **`MqttClient.wait_for_publish()` keeps a position for each topic
