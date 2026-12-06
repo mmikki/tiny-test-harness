@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from tiny_test_harness import ExpectationFailed, expect_sequence, step
+from tiny_test_harness import ExpectationFailed, Journal, expect_sequence, step
 
 
 def log(journal, event, **attributes):
@@ -74,6 +74,19 @@ def test_total_limit_applies_from_the_start(journal):
     log(journal, "connected")
     with pytest.raises(ExpectationFailed, match=r"limit is 0\.1 s of the start \(total\)"):
         expect_sequence(journal, STEPS[:2], since=start, total=0.1)
+
+
+def test_without_pytest_a_sequence_starts_at_the_beginning_of_the_journal(tmp_path):
+    # Outside a test there is no test start, so earlier records count, and
+    # steps without limits use the timeout.
+    journal = Journal(tmp_path / "plain.db")
+    log(journal, "enrolled")
+    steps = [step("enrolled", type="log.event", event="enrolled"), step("online", type="log.event", event="online")]
+    with pytest.raises(ExpectationFailed, match=r"step 2 of 2, 'online', did not happen within 0\.1 s"):
+        expect_sequence(journal, steps, timeout=0.1)
+    with pytest.raises(ValueError, match="at least one step"):
+        expect_sequence(journal, [])
+    journal.close()
 
 
 def test_unknown_selector_keys_are_rejected():

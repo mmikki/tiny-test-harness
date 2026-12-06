@@ -128,10 +128,7 @@ def describe_body(body: bytes | None) -> tuple[str, str]:
             parts.append(describe_pem(item) or key)
         elif isinstance(item, (str, int, float, bool)) and len(parts) < 4:
             parts.append(f"{key}={item}")
-    try:
-        preview = json.dumps(value, indent=2)
-    except ValueError:
-        pass
+    preview = json.dumps(value, indent=2)  # anything json.loads returns can be dumped
     if len(preview) > MAX_PREVIEW:
         preview = preview[:MAX_PREVIEW] + "\n…"
     return ", ".join(parts), preview

@@ -115,7 +115,6 @@ class Mosquitto(Channel):
                 self._terminate()
                 lines = [r.attributes["line"] for r in self.log_lines()][-10:]
                 raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines))
-            time.sleep(0.01)
         return self.journal.append("lifecycle", "broker.started", channel=self.name, attributes={"port": self.port})
 
     def stop(self) -> Record:
@@ -167,8 +166,7 @@ class Mosquitto(Channel):
 
     def _terminate(self) -> None:
         process = self._process
-        if process is None:
-            return
+        assert process is not None, "only called once the broker has started"
         if process.poll() is None:
             process.terminate()
             try:
@@ -240,7 +238,8 @@ class MqttClient(Channel):
     ):
         super().__init__(journal, name)
         self.topics = list(subscribe)
-        self._subscribed = threading.Event()
+        self._subscribed = threading.Event()  # or refused
+        self._refused: str | None = None
         self._client = paho.Client(
             paho.CallbackAPIVersion.VERSION2,
             client_id=client_id or f"harness-{name}",
@@ -268,6 +267,9 @@ class MqttClient(Channel):
         if not self._subscribed.wait(timeout):
             self._client.loop_stop()
             raise HarnessError(f"{name} did not subscribe within {timeout:g} s")
+        if self._refused:
+            self._client.loop_stop()
+            raise HarnessError(f"{name}: the broker refused the connection: {self._refused}")
 
     def __enter__(self) -> MqttClient:
         return self
@@ -300,11 +302,9 @@ class MqttClient(Channel):
             send, "message", "mqtt.publish", channel=self.name, direction="outbound",
             attributes={"topic": topic, "qos": qos, "retain": retain}, body=data,
         )  # fmt: skip
+        # send() accepted only a queued message, so waiting cannot raise.
         info = sent[0]
-        try:
-            info.wait_for_publish(timeout=SEND_TIMEOUT)
-        except (RuntimeError, ValueError):
-            pass
+        info.wait_for_publish(timeout=SEND_TIMEOUT)
         if not info.is_published():
             self.journal.append("lifecycle", "mqtt.publish_failed", channel=self.name, related_to=record.seq)
             raise HarnessError(f"{self.name}: the broker did not take the message to {topic}")
@@ -349,6 +349,8 @@ class MqttClient(Channel):
             attributes={"reason": str(reason_code), "session_present": flags.session_present},
         )  # fmt: skip
         if reason_code.is_failure:
+            self._refused = str(reason_code)
+            self._subscribed.set()
             return
         options = SubscribeOptions(qos=2, noLocal=True, retainAsPublished=True)
         client.subscribe([(topic, options) for topic in self.topics])

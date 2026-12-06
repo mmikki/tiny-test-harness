@@ -21,7 +21,7 @@ from tiny_test_harness import (
     Journal,
     http_server,
 )
-from tiny_test_harness.journal import _MIGRATIONS
+from tiny_test_harness.journal import _MIGRATIONS, format_timeline
 
 
 @pytest.fixture
@@ -365,6 +365,21 @@ def test_private_keys_and_configured_secrets_are_not_stored(own_journal, db_path
     body, attributes = stored(db_path)[0]
     assert b"PRIVATE KEY-----" not in body and b"s3cret" not in body
     assert "s3cret" not in attributes
+
+
+def test_a_section_marks_part_of_a_test_for_the_reports(own_journal):
+    section = own_journal.section("2. Renewal")
+    assert (section.kind, section.type, section.attributes) == ("lifecycle", "test.section", {"title": "2. Renewal"})
+
+
+def test_the_journal_refuses_misuse_with_a_clear_error(own_journal):
+    assert format_timeline([]) == "  (no records)"  # what a failure shows before anything happened
+    with pytest.raises(ValueError, match="a secret cannot be empty"):
+        own_journal.add_secret("")
+    with pytest.raises(ValueError, match="unknown outcome 'great'"):
+        own_journal.finish_test("great")
+    with pytest.raises(HarnessError, match="no test has been started"):
+        own_journal.finish_test("passed")
 
 
 def test_records_without_secrets_are_unchanged(own_journal):

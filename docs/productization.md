@@ -139,6 +139,57 @@ reason and its own floor. The list is empty. The configuration is in
 The new tests passed six repeated runs, and the full suite (218 tests)
 passed twice.
 
+### Second pass (2026-12-06): 98.5%
+
+Every uncovered line and branch was looked at, and sorted three ways.
+
+**1. Behaviour without a unit test: now tested.** These were real gaps,
+mostly covered only by the sample gateway's suite:
+- the MQTT proxy connecting to a TLS broker with the device's own
+  identity (MQTT-11), with a 1 MiB message through both TLS links;
+- a harness client that the broker refuses, and a message the broker never
+  acknowledges;
+- TLS handshake failures, from a client that distrusts the server and from
+  plain HTTP on a TLS port;
+- a ClientHello split across TLS records, and a hello that never completes;
+- a file the test rewrites, replaced or changed in place, which a DUT
+  holding the file open can tell apart;
+- `expect_sequence()` without pytest, the journal's `section()`, and its
+  errors for misuse;
+- how the sequence report labels MQTT packets.
+
+**2. Dead code: removed, not tested.** Two exception handlers that could
+never run (`MqttClient.publish()` and the sequence report's JSON preview), a
+branch for bytes in JSON attributes, a redundant sleep, and a guard for a
+broker that was never started.
+
+**3. Left uncovered on purpose.** What remains (46 lines and 30 branches)
+is almost all one of two kinds:
+- **Races at close time,** such as a socket closed or a request arriving
+  while a server shuts down, and TLS write back-pressure in the MQTT proxy.
+- **Operating system failures,** such as a file deleted during a scan or a
+  broker that ignores SIGTERM.
+
+A test for these would have to patch internals to force the timing, which
+tests the patch more than the code. Earlier passes did that where the
+behaviour mattered (REC-7: every background failure fails the run).
+
+**What it found.** A harness client that the broker refused failed with
+"did not subscribe within 10 s". It now says that the broker refused the
+connection, and why.
+
+| | First pass | Second pass |
+|---|---|---|
+| Line and branch coverage | 97.4% | **98.5%** |
+| Lowest module | 93.5% | 94.7% (`mqtt_proxy.py`) |
+| Modules at 100% | 12 | 14 |
+| Uncovered lines and branches | 77 and 59 | 46 and 30 |
+
+**The gate stays at 90% (D-2).** A higher gate would hold today, but it
+would push the next race or OS failure towards a test that patches
+internals. The line is held by practice instead: the contributing guide asks
+for new code near 100%, and says how to get there without the numbers game.
+
 ## 3. Quality actions for each release
 
 The release gates. A release needs all of them green.

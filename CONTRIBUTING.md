@@ -35,7 +35,15 @@ PYTHON=3.11 scripts/podman-test.sh tests/test_codec_edges.py             # anoth
 
 **Coverage.** A change to the harness must keep every module at 90% line and
 branch coverage or more, from the harness's own tests in `tests/`. The
-sample applications' suites don't count towards it.
+sample applications' suites don't count towards it. Most modules are near
+100%, and new code should be too, in this way:
+- **Test behaviour, not lines.** Name the test after what a user of the
+  harness relies on, and assert on what they would see: records, outcomes,
+  error messages.
+- **Remove code that can't run,** rather than testing it.
+- **Leave real races uncovered,** such as a socket closed during shutdown,
+  unless the behaviour matters enough to make the race certain in a test.
+  `docs/productization.md`, section 2, lists what is uncovered and why.
 
 **Style and types.** ruff formats and lints the code, and mypy checks the
 types of `src/`. The configuration is in `pyproject.toml`.

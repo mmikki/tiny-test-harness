@@ -152,8 +152,6 @@ class Journal:
             if "PRIVATE KEY" not in value and not any(s.decode("utf-8", "ignore") in value for s, _ in self._secrets):
                 return value
             return self._scrub(value.encode("utf-8", "surrogateescape"), removed).decode("utf-8", "surrogateescape")
-        if isinstance(value, bytes):
-            return self._scrub(value, removed)
         if isinstance(value, dict):
             return {k: self._scrub_value(v, removed) for k, v in value.items()}
         if isinstance(value, (list, tuple)):

@@ -148,6 +148,20 @@ def test_a_file_the_test_replaces_and_the_dut_deletes_at_once_is_still_recorded(
         directory.wait_for_change("a.json", "deleted")
 
 
+def test_a_file_the_test_rewrites_is_replaced_or_changed_in_place(journal, tmp_path):
+    # A DUT that holds the file open sees the difference: by default the test
+    # renames a new file over the old one, but it can also rewrite it in place.
+    with Directory(journal, tmp_path, name="dir") as directory:
+        directory.write("a.json", {"v": 1})
+        directory.wait_for_change("a.json", "created")
+        directory.write("a.json", {"v": 2})
+        replaced = directory.wait_for_change("a.json", "modified")
+        directory.write("a.json", {"v": 3}, atomic=False)
+        rewritten = directory.wait_for_change("a.json", "modified")
+    assert (replaced.json(), replaced.record.attributes["replaced"]) == ({"v": 2}, True)
+    assert (rewritten.json(), rewritten.record.attributes["replaced"]) == ({"v": 3}, False)
+
+
 def test_a_file_that_disappears_before_it_is_read_is_recorded_as_such(journal, tmp_path):
     with Directory(journal, tmp_path, name="dir") as directory:
         directory._observed("created", "ghost.json")  # the race, made certain

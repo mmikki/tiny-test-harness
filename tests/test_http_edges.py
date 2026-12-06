@@ -54,10 +54,29 @@ def test_request_and_connection_details(https_server1, ca):
         request.respond(200, json_body={}, body=b"x")
     with pytest.raises(ValueError, match="cut_after must be from 0 to 2"):
         request.respond(200, body=b"abc", cut_after=3)
-    request.respond(201, json_body={"ok": True})
+    request.respond(201, json_body={"ok": True}, headers={"Content-Type": "application/problem+json"})
     response = client.getresponse()
     assert (response.status, response.reason, response.read()) == (201, "Created", b'{"ok": true}')
+    assert response.getheader("Content-Type") == "application/problem+json"  # the test's own type is kept
     client.close()
+
+
+def test_handshake_failures_are_recorded_with_their_reason(https_server1):
+    # A client that does not trust the server's certificate.
+    distrustful = ssl.create_default_context()
+    with pytest.raises(ssl.SSLCertVerificationError):
+        distrustful.wrap_socket(
+            socket.create_connection(("127.0.0.1", https_server1.port)), server_hostname="localhost"
+        )
+    failure = https_server1.wait_for_handshake_failure()
+    assert "UNKNOWN_CA" in failure.attributes["error"].upper()
+    assert https_server1.wait_for_client_hello().server_name == "localhost"
+
+    # A client that speaks plain HTTP to the TLS port: no ClientHello to record.
+    start = https_server1.journal.last_seq
+    with raw_request(https_server1.port, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"):
+        assert https_server1.wait_for_handshake_failure().seq > start
+    assert not [r for r in https_server1.journal.records(start) if r.type == "tls.client_hello"]
 
 
 def test_tls_expectations_on_the_wrong_kind_of_server(plain, https_server1, ca):
@@ -88,7 +107,9 @@ def test_a_cut_off_response_and_a_dropped_connection(plain):
 
 def test_keep_alive_and_100_continue(plain):
     sock = raw_request(plain.port, b"GET /1 HTTP/1.1\r\nHost: x\r\n\r\n")
-    plain.wait_for_http_request().respond(204)
+    first = plain.wait_for_http_request()
+    assert first.peer_certificate is None  # plain HTTP has no client certificate
+    first.respond(204)
     sock.sendall(b"PUT /2 HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n")
     informational = plain.journal.wait(lambda r: r.type == "http.informational" and r.channel == "plain",
                                        after=0, timeout=5)  # fmt: skip

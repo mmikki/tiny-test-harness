@@ -11,6 +11,8 @@ import pytest
 from tiny_test_harness import ExpectationFailed, HarnessError, Journal
 from tiny_test_harness import mqtt as mqtt_module
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
+from tiny_test_harness.mqtt_codec import Packet
+from tiny_test_harness.mqtt_proxy import MqttProxy
 
 
 def client_context(ca, name: str) -> ssl.SSLContext:
@@ -130,8 +132,26 @@ def test_client_failures_are_harness_errors(journal, broker, ca, monkeypatch):
     with MqttClient(journal, "localhost", broker.port, name="lonely", subscribe=["x"],
                     ssl_context=client_context(ca, "lonely")) as client:  # fmt: skip
         broker.stop()
-        with pytest.raises(HarnessError):
+        with pytest.raises(HarnessError, match="lonely could not publish"):
             client.publish("x", "lost")
+
+
+def test_a_refused_client_and_an_unacknowledged_message_are_harness_errors(journal, plain_mosquitto, monkeypatch):
+    # The test plays the broker through an MQTT proxy.
+    with MqttProxy(journal, "127.0.0.1", plain_mosquitto, name="mqtt") as proxy:
+        rule = proxy.intercept("CONNECT")
+        refusal = Packet("CONNACK", {"session_present": False, "reason_code": 0x87})
+        threading.Thread(target=lambda: rule.wait().answer(refusal), daemon=True).start()
+        with pytest.raises(HarnessError, match="refused the connection: Not authorized"):
+            MqttClient(journal, "127.0.0.1", proxy.port, name="refused")
+
+        monkeypatch.setattr(mqtt_module, "SEND_TIMEOUT", 0.3)
+        with MqttClient(journal, "127.0.0.1", proxy.port, name="cloud", subscribe=["x"]) as client:
+            proxy.intercept("PUBACK", sender="server")  # held, never answered
+            with pytest.raises(HarnessError, match="the broker did not take the message to x"):
+                client.publish("x", "unacknowledged")
+        failed = next(r for r in journal.records() if r.type == "mqtt.publish_failed")
+        assert journal.records()[failed.related_to - 1].body == b"unacknowledged"
 
 
 def test_a_failing_client_callback_fails_the_run(tmp_path):

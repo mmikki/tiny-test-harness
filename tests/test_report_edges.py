@@ -74,6 +74,8 @@ def gallery(tmp_path):
                  "OpenSSL Error[0]: error:0A000086:SSL routines::certificate verify failed",
                  "Saving in-memory database"):  # fmt: skip
         a("message", "log.text", channel="broker", direction="inbound", attributes={"line": line})
+    a("lifecycle", "broker.stop_requested", channel="broker", direction="outbound")
+    a("lifecycle", "broker.stopped", channel="broker", attributes={"exit_code": 0})
     a("message", "log.text", channel="other", direction="inbound", attributes={"line": "a log of another kind"})
     # The link and TLS.
     a("lifecycle", "tcp.connected", channel="link", connection_id="link-1", attributes={"peer": "p"})
@@ -142,6 +144,8 @@ def gallery(tmp_path):
     a("lifecycle", "file.delete", channel="spool", direction="outbound", attributes={"name": "a.json"})
     a("lifecycle", "file.deleted", channel="spool", attributes={"name": "a.json"})
     a("lifecycle", "file.modified", channel="spool", attributes={"name": "b.json", "replaced": True}, body=b"{}")
+    a("lifecycle", "file.created", channel="spool", attributes={"name": "c.json", "removed": ["token"]},
+      body=b'{"token": "[removed: token]"}')  # fmt: skip
     # The token.
     a("lifecycle", "token.key_imported", channel="token", direction="outbound", attributes={"label": "factory"})
     snapshot = a("lifecycle", "token.objects", channel="token", attributes={"objects": [
@@ -181,8 +185,11 @@ def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
     for expected in ("MQTT session accepted", "TLS handshake rejected", "TLS HelloRetryRequest",
                      "599", "connection refused", "CONNACK · Not authorized", "test sends SUBACK unprompted",
                      "test fault: other", "test writes r-001…003.json", "custom.thing",
-                     "2 private keys in the token", "check failed: log event never"):  # fmt: skip
+                     "2 private keys in the token", "check failed: log event never",
+                     "test stops the broker", "broker stopped"):  # fmt: skip
         assert any(expected in label for label in labels), expected
+    secret = next(s for s in model["steps"] if s["label"] == "created c.json")
+    assert "removed from the record: token" in secret["detail"]
     request = next(s for s in model["steps"] if s["record"]["type"] == "http.request")
     assert "as gw-001 (serial abcdef12…)" in request["detail"] and "CSR for gw-001" in request["detail"]
     response = next(s for s in model["steps"] if s["label"] == "200 OK")
@@ -221,6 +228,31 @@ def test_body_and_certificate_descriptions():
     assert sequence.test_source("missing.py::test_x", sequence.TEMPLATE.parent) is None
     assert sequence.test_source("sequence.py::not_there", sequence.TEMPLATE.parent) is None
     assert sequence.mqtt_label("UNKNOWN", {}, None, 0) == ("UNKNOWN", "")
+
+
+def test_certificates_are_not_described_without_cryptography(monkeypatch):
+    issued = CertificateAuthority("CA").issue("gw-1")
+    assert sequence.describe_pem(issued.chain_pem.decode())
+    monkeypatch.setitem(sys.modules, "cryptography", None)  # as if it were not installed
+    assert sequence.describe_pem(issued.chain_pem.decode()) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields", "version", "expected"),
+    [
+        ("CONNECT", {"client_id": "d", "keep_alive": 60, "protocol_level": 4},
+         4, ("CONNECT · MQTT 3.1.1", "client 'd' · keep-alive 60 s")),
+        ("CONNECT", {"client_id": "d", "keep_alive": 5, "protocol_level": 5, "clean_start": True,
+                     "will": {"topic": "s", "qos": 1, "retain": False}, "username": ""},
+         5, ("CONNECT · MQTT 5.0", "client 'd' · keep-alive 5 s · clean start · will s QoS 1 · user ")),
+        ("PUBLISH", {"topic": "t", "qos": 0}, 5, ("PUBLISH t", "QoS 0 · 3 B")),
+        ("PUBLISH", {"topic": "t", "qos": 1, "packet_id": 9, "retain": True, "dup": True},
+         5, ("PUBLISH t", "QoS 1 · id 9 · retained · DUP · 3 B")),
+        ("PUBACK", {"packet_id": 9, "reason_code": 0}, 5, ("PUBACK id 9", "")),
+    ],
+)  # fmt: skip
+def test_mqtt_packets_are_labelled_with_what_matters(kind, fields, version, expected):
+    assert sequence.mqtt_label(kind, fields, version, 3) == expected
 
 
 # --- The multi-run reports -------------------------------------------------------
