@@ -14,6 +14,10 @@ minor release may change the public API. Every such change is listed under
   through a `pytest11` entry point. A project no longer needs
   `-p tiny_test_harness.pytest_plugin`, and the line still works if it has
   one.
+- **Applications that log plain text.** `DutProcess(log_contract=False)`
+  records stderr lines that aren't JSON events as plain text, instead of
+  failing the test. `wait_for_line()` and `log_lines()` check them, and JSON
+  events in the same stream still work.
 
 ### Breaking
 
