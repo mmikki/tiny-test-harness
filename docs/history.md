@@ -46,8 +46,9 @@ how to evaluate existing tools before building one. The
   stored records, often without running the test again. Three flaky tests
   were diagnosed this way.
 - **Waits return the next matching record (EXP-7).** The rule is simple, but
-  it has a trap: waits of one kind share a position, so one wait can skip
-  past another's records (E-14).
+  it had a trap: waits of one kind shared a position, so waiting for one MQTT
+  topic skipped earlier messages on another (E-14). After 0.1.0, each topic
+  filter got its own position.
 - **A real broker for broker behaviour, and a proxy for the protocol.**
   Mosquitto handles sessions, retained messages and routing. An MQTT-aware
   proxy sees and changes single packets. A scripted MQTT server waits for a
@@ -123,7 +124,6 @@ These were found during the evaluation, and are still open:
 - **An independent trial.** Every test so far was written by the person who
   built the harness. Whether others can use it, and whether it finds bugs
   nobody knew of, is untested.
-- **E-14:** separate wait positions for each MQTT topic filter.
 - **E-16:** a report when a test waits for a new request while an earlier
   one is unanswered.
 - **E-11:** sending large responses without holding the journal, so a slow

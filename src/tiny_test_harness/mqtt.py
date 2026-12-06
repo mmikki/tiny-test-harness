@@ -313,18 +313,23 @@ class MqttClient(Channel):
     def wait_for_publish(self, topic: str = "#", timeout: float = DEFAULT_TIMEOUT) -> Publish:
         """Return the next received message whose topic matches the filter `topic`.
 
-        Like other waits, this skips messages that do not match.
+        Each topic filter has its own position: this returns the first
+        matching message after the one that the last wait with the same
+        filter returned. Waiting on one topic never skips messages on another,
+        so a test can follow a device's status and its telemetry separately.
         """
         what = f"message on {topic}"
-        record = self._next("publish", what, _on_topic(topic), timeout)
+        record = self._next(f"publish:{topic}", what, _on_topic(topic), timeout)
+        # The latest message any wait has returned, for expect_no_publish().
+        self._positions["publish"] = max(record.seq, self._positions.get("publish", self._start))
         self._result(True, what, record)
         return Publish(record)
 
     def expect_no_publish(self, topic: str = "#", *, duration: float) -> None:
         """Fail if a message on `topic` arrives within `duration` seconds.
 
-        Messages already received, but not yet returned by wait_for_publish(),
-        also count.
+        Messages that arrived after the latest one any wait_for_publish() has
+        returned also count, whatever its topic filter.
         """
         self._absent("publish", f"no message on {topic}", _on_topic(topic), duration)
 

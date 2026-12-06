@@ -59,6 +59,30 @@ def test_messages_flow_between_clients_and_are_recorded(broker, ca):
         assert broker.log_lines("u'device'")
 
 
+def test_each_topic_filter_is_followed_separately(broker, ca):
+    with MqttClient(broker.journal, "localhost", broker.port, name="cloud", subscribe=["dev/#"],
+                    ssl_context=client_context(ca, "cloud")) as cloud, \
+         MqttClient(broker.journal, "localhost", broker.port, name="device", subscribe=["none"],
+                    ssl_context=client_context(ca, "device")) as device:  # fmt: skip
+        device.publish("dev/status", "online")
+        device.publish("dev/telemetry", "1")
+        device.publish("dev/status", "busy")
+        device.publish("dev/telemetry", "2")
+        # Waiting for telemetry first doesn't skip the statuses that came
+        # before it: each topic filter has its own position.
+        assert cloud.wait_for_publish("dev/telemetry").payload == b"1"
+        assert cloud.wait_for_publish("dev/status").payload == b"online"
+        assert cloud.wait_for_publish("dev/telemetry").payload == b"2"
+        assert cloud.wait_for_publish("dev/status").payload == b"busy"
+        # A filter that hasn't been waited on starts from the beginning.
+        assert cloud.wait_for_publish("dev/#").payload == b"online"
+        # Absence counts only what arrived after the latest message returned.
+        cloud.expect_no_publish("dev/#", duration=0.2)
+        device.publish("dev/status", "offline")
+        with pytest.raises(ExpectationFailed, match="expected no message on dev/status"):
+            cloud.expect_no_publish("dev/status", duration=2)
+
+
 def test_clients_reconnect_and_subscribe_again_after_a_broker_restart(broker, ca):
     with MqttClient(broker.journal, "localhost", broker.port, name="cloud", subscribe=["t/#"],
                     ssl_context=client_context(ca, "cloud")) as cloud, \
