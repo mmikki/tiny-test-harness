@@ -6,3 +6,6 @@ __pycache__/
 /.bug-matrix/
 .reports/
 .coverage-data/
+/.check/
+.mypy_cache/
+.ruff_cache/

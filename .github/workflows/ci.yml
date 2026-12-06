@@ -1,5 +1,6 @@
-# The release gates of docs/productization.md, section 3. Every job runs the
-# same scripts as a developer does, in the same test container (Podman).
+# The release gates of docs/productization.md, section 3. Every job runs a
+# step of scripts/check.sh, as a developer does locally, in the same test
+# container (Podman).
 name: CI
 
 on:
@@ -21,14 +22,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Build the test container
-        run: podman build --quiet --build-arg PYTHON=3.13 --tag localhost/tiny-test-harness-test:py3.13 --file Containerfile .
-      - name: ruff
-        run: >-
-          podman run --rm --volume "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13
-          sh -c "ruff check src tests examples scripts && ruff format --check src tests examples scripts"
-      - name: mypy
-        run: podman run --rm --volume "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 mypy
+      - run: scripts/check.sh lint types
+        env:
+          VERBOSE: "1"
 
   harness-tests:
     name: Harness tests and coverage, Python ${{ matrix.python }}
@@ -39,10 +35,10 @@ jobs:
         python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - name: Tests with the coverage gate (90% for every module)
-        run: scripts/coverage.sh
+      - run: scripts/check.sh unit
         env:
           PYTHON: ${{ matrix.python }}
+          VERBOSE: "1"
 
   sample-suites:
     name: Sample applications, keys in ${{ matrix.key_storage }}
@@ -53,15 +49,16 @@ jobs:
         key_storage: [file, pkcs11]
     steps:
       - uses: actions/checkout@v4
-      - name: Sensor gateway, comparison and telemetry uploader suites
-        run: scripts/podman-test.sh tests/sensor_gateway tests/comparison tests/test_telemetry_uploader.py
+      - run: scripts/check.sh samples
         env:
           GATEWAY_KEY_STORAGE: ${{ matrix.key_storage }}
+          VERBOSE: "1"
 
   package:
     name: Package builds, installs and loads
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Build, install into a clean environment, and run a smoke test
-        run: scripts/check-package.sh
+      - run: scripts/check.sh package
+        env:
+          VERBOSE: "1"

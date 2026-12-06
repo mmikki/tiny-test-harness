@@ -398,35 +398,41 @@ reports a bug in the gateway, so no correct test path should reach it.
 Bugs are switched on with the environment variable `GATEWAY_BUGS`, as a
 comma-separated list of names. Without it, the gateway is meant to be correct.
 
-| ID | Name | Effect | Stage | Expected to be caught by |
+| ID | Name | Effect | Stage | Caught by |
 |---|---|---|---|---|
 | B-1 | `no-hostname-check` | Does not check server host names, for HTTPS or MQTT. | 1 | T6 |
-| B-2 | `delete-before-ack` | Deletes readings when publishing, before the acknowledgement. | 1 | T3, T17 |
+| B-2 | `delete-before-ack` | Deletes readings when publishing, before the acknowledgement. | 1 | T1, T3, T17 |
 | B-3 | `random-batch-id` | Gives a resent batch a new ID, so duplicates cannot be recognised. | 1 | T3 |
 | B-4 | `no-jitter` | Retries without random variation. | 1 | T7 |
 | B-5 | `unbounded-spool` | Never drops readings. | 1 | T4 |
-| B-6 | `status-not-retained` | Publishes the status without the retain flag. | 1 | T5 |
-| B-7 | `repeat-commands` | Runs repeated commands again. | 2 | T9, T28 |
+| B-6 | `status-not-retained` | Publishes the status without the retain flag. | 1 | T5, T22 |
+| B-7 | `repeat-commands` | Runs repeated commands again. | 2 | T9, T17, T28 |
 | B-8 | `skip-hash-check` | Installs bundles without checking the hash. | 2 | T12 |
-| B-9 | `non-atomic-install` | Writes `config.json` in place. | 2 | T10, if at all |
+| B-9 | `non-atomic-install` | Writes `config.json` in place. | 2 | T10 |
 | B-10 | `ignore-retry-after` | Retries a `429` response immediately. | 2 | T11 |
-| B-11 | `restart-download` | Ignores partial downloads. | 2 | T11 |
+| B-11 | `restart-download` | Ignores partial downloads. | 2 | T11, T17 |
 | B-12 | `world-readable-key` | Creates private keys with mode 0644. | 3 | T13 |
-| B-13 | `late-renewal` | Renews only after the certificate has expired. | 3 | T15 |
-| B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16 |
+| B-13 | `late-renewal` | Renews only after the certificate has expired. | 3 | T15, T16, T20, T31, the tour |
+| B-14 | `no-rollback` | Keeps a certificate that the broker rejected. | 3 | T16, T31 |
+| B-15 | `legacy-tls` | Ignores the TLS policy. It offers TLS 1.0 to 1.3, cipher suites without forward secrecy, and SHA-1 signatures. Every connection still works, because the servers choose TLS 1.3. | 3 | T21 only |
 | B-16 | `ignore-suback` | Assumes that the command subscription worked, without reading the SUBACK. This is how the gateway first behaved. | 3 | T24, T25, T26 |
 | B-17 | `lose-connack-reason` | Logs "connection closed before CONNACK" when the broker refuses the connection, instead of the broker's reason. This is how the gateway first behaved. | 3 | T23 |
 | B-18 | `key-generated-outside` | With keys in a token: creates each key in memory and then puts it into the token. Everything works, but the key existed outside the token. | 3 | T30, T31 |
-| B-15 | `legacy-tls` | Ignores the TLS policy. It offers TLS 1.0 to 1.3, cipher suites without forward secrecy, and SHA-1 signatures. Every connection still works, because the servers choose TLS 1.3. | 3 | T21 only |
 
 B-12 concerns key files, so it applies only with `key_storage` `file`.
 
 The whole gateway suite also runs with every key in a token:
 `GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway`.
 
-B-4 and B-9 are expected to be hard to catch. Whether the harness makes them
-easier to catch is part of the evaluation.
+B-4 and B-9 were expected to be hard to catch. Both are caught reliably:
+- **B-4:** the proxy measures the actual retry delays.
+- **B-9:** T10 checks that `config.json` was replaced by another file.
 
+The evaluation explains both (`docs/history/evaluation.md`).
+
+The "Caught by" column is measured. The same lists, machine-readable, are in
+`tests/sensor_gateway/bugs.toml`. `scripts/check.sh bugs` checks that every
+bug is still caught by exactly these tests.
 ## 8. Evaluation
 
 The gateway should answer these questions about the harness:

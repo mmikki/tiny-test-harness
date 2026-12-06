@@ -141,10 +141,15 @@ passed twice.
 
 ## 3. Quality actions for each release
 
-The release gates. A release needs all of them green. Most run in CI
-(`.github/workflows/ci.yml`), on every pull request and every push to `main`.
-Each CI job runs the same script a developer runs locally, in the same test
-container.
+The release gates. A release needs all of them green.
+
+**Where they run:**
+- **CI** (`.github/workflows/ci.yml`) runs most of them on every pull request
+  and every push to `main`.
+- **The nightly workflow** (`nightly.yml`) runs the slow ones.
+- **Locally,** `scripts/check.sh` runs any or all of them, under the same
+  step names, in the same test container. `scripts/check.sh release` runs
+  every gate.
 
 | Gate | What | State |
 |---|---|---|
@@ -154,8 +159,8 @@ container.
 | Sample application suites | The sensor gateway, with key files and with keys in a PKCS#11 token; the comparison tests; the telemetry uploader | **In CI**, both key storage modes: `scripts/podman-test.sh` |
 | Python versions | 3.11, 3.12 and 3.13, as `requires-python` promises | **In CI.** All pass. The Containerfile takes `--build-arg PYTHON=`, and the scripts take `PYTHON=`. |
 | Package | Build the sdist and wheel, install the wheel into a clean environment, and run a test that uses the plugin | **In CI:** `scripts/check-package.sh` |
-| Bug matrix | Every injected bug (18 today) is caught by the tests expected to catch it, and no clean run fails | By hand: `scripts/bug_matrix.py`. The expected tests are in a Markdown table. They should become machine-readable, and be checked nightly and before a release, because the matrix takes about half an hour. |
-| Stability | The whole suite five times in a row, with no failure | By hand, before a release |
+| Bug matrix | Every injected bug (18 today) is caught by the tests declared to catch it, no undeclared test fails, and no clean run fails | **Nightly in CI**, and locally with `scripts/check.sh bugs`. The expectations are machine-readable, in `tests/sensor_gateway/bugs.toml`. `tests/test_bug_catalogue.py` keeps the catalogue in step with the gateway, the tests and the specification's table. |
+| Stability | The whole suite five times, in parallel, with no failure | **Nightly in CI**, and locally with `scripts/check.sh stability` |
 | Platforms | Linux x86-64 and arm64 | Only x86-64 is tested. An arm64 runner can be added later. |
 | Documentation | Follow the README's quick start in a clean container (QUA-5: a first test within 15 minutes), and check the reports from a run | By hand, before a release. The README's example is a test (`tests/test_readme_example.py`). |
 | Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Never measured. Planned for 0.3.0. |

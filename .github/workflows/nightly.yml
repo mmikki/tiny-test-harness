@@ -1,0 +1,47 @@
+# The slow release gates (docs/productization.md, section 3): the bug matrix
+# and the stability runs. Nightly on the default branch, and on demand.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bug-matrix:
+    name: Every injected bug is caught as declared
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check.sh bugs
+        env:
+          VERBOSE: "1"
+      - name: Keep the journals and the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bug-matrix
+          path: .bug-matrix/latest/
+          retention-days: 14
+
+  stability:
+    name: The whole suite five times, with no failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check.sh stability
+        env:
+          STABILITY_RUNS: "5"
+          VERBOSE: "1"
+      - name: Keep the journals of failed runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stability
+          path: .bug-matrix/stability/
+          retention-days: 14

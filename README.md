@@ -55,6 +55,7 @@ git clone https://github.com/mmikki/tiny-test-harness.git
 cd tiny-test-harness
 scripts/podman-test.sh          # build the test container and run every test
 scripts/sequence-diagram.sh     # draw the sample gateway's tour as a sequence diagram
+scripts/check.sh                # the same quality checks as CI, with a summary
 ```
 
 Then open `.reports/tour.html` in a browser.

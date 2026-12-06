@@ -4,37 +4,50 @@ Thank you for your interest. Please know before you start: this is a hobby
 project, maintained on a best-effort basis. There is no release schedule,
 and replies to issues and pull requests may take a while.
 
-## Running the tests
+## Running the checks
 
 Everything runs in a container, so nothing needs to be installed on your
 computer except [Podman](https://podman.io/docs/installation). The test
-container has Python, Mosquitto, SoftHSM2 and the other tools the tests need.
+container has Python, Mosquitto, SoftHSM2 and the other tools the checks
+need.
+
+`scripts/check.sh` runs the same checks as CI, and prints a summary:
 
 ```sh
-scripts/podman-test.sh                       # all tests
-scripts/podman-test.sh tests/test_mqtt.py    # some of them; arguments go to pytest
-scripts/coverage.sh                          # the harness's coverage, with the 90% gate
-GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway   # keys in a token
-PYTHON=3.11 scripts/podman-test.sh           # another Python version (3.11 to 3.13)
-scripts/check-package.sh                     # build the package, install it, run a smoke test
+scripts/check.sh            # what CI runs: lint, types, unit, samples, package (about 5 minutes)
+scripts/check.sh quick      # lint, types and the harness tests (about a minute)
+scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the bug matrix and stability (about 15 minutes)
+scripts/check.sh fix        # format the code, and apply safe lint fixes
+scripts/check.sh lint unit  # any steps you name
+scripts/check.sh --help     # every step and option
 ```
 
-**Style and types.** The code is formatted and linted with ruff, and type
-checked with mypy. The configuration is in `pyproject.toml`, and CI checks
-both:
+Each step's output is kept in `.check/<step>.log`. A failing step shows
+the end of its log. `VERBOSE=1` shows everything as it runs.
+
+**Single tests.** `scripts/podman-test.sh` passes its arguments to pytest:
 
 ```sh
-podman run --rm -v "$PWD:/work:Z" localhost/tiny-test-harness-test:py3.13 \
-    sh -c "ruff format src tests examples scripts && ruff check src tests examples scripts && mypy"
+scripts/podman-test.sh tests/test_mqtt.py -k restart
+GATEWAY_KEY_STORAGE=pkcs11 scripts/podman-test.sh tests/sensor_gateway   # keys in a token
+PYTHON=3.11 scripts/podman-test.sh tests/test_codec_edges.py             # another Python version
 ```
 
 **Coverage.** A change to the harness must keep every module at 90% line and
 branch coverage or more, from the harness's own tests in `tests/`. The
 sample applications' suites don't count towards it.
 
-**The sample applications** have injectable bugs (`GATEWAY_BUGS`), and
-`scripts/bug_matrix.py` checks that the tests catch each one. A change to
-the gateway or its tests should keep that true.
+**Style and types.** ruff formats and lints the code, and mypy checks the
+types of `src/`. The configuration is in `pyproject.toml`.
+
+**Injected bugs.** The sample gateway has injectable bugs. Each one, and
+the tests that must catch it, is declared in `tests/sensor_gateway/bugs.toml`,
+and `tests/test_bug_catalogue.py` keeps that catalogue in step with the
+gateway and its specification. A change that adds a bug, or changes which
+tests catch one, updates the catalogue and the table in
+`docs/reference-app.md`, section 7. `scripts/check.sh bugs` checks that
+every bug is caught as declared. It runs nightly in CI, and takes about
+6 minutes: it runs up to 6 suites at the same time (`JOBS` sets how many).
 
 ## Pull requests
 
