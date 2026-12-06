@@ -100,6 +100,9 @@ This test is in the suite as `tests/test_readme_example.py`:
 scripts/podman-test.sh tests/test_readme_example.py
 ```
 
+To test your own application, follow
+[docs/using-in-your-project.md](docs/using-in-your-project.md).
+
 The pytest plugin records every run in `harness.db`. To see the latest run's
 tests and records:
 
@@ -135,6 +138,8 @@ and injectable bugs that the tests must catch.
 
 - [docs/project-map.md](docs/project-map.md): a map of the repository, and
   where to start.
+- [docs/using-in-your-project.md](docs/using-in-your-project.md): set up
+  the harness in your own repository, and write a first suite.
 - [docs/sequence-diagrams.md](docs/sequence-diagrams.md): sequence diagrams,
   for architects and product people as well as testers.
 - [docs/architecture.md](docs/architecture.md): how the harness is built, and
