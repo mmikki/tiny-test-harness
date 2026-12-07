@@ -8,6 +8,25 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **IEEE 802.1AR IDevIDs (TLS-9).** `CertificateAuthority.issue_idevid()`
+  issues a device identity as a manufacturer would: the device's serial
+  number in the subject, its HardwareModuleName in subjectAltName, and no
+  expiry. It can issue for a key generated in the device's token.
+  `CertificateAuthority(..., issuer=root)` makes an intermediate CA, and
+  `key_type` chooses P-256, P-384 or RSA-2048. `docs/device-identity.md`
+  explains IDevIDs, and how servers authenticate and authorise devices by
+  them.
+- **Client certificate records show a device's identity.** A certificate
+  with a subject serialNumber or a HardwareModuleName is recorded with
+  `serial_number` and `hardware_module_name`.
+
+### Changed
+
+- **A root `CertificateAuthority` has no path length limit,** instead of 0,
+  so it can sign intermediate CAs.
+
 ## [0.3.0] - 2026-12-06
 
 Large firmware downloads and diagnostics uploads, and a warning for a
