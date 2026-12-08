@@ -752,6 +752,12 @@ def describe_certificate(der: bytes) -> dict[str, Any]:
 
     The subject, issuer and validity need the `cryptography` package. Without
     it, only the fingerprint is recorded.
+
+    `serial` is the certificate's own serial number, in hex. An IDevID also
+    has `serial_number`, the device's serial number from the subject, and
+    `hardware_module_name`, with `hw_type` and `hw_serial` (or
+    `hw_serial_hex` if it isn't printable). They are left out when the
+    certificate has neither (`tiny_test_harness.pki`).
     """
     summary: dict[str, Any] = {"sha256": hashlib.sha256(der).hexdigest()}
     try:
@@ -768,4 +774,19 @@ def describe_certificate(der: bytes) -> dict[str, Any]:
         not_before=cert.not_valid_before_utc.isoformat(),
         not_after=cert.not_valid_after_utc.isoformat(),
     )
+    # An IEEE 802.1AR IDevID's identity: the device's serial number in the
+    # subject, and its HardwareModuleName in subjectAltName. Recorded only
+    # when present.
+    from .pki import hardware_module_name, serial_number
+
+    device_serial = serial_number(cert.subject)
+    if device_serial is not None:
+        summary["serial_number"] = device_serial
+    try:
+        hardware = hardware_module_name(cert)
+    except ValueError as error:
+        summary["hardware_module_name"] = {"error": str(error)}
+    else:
+        if hardware is not None:
+            summary["hardware_module_name"] = hardware.describe()
     return summary

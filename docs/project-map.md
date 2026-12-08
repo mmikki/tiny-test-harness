@@ -56,7 +56,7 @@ tiny-test-harness/
 │   ├── tcp_proxy.py         TcpProxy: refuse, hold or drop connections
 │   ├── process.py           DutProcess: start, stop and kill the device; its logs
 │   ├── files.py             Directory: watch and change the device's files
-│   ├── pki.py               CertificateAuthority: certificates for tests
+│   ├── pki.py               CertificateAuthority: certificates for tests, IDevIDs
 │   ├── pkcs11.py            SoftToken: keys in a PKCS#11 token
 │   ├── tls_hello.py         what a device offers in its TLS handshake
 │   ├── traffic.py           bytes sent and received (data budgets)
@@ -93,6 +93,7 @@ tiny-test-harness/
 │   ├── project-map.md       this page
 │   ├── using-in-your-project.md   the harness in your own repository
 │   ├── sequence-diagrams.md how to draw and read a sequence diagram
+│   ├── device-identity.md   IEEE 802.1AR IDevIDs, and how to test a device with one
 │   ├── reference-app.md     the sample gateway: specification, scenarios, bugs
 │   ├── architecture.md      how the harness is built, and why
 │   ├── requirements.md      what the harness must do, and how far it is

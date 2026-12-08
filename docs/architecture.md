@@ -571,7 +571,11 @@ handshake: subject, common name, issuer, serial number, validity and SHA-256
 fingerprint. Tests read it from the connection or the request. For devices
 that enroll, `tiny_test_harness.pki.CertificateAuthority` issues certificates
 and signs CSRs, with lifetimes as short as a few seconds. Its key stays in
-memory.
+memory. It also plays a manufacturer: a root and an intermediate CA that
+issue IEEE 802.1AR IDevIDs (TLS-9, `docs/device-identity.md`). The record of
+a client certificate then also holds the device's serial number and
+HardwareModuleName. `cryptography` keeps an otherName's value as DER, so
+`pki` encodes and parses the HardwareModuleName's few DER elements itself.
 
 **Handshake contents.** A ClientHello and ServerHello are sent unencrypted,
 also in TLS 1.3, so the harness reads them without decrypting anything

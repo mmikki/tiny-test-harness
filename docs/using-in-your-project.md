@@ -55,7 +55,7 @@ Each channel needs some extra packages or tools:
 | Any test | `pytest` | |
 | HTTP or HTTPS servers (`HttpServer`) | `cryptography`, to describe client certificates | |
 | MQTT (`Mosquitto`, `MqttClient`, `MqttProxy`) | `paho-mqtt` | `mosquitto`, copied to `mosquitto-test` |
-| Test certificates | `trustme` for servers' certificates; `cryptography` for `tiny_test_harness.pki`, a CA that signs your device's certificate requests | |
+| Test certificates | `trustme` for servers' certificates; `cryptography` for `tiny_test_harness.pki`, a CA that signs your device's certificate requests or issues its IDevID | |
 | Keys in a PKCS#11 token (`SoftToken`) | `python-pkcs11`, `cryptography` | `softhsm2`, `pkcs11-provider`, `opensc` |
 | TCP faults, files, logs | | |
 
@@ -305,6 +305,7 @@ in a browser). `docs/sequence-diagrams.md` explains how to read it.
 | HTTPS downloads, cut off and resumed, with client certificates | `HttpServer` with an `ssl_context` | T10 to T12, T35 |
 | Large firmware downloads and diagnostics uploads, 100 MB or more, also to a slow device | `HttpServer` | `tests/test_large_transfers.py` |
 | Enrollment with a CA that signs the device's requests | `tiny_test_harness.pki` | T13 to T16 |
+| A device identity from the factory: an IEEE 802.1AR IDevID | `tiny_test_harness.pki` | `docs/device-identity.md` |
 | Files the device reads and writes | `Directory` | T1, T10 |
 | Keys in a PKCS#11 token | `tiny_test_harness.pkcs11` | T30, T31 |
 | Order and timing across channels, data budgets | `expect_sequence()`, `expect_data_at_most()` | the tour, `test_tour.py` |
