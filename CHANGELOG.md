@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
+Device identities as a factory gives them: IEEE 802.1AR IDevIDs, and a
+PKCS#11 token set up with one.
+
 ### Added
 
 - **IEEE 802.1AR IDevIDs (TLS-9).** `CertificateAuthority.issue_idevid()`
@@ -137,7 +142,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mmikki/tiny-test-harness/releases/tag/v0.1.0
