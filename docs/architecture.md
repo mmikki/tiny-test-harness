@@ -676,6 +676,11 @@ client certificate. The harness is affected in two ways:
 - **`SoftToken`:** a SoftHSM2 token per test, in its own directory. Its
   PINs are journal secrets.
 - **`import_key()`:** puts a key into the token, for test setup.
+- **`generate_key()` and `write_certificate()`:** generate a key pair in the
+  token, and store a certificate there, as a device or a factory does.
+- **`provision_idevid()`:** leaves the token as a factory leaves a device
+  (TLS-10): a key generated in it, an IDevID issued for that key, and the
+  IDevID and its CA certificates stored next to it.
 - **`objects()`:** a recorded snapshot of the token's objects, with their
   security attributes and public key fingerprints, never key material.
 - **`expect_protected_key()`:** checks `CKA_SENSITIVE`, `CKA_EXTRACTABLE`,

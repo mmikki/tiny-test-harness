@@ -18,6 +18,13 @@ minor release may change the public API. Every such change is listed under
   `key_type` chooses P-256, P-384 or RSA-2048. `docs/device-identity.md`
   explains IDevIDs, and how servers authenticate and authorise devices by
   them.
+- **A token as a factory leaves it (TLS-10).**
+  `SoftToken.provision_idevid()` generates a key pair in the token, has a
+  CA issue an IDevID for it, and stores the IDevID, with the key's CKA_ID,
+  and its CA certificates below the root in the token.
+  `SoftToken.generate_key()` and `SoftToken.write_certificate()` do the
+  steps one at a time. `objects()` now shows each certificate's subject,
+  issuer and size, and RSA public keys' fingerprints.
 - **Client certificate records show a device's identity.** A certificate
   with a subject serialNumber or a HardwareModuleName is recorded with
   `serial_number` and `hardware_module_name`.

@@ -187,6 +187,7 @@ when to revisit it.
 | TLS-7 | S | R | Record what each TLS client offers in its ClientHello: versions, cipher suites, groups, signature algorithms, server name and ALPN. Where the harness forwards the handshake, also record what the server chose in its ServerHello. | done | `test_tls_hello.py`; T21 |
 | TLS-8 | S | R | Tests can keep the DUT's private keys in a PKCS#11 token. The harness sets up a software token, imports keys into it, and records the token's objects, so a test can check that a key was generated in the token and cannot be extracted. | done | `test_pkcs11.py`, `test_tls_pkcs11_edges.py`; T30, T31 |
 | TLS-9 | S | R | Tests can give the DUT an IEEE 802.1AR IDevID: a certificate with the device's serial number in the subject, its HardwareModuleName in subjectAltName and no expiry, from a manufacturer's root and intermediate CA, with the key types 802.1AR allows. The records of a client certificate show the serial number and HardwareModuleName. | done | `test_pki.py`; `docs/device-identity.md` |
+| TLS-10 | S | P | Tests can set up the DUT's token as a factory leaves it: a key pair generated in the token, never extractable, an IDevID issued for it (TLS-9), and the IDevID and its CA certificates below the root stored in the token as certificate objects, the IDevID with the key's CKA_ID. Each step is recorded. | done | `test_pkcs11.py`; `docs/device-identity.md` |
 
 When a DUT rejects a certificate, the harness may see only a generic TLS alert
 or a closed connection. A test that checks the *reason* for the rejection
