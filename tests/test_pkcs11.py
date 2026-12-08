@@ -121,3 +121,100 @@ with c.wrap_socket(sock, server_hostname="localhost") as t:
     subprocess.run([sys.executable, "-c", client], env=env, check=True, timeout=20)
     thread.join(5)
     assert seen["cn"] == "gw-1"
+
+
+# --- A token as a factory leaves it (TLS-10) -----------------------------------
+
+
+@pytest.fixture
+def manufacturer():
+    from tiny_test_harness.pki import CertificateAuthority
+
+    root = CertificateAuthority("Test Manufacturer Root CA")
+    return root, CertificateAuthority("Test Manufacturer IDevID CA", issuer=root)
+
+
+def verify(certificate, signature: bytes, data: bytes) -> None:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+    public_key = certificate.public_key()
+    if isinstance(public_key, rsa.RSAPublicKey):
+        public_key.verify(signature, data, padding.PKCS1v15(), hashes.SHA256())
+    else:
+        public_key.verify(signature, data, ec.ECDSA(hashes.SHA256()))
+
+
+@pytest.mark.parametrize("key_type", ["P-256", "P-384", "RSA-2048"])
+def test_a_factory_leaves_an_idevid_whose_key_never_left_the_token(journal, token, tmp_path, manufacturer, key_type):
+    from cryptography import x509
+
+    from tiny_test_harness.pki import serial_number
+
+    root, idevid_ca = manufacturer
+    start = journal.last_seq
+    issued = token.provision_idevid(idevid_ca, "SN-0001", key_type=key_type)
+    assert issued.key_pem is None
+    key = token.expect_protected_key("idevid")
+    assert key["key_type"] == ("RSA" if key_type == "RSA-2048" else "EC")
+
+    objects = {(o.kind, o.label): o for o in token.objects()}
+    idevid, ca = objects[("certificate", "idevid")], objects[("certificate", "idevid-ca")]
+    assert idevid["id"] == key["id"] == objects[("public_key", "idevid")]["id"] != ""
+    assert idevid["subject"] == "CN=SN-0001,2.5.4.5=SN-0001"
+    assert ca["subject"] == "CN=Test Manufacturer IDevID CA" and ca["id"] == ""
+    assert [o.label for o in token.objects() if o.kind == "certificate"] == ["idevid", "idevid-ca"]  # no root
+
+    certificate = issued.certificate
+    assert serial_number(certificate.subject) == "SN-0001"
+    assert spki_sha256(certificate.public_key()) == key["public_key_sha256"]
+    assert [c.subject for c in x509.load_pem_x509_certificates(issued.chain_pem)][1:] == [
+        idevid_ca.certificate.subject, root.certificate.subject]  # fmt: skip
+
+    # The key in the token signs, and the IDevID's public key verifies it.
+    env = openssl_config(token, tmp_path / "openssl.cnf")
+    keyfile, data = tmp_path / "idevid.key", tmp_path / "data"
+    keyfile.write_bytes(uri_pem(token.uri("idevid")))
+    data.write_bytes(b"to be signed")
+    signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(keyfile), str(data)],
+                               env=env, check=True, capture_output=True).stdout  # fmt: skip
+    verify(certificate, signature, b"to be signed")
+
+    [provisioned] = [r for r in journal.records(after=start) if r.type == "token.idevid_provisioned"]
+    assert provisioned.attributes == {"label": "idevid", "key_type": key_type, "serial_number": "SN-0001",
+                                      "ca_labels": ["idevid-ca"]}  # fmt: skip
+
+
+def test_every_ca_below_the_root_is_stored_and_issue_options_pass_through(token, manufacturer):
+    from tiny_test_harness.pki import CertificateAuthority, hardware_module_name
+
+    root, idevid_ca = manufacturer
+    line_ca = CertificateAuthority("Test Production Line CA", issuer=idevid_ca)
+    issued = token.provision_idevid(line_ca, "SN-0002", object_label="device", common_name="sensor-2",
+                                    hw_type=None)  # fmt: skip
+    certificates = {o.label: o for o in token.objects() if o.kind == "certificate"}
+    assert certificates["device"]["subject"] == "CN=sensor-2,2.5.4.5=SN-0002"
+    assert certificates["device-ca"]["subject"] == "CN=Test Production Line CA"
+    assert certificates["device-ca-2"]["subject"] == "CN=Test Manufacturer IDevID CA"
+    assert len(certificates) == 3
+    assert hardware_module_name(issued.certificate) is None
+
+
+def test_keys_and_certificates_can_be_stored_one_by_one(journal, token, manufacturer):
+    root, _ = manufacturer
+    start = journal.last_seq
+    public_key = token.generate_key("op", object_id=b"\x01")
+    key = token.expect_protected_key("op")
+    assert key["id"] == "01" and spki_sha256(public_key) == key["public_key_sha256"]
+
+    record = token.write_certificate(root.cert_pem, "root-pem")
+    token.write_certificate(root.certificate.public_bytes(serialization.Encoding.DER), "root-der", object_id=b"\x02")
+    assert record.attributes == {"label": "root-pem", "id": "", "subject": "CN=Test Manufacturer Root CA",
+                                 "size": len(root.certificate.public_bytes(serialization.Encoding.DER))}  # fmt: skip
+    certificates = {o.label: o for o in token.objects() if o.kind == "certificate"}
+    assert certificates["root-der"]["id"] == "02"
+    assert certificates["root-pem"]["issuer"] == certificates["root-der"]["subject"] == "CN=Test Manufacturer Root CA"
+    with pytest.raises(ValueError, match="unknown key type"):
+        token.generate_key("bad", "P-521")
+    [generated] = [r for r in journal.records(after=start) if r.type == "token.key_generated"]
+    assert generated.attributes["key_type"] == "P-256" and generated.attributes["id"] == "01"

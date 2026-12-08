@@ -119,15 +119,16 @@ def test_token_failures_are_harness_errors(journal, tmp_path):
         token.expect_protected_key("absent")
 
 
-def test_objects_that_are_not_ec_keys_are_listed_without_failing(journal, tmp_path):
+def test_objects_the_harness_cannot_read_are_listed_without_failing(journal, tmp_path):
     token = SoftToken(journal, tmp_path / "token", label="t")
     env = {**os.environ, **token.env, "PIN": token.pin}
     base = ["pkcs11-tool", "--module", token.module, "--token-label", "t", "--login", "--pin", "env:PIN"]
-    subprocess.run([*base, "--keypairgen", "--key-type", "rsa:2048", "--label", "rsa"],
+    subprocess.run([*base, "--keypairgen", "--key-type", "EC:edwards25519", "--label", "ed"],
                    env=env, check=True, capture_output=True)  # fmt: skip
     (tmp_path / "blob").write_bytes(b"opaque")
     subprocess.run([*base, "--write-object", str(tmp_path / "blob"), "--type", "data", "--label", "blob"],
                    env=env, check=True, capture_output=True)  # fmt: skip
     objects = {(o.label, o.kind): o for o in token.objects()}
-    assert objects[("rsa", "private_key")]["public_key_sha256"] is None  # not an EC key
+    assert objects[("ed", "private_key")]["public_key_sha256"] is None  # neither EC nor RSA
     assert objects[("blob", "data")]["id"] == ""
+    assert pkcs11_module._certificate_attributes(b"not a certificate") == {"size": 17}

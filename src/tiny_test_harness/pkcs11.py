@@ -8,6 +8,7 @@ the token without being able to read any key.
     token = SoftToken(journal, tmp_path / "token")
     token.import_key(key_pem, "factory")          # a key made outside, for setup
     key = token.expect_protected_key("gw-001-1")   # generated in the token, never extractable
+    token.provision_idevid(idevid_ca, "SN-0001")  # as a factory leaves a device (TLS-10)
 
 A device that uses OpenSSL 3 reaches token keys through pkcs11-provider. A
 program that can only load key files, such as Python's ssl module, can load
@@ -29,10 +30,15 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .channel import Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
+
+if TYPE_CHECKING:
+    from cryptography import x509
+
+    from .pki import CertificateAuthority, Issued
 
 SOFTHSM_MODULES = (
     "/usr/lib/softhsm/libsofthsm2.so",
@@ -187,6 +193,95 @@ class SoftToken(Channel):
             attributes={"label": object_label},
         )  # fmt: skip
 
+    def generate_key(self, object_label: str, key_type: str = "P-256", *, object_id: bytes | None = None) -> Any:
+        """Generate a key pair in the token, as a device or a factory does:
+        the private key sensitive and never extractable. `key_type` is
+        "P-256", "P-384" or "RSA-2048" (pki.KEY_TYPES). The objects' CKA_ID is
+        `object_id`, or the SHA-1 of the public key. Returns the public key,
+        as a `cryptography` object, for issuing a certificate."""
+        return self._generate_key(object_label, key_type, object_id)[0]
+
+    def _generate_key(self, object_label: str, key_type: str, object_id: bytes | None) -> tuple[Any, bytes]:
+        from cryptography.hazmat.primitives import serialization
+
+        from .pki import KEY_TYPES
+
+        if key_type not in KEY_TYPES:
+            raise ValueError(f"unknown key type {key_type!r}: use one of {', '.join(KEY_TYPES)}")
+        found = self._helper(
+            "generate", label=object_label, key_type=key_type,
+            id=object_id.hex() if object_id is not None else None,
+        )  # fmt: skip
+        public_key = serialization.load_der_public_key(bytes.fromhex(found["spki"]))
+        self.journal.append(
+            "lifecycle", "token.key_generated", channel=self.name, direction="outbound",
+            attributes={"label": object_label, "key_type": key_type, "id": found["id"],
+                        "public_key_sha256": found["public_key_sha256"]},
+        )  # fmt: skip
+        return public_key, bytes.fromhex(found["id"])
+
+    def write_certificate(
+        self, certificate: x509.Certificate | bytes, object_label: str, *, object_id: bytes | None = None
+    ) -> Record:
+        """Store a certificate in the token, as an X.509 certificate object
+        with its subject, issuer and serial number. `certificate` is a
+        `cryptography` certificate, or PEM or DER bytes."""
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+
+        if isinstance(certificate, bytes):
+            certificate = (
+                x509.load_pem_x509_certificate(certificate)
+                if certificate.lstrip().startswith(b"-----")
+                else x509.load_der_x509_certificate(certificate)
+            )
+        der = certificate.public_bytes(serialization.Encoding.DER)
+        self._helper(
+            "write_certificate", label=object_label, der=der.hex(),
+            id=object_id.hex() if object_id is not None else None,
+        )  # fmt: skip
+        return self.journal.append(
+            "lifecycle", "token.certificate_written", channel=self.name, direction="outbound",
+            attributes={"label": object_label, "id": (object_id or b"").hex(),
+                        "subject": certificate.subject.rfc4514_string(), "size": len(der)},
+        )  # fmt: skip
+
+    def provision_idevid(
+        self, ca: CertificateAuthority, serial_number: str, *, object_label: str = "idevid",
+        key_type: str = "P-256", **issue: Any,
+    ) -> Issued:  # fmt: skip
+        """Leave the token as a factory leaves a device (TLS-10): a key pair
+        generated in the token, an IDevID that `ca` issues for it, and the
+        IDevID and its CA certificates stored next to the key.
+
+        - The key and the IDevID are `object_label`, with the same CKA_ID,
+          as PKCS#11 clients expect when they look for a key's certificate.
+        - The CA certificates up to, but not including, the root are
+          `object_label-ca`, then `-ca-2` and so on: what the device sends
+          with its IDevID. The root is left out, as a server must have it
+          already.
+
+        Other keyword arguments go to `ca.issue_idevid()`, such as
+        `common_name`, `hw_type` or `valid_for`. Returns the issued chain,
+        without a private key."""
+        from cryptography import x509
+
+        public_key, key_id = self._generate_key(object_label, key_type, None)
+        issued = ca.issue_idevid(serial_number, public_key=public_key, **issue)
+        chain = x509.load_pem_x509_certificates(issued.chain_pem)
+        self.write_certificate(chain[0], object_label, object_id=key_id)
+        ca_labels = []
+        for n, certificate in enumerate(chain[1:-1], start=1):
+            label = f"{object_label}-ca" if n == 1 else f"{object_label}-ca-{n}"
+            self.write_certificate(certificate, label)
+            ca_labels.append(label)
+        self.journal.append(
+            "lifecycle", "token.idevid_provisioned", channel=self.name, direction="outbound",
+            attributes={"label": object_label, "key_type": key_type, "serial_number": serial_number,
+                        "ca_labels": ca_labels},
+        )  # fmt: skip
+        return issued
+
     def objects(self) -> list[TokenObject]:
         """The token's objects now. Recorded as a token.objects record."""
         found = self._helper("list")
@@ -241,7 +336,6 @@ def _list(session: Any) -> list[dict[str, Any]]:
     import hashlib
 
     from pkcs11 import Attribute, ObjectClass
-    from pkcs11.util.ec import encode_ec_public_key
 
     def get(obj: Any, attribute: Any, default: Any = None) -> Any:
         try:
@@ -252,7 +346,7 @@ def _list(session: Any) -> list[dict[str, Any]]:
     public_keys = {}
     for key in session.get_objects({Attribute.CLASS: ObjectClass.PUBLIC_KEY}):
         try:
-            spki = encode_ec_public_key(key)
+            spki = _spki(key)
         except Exception:
             continue
         public_keys[get(key, Attribute.LABEL)] = hashlib.sha256(spki).hexdigest()
@@ -274,6 +368,8 @@ def _list(session: Any) -> list[dict[str, Any]]:
             key_type = get(obj, Attribute.KEY_TYPE)
             entry["key_type"] = getattr(key_type, "name", str(key_type))
             entry["public_key_sha256"] = public_keys.get(entry["label"])
+        if kind == ObjectClass.CERTIFICATE:
+            entry.update(_certificate_attributes(get(obj, Attribute.VALUE) or b""))
         if kind == ObjectClass.PRIVATE_KEY:
             for name, attribute in (
                 ("sensitive", Attribute.SENSITIVE), ("extractable", Attribute.EXTRACTABLE),
@@ -284,6 +380,87 @@ def _list(session: Any) -> list[dict[str, Any]]:
                 entry[name] = bool(get(obj, attribute, False))
         found.append(entry)
     return sorted(found, key=lambda e: (e["label"] or "", e["class"]))
+
+
+def _spki(key: Any) -> bytes:
+    """A token public key as DER SubjectPublicKeyInfo."""
+    from cryptography.hazmat.primitives import serialization
+    from pkcs11 import KeyType
+    from pkcs11.util.ec import encode_ec_public_key
+    from pkcs11.util.rsa import encode_rsa_public_key
+
+    if key.key_type == KeyType.EC:
+        return bytes(encode_ec_public_key(key))
+    public_key = serialization.load_der_public_key(encode_rsa_public_key(key))
+    return public_key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def _certificate_attributes(der: bytes) -> dict[str, Any]:
+    from cryptography import x509
+
+    try:
+        certificate = x509.load_der_x509_certificate(der)
+    except ValueError:
+        return {"size": len(der)}
+    return {"subject": certificate.subject.rfc4514_string(), "issuer": certificate.issuer.rfc4514_string(),
+            "size": len(der)}  # fmt: skip
+
+
+def _generate(session: Any, label: str, key_type: str, key_id: str | None) -> dict[str, Any]:
+    import hashlib
+
+    from pkcs11 import Attribute, KeyType
+    from pkcs11.util.ec import encode_named_curve_parameters
+
+    private = {Attribute.TOKEN: True, Attribute.PRIVATE: True, Attribute.SENSITIVE: True,
+               Attribute.EXTRACTABLE: False, Attribute.SIGN: True}  # fmt: skip
+    public = {Attribute.TOKEN: True, Attribute.VERIFY: True}
+    # A placeholder ID, replaced below by the public key's SHA-1 unless one was given.
+    first_id = bytes.fromhex(key_id) if key_id is not None else secrets.token_bytes(20)
+    if key_type == "RSA-2048":
+        public_key, private_key = session.generate_keypair(
+            KeyType.RSA, 2048, store=True, label=label, id=first_id,
+            public_template=public, private_template=private,
+        )  # fmt: skip
+    else:
+        curve = {"P-256": "secp256r1", "P-384": "secp384r1"}[key_type]
+        parameters = session.create_domain_parameters(
+            KeyType.EC, {Attribute.EC_PARAMS: encode_named_curve_parameters(curve)}, local=True
+        )
+        public_key, private_key = parameters.generate_keypair(
+            store=True, label=label, id=first_id, public_template=public, private_template=private
+        )
+    spki = _spki(public_key)
+    final_id = first_id if key_id is not None else hashlib.sha1(spki).digest()
+    if final_id != first_id:
+        public_key[Attribute.ID] = final_id
+        private_key[Attribute.ID] = final_id
+    return {"spki": spki.hex(), "id": final_id.hex(), "public_key_sha256": hashlib.sha256(spki).hexdigest()}
+
+
+def _write_certificate(session: Any, label: str, der_hex: str, key_id: str | None) -> None:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from pkcs11 import Attribute, CertificateType, ObjectClass
+
+    der = bytes.fromhex(der_hex)
+    certificate = x509.load_der_x509_certificate(der)
+    serial = certificate.serial_number
+    serial_der = _der(0x02, serial.to_bytes((serial.bit_length() + 8) // 8, "big"))
+    session.create_object(
+        {
+            Attribute.CLASS: ObjectClass.CERTIFICATE,
+            Attribute.CERTIFICATE_TYPE: CertificateType.X_509,
+            Attribute.TOKEN: True,
+            Attribute.PRIVATE: False,
+            Attribute.LABEL: label,
+            Attribute.ID: bytes.fromhex(key_id) if key_id is not None else b"",
+            Attribute.SUBJECT: certificate.subject.public_bytes(serialization.Encoding.DER),
+            Attribute.ISSUER: certificate.issuer.public_bytes(serialization.Encoding.DER),
+            Attribute.SERIAL_NUMBER: serial_der,
+            Attribute.VALUE: der,
+        }
+    )
 
 
 def _import(session: Any, key_pem: str, label: str) -> None:
@@ -326,6 +503,11 @@ def _main() -> None:
             print(json.dumps(_list(session)))
         elif command == "import":
             _import(session, request["key_pem"], request["label"])
+            print("{}")
+        elif command == "generate":
+            print(json.dumps(_generate(session, request["label"], request["key_type"], request["id"])))
+        elif command == "write_certificate":
+            _write_certificate(session, request["label"], request["der"], request["id"])
             print("{}")
         else:
             raise SystemExit(f"unknown command {command!r}")

@@ -128,6 +128,32 @@ assert request.peer_certificate["not_after"] == "9999-12-31T23:59:59+00:00"
 `hw_serial_hex`. Outside a handshake, `pki.serial_number()` and
 `pki.hardware_module_name()` read the same fields from a certificate.
 
+**A token as a factory leaves it** (TLS-10). A device that keeps its key
+behind PKCS#11 finds its IDevID there too. `SoftToken.provision_idevid()`
+sets the token up the way a factory does:
+
+```python
+from tiny_test_harness.pkcs11 import SoftToken
+
+token = SoftToken(journal, tmp_path / "token")
+issued = token.provision_idevid(idevid_ca, "SN-0001")   # key_type="P-384" or "RSA-2048" too
+token.expect_protected_key("idevid")                     # generated in the token, never extractable
+```
+
+| Object | Label | CKA_ID |
+|---|---|---|
+| Private and public key, generated in the token | `idevid` | SHA-1 of the public key |
+| The IDevID | `idevid` | the key's |
+| The CA certificates below the root, issuer first | `idevid-ca`, then `idevid-ca-2` and so on | none |
+
+The root is left out: a server must already have it. `object_label`
+changes the labels, and other keyword arguments, such as `common_name`,
+go to `issue_idevid()`. `issued.chain_pem` holds the whole chain, for the
+server's side. `generate_key()` and `write_certificate()` do the steps one
+at a time, for a layout of your own. Each step is recorded: the token's
+records show the key's fingerprint and each certificate's subject, never
+key material.
+
 **Things worth testing in a device with an IDevID:**
 - It connects with an IDevID that never expires, and with each key type it
   claims to support.
