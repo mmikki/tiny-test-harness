@@ -3,7 +3,7 @@
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
 [Podman](https://podman.io/docs/installation). Everything it shows was run
-against release 0.4.0.
+against release 0.5.0.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -13,7 +13,7 @@ seeing the sample gateway tested makes the steps below easier to follow.
 The harness tests a device **from the outside**, so your application needs
 no code from it. It needs three things:
 
-- **It runs where the tests run.** In 0.4.0, the harness starts the device
+- **It runs where the tests run.** In 0.5.0, the harness starts the device
   as a local process (`DutProcess`). A device on separate hardware, with a
   serial console, isn't supported yet (`docs/maintaining.md`, section 5).
 - **Its endpoints and trust can be configured.** The test starts the servers
@@ -40,7 +40,7 @@ RUN apt-get update \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 
 RUN pip install --no-cache-dir \
-    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.4.0" \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.5.0" \
     pytest paho-mqtt cryptography trustme
 
 WORKDIR /work
