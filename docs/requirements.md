@@ -163,6 +163,7 @@ when to revisit it.
 | MQTT-10 | S | R | Tests can encode packets with any field values, including invalid flags, lengths and properties, to test how the DUT handles them. | done | `test_codec_edges.py`, `test_mqtt_proxy.py` |
 | MQTT-11 | S | R | In proxy mode, TLS ends at the proxy. The proxy checks and records the DUT's client certificate, and connects to the broker with a certificate for the same identity, so the broker's access rules still apply. Passwords are never recorded. | done | `test_mqtt_proxy.py`; T22 |
 | MQTT-12 | C | R | A scripted MQTT server, without a broker, where the test decides every answer. Needed for enhanced authentication, sessions whose state the test defines entirely, or running where Mosquitto isn't available. | planned | Not now: `docs/architecture.md`, section 5.1 |
+| MQTT-13 | S | R | In client mode, tests can give the broker access rules, so the DUT is refused what a real server would refuse it, such as another device's topics. | done | `test_mqtt.py` |
 
 ### 4.4 HTTP
 

@@ -19,7 +19,7 @@ import ssl
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -50,6 +50,13 @@ class Mosquitto(Channel):
 
     Clients are identified by their certificate's common name. With
     `persistence`, sessions and retained messages survive a restart.
+
+    With `acl`, the broker grants topics as a real server's access rules
+    would: the lines of a Mosquitto ACL file (`acl_file` in
+    mosquitto.conf(5)), such as `pattern readwrite devices/%u/#`, where
+    `%u` is the client's user name, its certificate's common name. A
+    client then may use only what the lines grant it, the harness's own
+    clients too. Without `acl`, every client may use every topic.
     """
 
     def __init__(
@@ -63,6 +70,7 @@ class Mosquitto(Channel):
         name: str = "broker",
         port: int = 0,
         persistence: bool = True,
+        acl: Sequence[str] | None = None,
         executable: str = "mosquitto-test",
     ):
         super().__init__(journal, name)
@@ -71,6 +79,10 @@ class Mosquitto(Channel):
         self.port = port or _free_port()
         self.executable = executable
         self.config_file = self.workdir / "mosquitto.conf"
+        self.acl_file: Path | None = None
+        if acl is not None:
+            self.acl_file = self.workdir / "acl"
+            self.acl_file.write_text("".join(f"{line}\n" for line in acl))
         self.config_file.write_text(
             "\n".join([
                 f"user {getpass.getuser()}",
@@ -89,6 +101,7 @@ class Mosquitto(Channel):
                 "log_type information",
                 "log_timestamp false",
                 "connection_messages true",
+                *([f"acl_file {self.acl_file}"] if self.acl_file else []),
                 "",
             ])
         )  # fmt: skip

@@ -8,6 +8,16 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Access rules for the broker (MQTT-13).** `Mosquitto(..., acl=[...])`
+  takes the lines of a Mosquitto ACL file, such as
+  `pattern readwrite devices/%u/#`, so the DUT is refused what a real
+  server would refuse it. With `use_identity_as_username`, `%u` is the
+  client certificate's common name. The harness's own clients need lines
+  of their own too. Without `acl`, every client may use every topic, as
+  before.
+
 ## [0.4.0] - 2026-12-08
 
 Device identities as a factory gives them: IEEE 802.1AR IDevIDs, and a
