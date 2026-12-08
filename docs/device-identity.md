@@ -67,7 +67,8 @@ permissions, usually by one field of the certificate:
 - **Mosquitto,** with `use_identity_as_username`, uses the common name as the
   user name, and its ACL file grants topics by user name, for example
   `pattern readwrite devices/%u/#`. Each device then reaches only its own
-  topics.
+  topics. `Mosquitto(..., acl=[...])` gives the harness's broker such
+  rules.
 - **Cloud IoT services** let policies refer to certificate fields, such as
   the subject's serial number, to grant each device its own resources.
 

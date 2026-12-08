@@ -102,6 +102,27 @@ def test_clients_reconnect_and_subscribe_again_after_a_broker_restart(broker, ca
     assert "mqtt.disconnected" in types and "mqtt.connected" in types
 
 
+def test_an_acl_grants_each_client_only_its_own_topics(journal, ca, tmp_path):
+    acl = ["pattern readwrite devices/%u/#", "user cloud", "topic read devices/#"]
+    with Mosquitto(journal, tmp_path / "b", **broker_files(ca, tmp_path / "b"), acl=acl) as broker:
+        broker.start()
+        assert broker.acl_file.read_text() == "\n".join(acl) + "\n"
+        assert f"acl_file {broker.acl_file}" in broker.config_file.read_text()
+        with MqttClient(journal, "localhost", broker.port, name="cloud", subscribe=["devices/#"],
+                        ssl_context=client_context(ca, "cloud")) as cloud, \
+             MqttClient(journal, "localhost", broker.port, name="device", subscribe=["none"],
+                        ssl_context=client_context(ca, "dev1")) as device:  # fmt: skip
+            device.publish("devices/dev2/status", "not mine", qos=0)
+            device.publish("devices/dev1/status", "mine", qos=0)
+            assert cloud.wait_for_publish("devices/#").topic == "devices/dev1/status"
+            cloud.expect_no_publish("devices/#", duration=0.3)  # dev2's was denied
+
+
+def test_without_an_acl_every_client_may_use_every_topic(broker):
+    assert broker.acl_file is None
+    assert "acl_file" not in broker.config_file.read_text()
+
+
 def test_the_broker_refuses_a_second_start_and_a_stop_when_stopped(broker):
     with pytest.raises(RuntimeError, match="already running"):
         broker.start()
