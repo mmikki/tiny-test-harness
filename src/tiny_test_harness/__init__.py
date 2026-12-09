@@ -4,6 +4,7 @@ from .files import Directory, FileChange
 from .http_server import Connection, HandshakeFailed, HttpServer, Request, UnansweredRequestWarning
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .process import DutProcess, Exit, LogEvent
+from .serial_log import SerialLog
 from .tcp_proxy import TcpProxy
 from .traffic import Traffic, expect_data_at_most
 
@@ -22,6 +23,7 @@ __all__ = [
     "LogEvent",
     "Record",
     "Request",
+    "SerialLog",
     "Step",
     "TcpProxy",
     "Traffic",
