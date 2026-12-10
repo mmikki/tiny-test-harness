@@ -58,6 +58,7 @@ Each channel needs some extra packages or tools:
 | MQTT (`Mosquitto`, `MqttClient`, `MqttProxy`) | `paho-mqtt` | `mosquitto`, copied to `mosquitto-test` |
 | Test certificates | `trustme` for servers' certificates; `cryptography` for `tiny_test_harness.pki`, a CA that signs your device's certificate requests or issues its IDevID | |
 | Keys in a PKCS#11 token (`SoftToken`) | `python-pkcs11`, `cryptography` | `softhsm2`, `pkcs11-provider`, `opensc` |
+| Keys in a TPM's token (`TpmToken`) | `python-pkcs11`, `cryptography` | `swtpm`, `tpm2-tools`, `libtpm2-pkcs11-1`, `libtpm2-pkcs11-tools`, `libtss2-tcti-swtpm0t64`, `tpm2-abrmd`, `libtss2-tcti-tabrmd0`, `dbus-daemon` (Debian trixie) |
 | TCP faults, files, logs | | |
 
 **About `mosquitto-test`.** `Mosquitto` runs the executable
