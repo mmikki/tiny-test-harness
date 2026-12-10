@@ -96,7 +96,7 @@ be green. The gates still to be built are planned in section 5.
 | Documentation | Follow the README's quick start from a fresh clone (QUA-5: a first test within 15 minutes), and look at the reports from a run | By hand. The README's example is a test (`tests/test_readme_example.py`). |
 | Release notes | A changelog entry, with any breaking changes listed | By hand |
 | Platforms | Linux x86-64 and arm64 | Only x86-64 so far. arm64 is planned. |
-| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for 0.5.0 |
+| Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for a later 0.x release |
 | Security | `pip-audit` on the dependencies, and a secrets scan, besides the REC-9 tests in CI | Planned |
 
 **On GitHub,** `main` is protected by a ruleset: the CI checks must pass,
@@ -126,7 +126,7 @@ scanning with push protection, and private vulnerability reporting, are on.
    ```
 
 6. **Package:** not published yet. Distribution, PyPI included, is decided
-   in 0.5.0 (section 5).
+   in a later 0.x release (section 5).
 
 ## 5. Roadmap
 
@@ -138,8 +138,9 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.4.0** | Device identities as a factory gives them: IEEE 802.1AR IDevIDs (TLS-9), and a PKCS#11 token set up with one (TLS-10), for the lean-c-iot-client's tests. Released 2026-12-08. |
 | **Not scheduled: standard fixtures** | Fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token, with the sensor gateway's fixtures rewritten on top of them to prove they work. Planned for 0.4.0 until 2026-12-08, when the owner held them back: which fixtures, their scopes and options need a design first, from what the projects using the harness need. |
 | **0.5.0** | Access rules for the broker (MQTT-13), for the lean-c-iot-client's registration tests. Released 2026-12-08. |
-| **0.6.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
-| **Hardware, once a reference device is chosen** | Built: serial logs (LOG-1, on pyserial: `docs/architecture.md`, D-12) and the DUT adapters (DEV-4 to DEV-6). Still to do: validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. |
+| **0.6.0** | A board, or QEMU, as the DUT: serial logs (LOG-1, on pyserial: `docs/architecture.md`, D-12) and log decoders (LOG-8), and DUT adapters that flash, reset and power it with the bench's own tools, chosen by a `[dut]` file (DEV-4 to DEV-6). For the lean-c-iot-client's firmware tests, on QEMU now and on its reference boards later. Released 2026-12-10. |
+| **0.7.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **Hardware, once a reference device is chosen** | Validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
 **Standing decisions** (2026-12-05):
