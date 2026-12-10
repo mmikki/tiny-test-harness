@@ -7,7 +7,8 @@ differently:
 - SQLite is the only database. PostgreSQL and SQLAlchemy (section 6, D-6)
   were not needed.
 - Each record is committed at once, not saved in batches (D-2).
-- Serial logs and hardware control are not built yet.
+- Serial logs are built on pyserial (D-12). Hardware control is not built
+  yet.
 
 Passages marked with a date or a "Status" are snapshots of that day: sizes
 and test counts have grown since. Sections 8 to 10 are kept as the concept
@@ -809,6 +810,7 @@ proposals until the evaluation is complete.
 | D-9 | **Decided:** store each test's result with its records. | One query finds the failed tests and their evidence (REC-14). | |
 | D-10 | Give every channel the same pattern: step-by-step waits that return objects with follow-up actions. | Once you know one channel, you can use the others (CH-8). | A channel's protocol does not fit the pattern. |
 | D-11 | **Decided:** record a test action once it succeeds, for example once a response is written to the socket. | Matches what \"sent\" means to a tester. Holding the journal during the action keeps causes before their effects. | Large transfers would hold the journal for too long. |
+| D-12 | **Decided** by the owner on 2026-12-09: build the serial log and the DUT adapter (LOG-1, DEV-4 to DEV-6) on pyserial, not on labgrid or pytest-embedded. The adapter runs the usual tools by command, such as openocd, probe-rs and uhubctl. | Both tools read a console through pexpect, which would have to be wrapped in a thread to feed the journal anyway: more code than reading pyserial straight. labgrid brings grpcio, protobuf, pyudev and an LGPL-2.1 licence for drivers that are a few commands here; pytest-embedded's flashing and QEMU support are built for Espressif chips. | A lab that shares boards between many users: then a labgrid-backed adapter, as an optional extra. |
 
 ## 9. Main risks
 

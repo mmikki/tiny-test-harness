@@ -9,7 +9,8 @@ because it breaks the log contract. Lines on stdout are recorded as
 An application that also logs plain text to stderr can be started with
 `log_contract=False`. Its JSON events are still `log.event` records, and its
 other lines become `log.text` records, which wait_for_line() and log_lines()
-check, without failing the test.
+check, without failing the test. A `decoder` reads a log that isn't JSON
+(logs.py).
 
 Each exit is recorded as `dut.exited`, after every line the process wrote.
 An exit that the test did not cause, with stop() or kill(), fails the test
@@ -18,7 +19,6 @@ when the process is closed.
 
 from __future__ import annotations
 
-import json
 import os
 import signal
 import subprocess
@@ -28,31 +28,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT
 from .journal import ExpectationFailed, Journal, Record
+from .logs import Decoder, LogChannel, LogEvent
+
+__all__ = ["DutProcess", "Exit", "LogEvent"]
 
 STOP_TIMEOUT = 5.0
-
-
-@dataclass(frozen=True)
-class LogEvent:
-    """One line of the DUT's structured log. `record` is its journal entry."""
-
-    record: Record
-
-    @property
-    def event(self) -> str:
-        return self.record.attributes["event"]
-
-    @property
-    def fields(self) -> dict[str, Any]:
-        return self.record.attributes
-
-    def __getitem__(self, key: str) -> Any:
-        return self.record.attributes[key]
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return self.record.attributes.get(key, default)
 
 
 @dataclass(frozen=True)
@@ -69,7 +51,7 @@ class Exit:
         return self.record.attributes["expected"]
 
 
-class DutProcess(Channel):
+class DutProcess(LogChannel):
     """Starts, stops and kills a DUT process, and records what it writes."""
 
     def __init__(
@@ -81,12 +63,12 @@ class DutProcess(Channel):
         env: dict[str, str] | None = None,
         cwd: str | Path | None = None,
         log_contract: bool = True,
+        decoder: Decoder | None = None,
     ):
-        super().__init__(journal, name)
+        super().__init__(journal, name, log_contract=log_contract, decoder=decoder)
         self.command = [str(part) for part in command]
         self.env = env
         self.cwd = cwd
-        self.log_contract = log_contract
         self._process: subprocess.Popen | None = None
         self._run = 0
         self._stopping = False
@@ -167,71 +149,6 @@ class DutProcess(Channel):
             self._exits_expected_by_test.add(run)
         return Exit(record)
 
-    def wait_for_log(self, event: str | None = None, timeout: float = DEFAULT_TIMEOUT, **fields: Any) -> LogEvent:
-        """Return the next log event with this name and these field values.
-
-        Like other waits, this skips events that do not match.
-        """
-        described = " ".join(f"{k}={v!r}" for k, v in fields.items())
-        what = f"log event {event or '(any)'}" + (f" with {described}" if fields else "")
-        record = self._next(
-            "log",
-            what,
-            lambda r: (
-                r.type == "log.event"
-                and event in (None, r.attributes["event"])
-                and all(r.attributes.get(k) == v for k, v in fields.items())
-            ),
-            timeout,
-        )
-        self._result(True, what, record)
-        return LogEvent(record)
-
-    def wait_for_line(self, containing: str, timeout: float = DEFAULT_TIMEOUT) -> Record:
-        """Return the next plain-text log line that contains this text.
-
-        Plain-text lines are recorded only with log_contract=False. Like other
-        waits, this skips lines that do not match.
-        """
-        what = f"log line containing {containing!r}"
-        record = self._next(
-            "line",
-            what,
-            lambda r: r.type == "log.text" and containing in r.attributes["line"],
-            timeout,
-        )
-        self._result(True, what, record)
-        return record
-
-    def log_lines(self, containing: str = "") -> list[Record]:
-        """Return the plain-text log lines so far that contain this text, without waiting."""
-        return [
-            r
-            for r in self.journal.records(self._start)
-            if r.channel == self.name and r.type == "log.text" and containing in r.attributes["line"]
-        ]
-
-    def log_events(self, event: str | None = None) -> list[LogEvent]:
-        """Return all log events with this name so far, without waiting."""
-        return [
-            LogEvent(r)
-            for r in self.journal.records(self._start)
-            if r.channel == self.name and r.type == "log.event" and event in (None, r.attributes["event"])
-        ]
-
-    def expect_no_log(self, event: str, duration: float) -> None:
-        """Fail if this event is logged before `duration` seconds have passed.
-
-        Events that are already logged and not yet returned by wait_for_log()
-        also count.
-        """
-        self._absent(
-            "log",
-            f"no log event {event}",
-            lambda r: r.type == "log.event" and r.attributes["event"] == event,
-            duration,
-        )
-
     def close(self) -> None:
         """Stop the process if it runs. Fail if it broke its contract."""
         if self.running:
@@ -248,10 +165,9 @@ class DutProcess(Channel):
         if crashes:
             codes = ", ".join(str(r.attributes["exit_code"]) for r in crashes)
             problems.append(f"exited without being asked to, with code {codes}")
-        invalid = [r for r in records if r.type == "log.invalid"]
-        if invalid:
-            lines = "\n".join(f"    {(r.body or b'').decode(errors='replace')}" for r in invalid[:20])
-            problems.append(f"wrote {len(invalid)} log lines that break the contract:\n{lines}")
+        contract = self._contract_problem()
+        if contract:
+            problems.append(contract)
         if problems:
             raise ExpectationFailed(f"{self.name} " + "; ".join(problems))
 
@@ -281,26 +197,7 @@ class DutProcess(Channel):
     def _read_log(self, stream: IO[bytes]) -> None:
         try:
             for line in stream:
-                line = line.rstrip(b"\r\n")
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    event = None
-                if isinstance(event, dict) and isinstance(event.get("event"), str):
-                    self.journal.append(
-                        "message", "log.event", channel=self.name,
-                        direction="inbound", attributes=event,
-                    )  # fmt: skip
-                elif not self.log_contract:
-                    self.journal.append(
-                        "message", "log.text", channel=self.name, direction="inbound",
-                        attributes={"line": line.decode(errors="replace")},
-                    )  # fmt: skip
-                else:
-                    self.journal.append(
-                        "message", "log.invalid", channel=self.name,
-                        direction="inbound", body=line,
-                    )  # fmt: skip
+                self._record_line(line.rstrip(b"\r\n"))
         except Exception as error:
             self.journal.fail(error)
 

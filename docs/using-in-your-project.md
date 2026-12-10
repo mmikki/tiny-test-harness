@@ -13,9 +13,11 @@ seeing the sample gateway tested makes the steps below easier to follow.
 The harness tests a device **from the outside**, so your application needs
 no code from it. It needs three things:
 
-- **It runs where the tests run.** In 0.5.0, the harness starts the device
-  as a local process (`DutProcess`). A device on separate hardware, with a
-  serial console, isn't supported yet (`docs/maintaining.md`, section 5).
+- **It runs where the tests run,** or its log reaches them. The harness
+  starts a device that runs as a local process (`DutProcess`), and reads
+  the log of a board, or of QEMU, from a serial port (`SerialLog`). Starting,
+  resetting and flashing a board isn't supported yet (`docs/maintaining.md`,
+  section 5).
 - **Its endpoints and trust can be configured.** The test starts the servers
   your device talks to, on ports chosen at run time, with certificates from
   a test CA. Your device must take the broker's or server's address, and its

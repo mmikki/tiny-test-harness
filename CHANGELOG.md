@@ -8,6 +8,21 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Serial logs (LOG-1).** `SerialLog(journal, port)` records the lines a
+  board writes to a serial port, such as `/dev/ttyACM0`, or QEMU's UART
+  through a URL such as `socket://localhost:4321`. Its log checks are
+  `DutProcess`'s: `wait_for_log()`, `wait_for_line()`, `log_events()` and
+  `expect_no_log()`. Every common line ending ends a line, a line cut short
+  is recorded as `partial`, and a port that goes away, as a USB adapter
+  does while its board is power-cycled, is opened again when it is back.
+  `write()` sends input to the board's console. It needs pyserial:
+  `pip install tiny-test-harness[serial]`.
+- **Log decoders (LOG-8).** `DutProcess` and `SerialLog` take a `decoder`
+  that turns each line into an event, for logs that aren't JSON, such as a
+  compact format decoded on the host.
+
 ## [0.5.0] - 2026-12-08
 
 Access rules for the broker, so a device is refused what a real server

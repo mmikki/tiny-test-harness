@@ -211,14 +211,14 @@ other way.
 
 | ID | Pri | Origin | Requirement | Status | Evidence |
 |---|---|---|---|---|---|
-| LOG-1 | M | P | Receive logs from a serial port and from the output of a simulated DUT process. | partial | The output of a DUT process: `test_channels.py`. No serial port yet. |
+| LOG-1 | M | P | Receive logs from a serial port and from the output of a simulated DUT process. | done | The output of a DUT process: `test_channels.py`. A serial port, a device or a URL such as QEMU's `socket://`, which is opened again after the port goes away: `test_serial_log.py` |
 | LOG-2 | S | P | Other log sources, such as RTT, UDP syslog or an MQTT topic, can be added as plug-ins. | planned |  |
 | LOG-3 | M | B | Support structured log events with a stable event name or ID, severity, source module and typed fields. A device timestamp and sequence number are optional. | partial | JSON events with a name and typed fields: `test_channels.py`, T1 to T35. Severity and source module are not required. |
 | LOG-4 | M | B | A log contract defines each event and its fields. It is machine-readable, versioned, and usable without the harness. | planned | Planned for 0.5.0. The gateway's contract is a table in `docs/reference-app.md`. |
 | LOG-5 | M | B | Check structured logs against the contract. Contract violations are reported separately from decoding errors. Whether violations fail the test is configurable. | planned | Today, each line must only be a JSON object with an event name, and `DutProcess(log_contract=False)` lets other lines through as plain text instead of failing the test: `test_channels.py` |
-| LOG-6 | M | P | Bootloader output, plain text, partial lines and corrupt data are recorded without stopping log capture. The decoder recovers at the next valid entry. | partial | Lines that aren't events are recorded as `log.invalid`, and capture continues, but they fail the test. With `log_contract=False` they are recorded as plain text and don't: `test_channels.py` |
+| LOG-6 | M | P | Bootloader output, plain text, partial lines and corrupt data are recorded without stopping log capture. The decoder recovers at the next valid entry. | partial | Lines that aren't events are recorded as `log.invalid`, and capture continues, but they fail the test. With `log_contract=False` they are recorded as plain text and don't: `test_channels.py`. A serial line cut short, by a reset, a lost port or a missing line ending, is recorded as partial: `test_serial_log.py` |
 | LOG-7 | S | P | If logs have sequence numbers, detect gaps. If a gap could hide a matching log event, a check that the event did *not* occur is inconclusive and does not pass. | planned |  |
-| LOG-8 | S | P | Framing and decoding can be replaced independently, so that binary log formats can be supported. | planned |  |
+| LOG-8 | S | P | Framing and decoding can be replaced independently, so that binary log formats can be supported. | partial | Decoding: a `decoder` turns each line into an event, for `DutProcess` and `SerialLog`: `test_serial_log.py`. Framing is always by lines. |
 
 Only events in the contract are a stable interface for tests. Other log text
 may change at any time and is recorded for diagnosis.
@@ -304,7 +304,7 @@ measurements from real devices before using them as acceptance criteria.
 |---|---|---|---|---|---|
 | QUA-1 | S | P | On a typical developer computer with SQLite, record 500 messages of 1 KiB per second for 10 minutes without losing any. | unmeasured | Planned for 0.5.0. |
 | QUA-2 | S | P | At that rate, the harness adds no more than 10 ms to 99% of protocol exchanges, excluding delays requested by the test. | unmeasured | Planned for 0.5.0. |
-| QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. | partial | Each channel timestamps data when it reads it, and the journal adds both times before storing: `test_harness.py`. Delays aren't documented per channel type yet. |
+| QUA-3 | M | P | Timestamps are taken as soon as the harness can observe the data, and never at database write time. Known delays, such as USB serial buffering, are documented for each channel type. | partial | Each channel timestamps data when it reads it, and the journal adds both times before storing: `test_harness.py`. Serial delays are documented in `serial_log.py`; other channel types' delays aren't yet. |
 | QUA-4 | M | P | The harness can be tested automatically without hardware, using a simulated DUT. | done | Every test in CI, with the sample applications as DUTs |
 | QUA-5 | S | P | A new user can run a first test against a simulated DUT within 15 minutes by following the documentation. | partial | The machine's part, measured from a fresh clone on 2026-12-06: the test image builds in 18 s without cache, and the README's first test then passes in 2 s. Downloading Podman's base image comes on top. A new user's own time, reading and following the steps, isn't measured yet: that needs someone new to the project. |
 
@@ -335,10 +335,10 @@ this as a whole. The candidates do neighbouring jobs:
 | Robot Framework, OpenHTF | Test frameworks: keyword-driven tests, and hardware test phases with measurements | **Alternatives to pytest** as the test runner. pytest was kept ([history.md](history.md), section 5). |
 | Wireshark and tshark, OpenTelemetry | Packet capture and analysis, and traces from instrumented software | **Different job:** they observe traffic or the device's own traces, but don't act as its peers or check its behaviour. |
 
-**Where a comparison is still worth making:** when the hardware work starts
-(`docs/maintaining.md`, section 5), compare labgrid and pytest-embedded as the
-base for serial logs and the DUT adapter, before building either. That
-follows the method below: building is the last resort.
+**Where a comparison was still worth making:** when the hardware work
+started, labgrid and pytest-embedded were compared as the base for serial
+logs and the DUT adapter. The owner chose pyserial and our own adapter on
+2026-12-09 (`docs/architecture.md`, D-12).
 
 ### The plan, as written before the harness was built
 
