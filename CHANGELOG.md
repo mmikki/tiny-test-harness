@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-10
+
+Every record from or about the device under test names it.
+
 ### Added
 
 - **Records name their DUT (DEV-7).** `journal.set_dut("SN-0001")` names
@@ -219,7 +223,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.4.0...v0.5.0
