@@ -7,6 +7,7 @@ from __future__ import annotations
 import socket
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -138,13 +139,86 @@ def test_a_process_is_an_adapter_whose_power_is_kill_and_start(journal, start, t
         dut.power_off()
         dut.power_on()
         dut.wait_for_log("boot")
-        with pytest.raises(HarnessError, match="no firmware to flash"):
+        with pytest.raises(HarnessError, match=r"its command has no \{firmware\}"):
             dut.flash("fw.elf")
     lifecycle = [t for t in types(journal, "dut", start) if t.startswith(("dut.", "fault."))]
     assert lifecycle == [
         "dut.started", "dut.stop_requested", "dut.exited", "dut.started",
         "fault.dut_killed", "dut.exited", "dut.started", "dut.stop_requested", "dut.exited",
     ]  # fmt: skip
+
+
+ARGV_DUT = """\
+import json, sys, time
+print(json.dumps({"event": "boot", "argv": sys.argv[1:]}), file=sys.stderr, flush=True)
+time.sleep(30)
+"""
+
+
+def test_flashing_a_process_chooses_the_images_it_starts_with(journal, tmp_path, start):
+    """As QEMU takes its kernel, and data images at an address."""
+    script = tmp_path / "argv_dut.py"
+    script.write_text(ARGV_DUT)
+    load = ["-device", "loader,file={firmware},addr={address}"]
+    with DutProcess(journal, [PY, script, "-kernel", "{firmware}"], name="qemu", load=load) as dut:
+        assert "flash" in dut.capabilities
+        with pytest.raises(HarnessError, match="flash\\(\\) an image before starting it"):
+            dut.start()
+        dut.flash("fw.elf")
+        dut.flash("settings.bin", address=0x20300000)
+        dut.flash("token.bin", address=0x20380000)
+        dut.flash("settings2.bin", address=0x20300000)  # replaces the first
+        dut.start()
+        assert dut.wait_for_log("boot")["argv"] == [
+            "-kernel", "fw.elf",
+            "-device", "loader,file=settings2.bin,addr=0x20300000",
+            "-device", "loader,file=token.bin,addr=0x20380000",
+        ]  # fmt: skip
+        dut.reset()  # the images stay
+        assert dut.wait_for_log("boot")["argv"][1] == "fw.elf"
+    flashed = [r for r in journal.records(start) if r.type == "dut.flashed"]
+    assert [r.attributes for r in flashed][:2] == [
+        {"firmware": "fw.elf"},
+        {"firmware": "settings.bin", "address": "0x20300000"},
+    ]
+
+    plain = DutProcess(journal, [PY, script, "{firmware}"])
+    with pytest.raises(HarnessError, match="no load arguments"):
+        plain.flash("data.bin", address=0x1000)
+
+
+def test_a_board_flashes_at_an_address_only_if_its_command_takes_one(journal, tmp_path):
+    board = Board(journal, {"flash": tool("print(__import__('sys').argv[1:])") + ["{firmware}", "{address}"]})
+    done = board.flash("settings.bin", address=0x08100000)
+    assert done.body.strip() == b"['settings.bin', '0x8100000']"
+    assert journal.records()[done.related_to - 1].attributes["address"] == "0x8100000"
+
+    board = Board(journal, {"flash": tool("pass") + ["{firmware}"]})
+    with pytest.raises(HarnessError, match=r"has no \{address\}"):
+        board.flash("settings.bin", address=0x08100000)
+
+
+WRAPPER_DUT = """\
+import json, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])  # inherits stderr
+print(json.dumps({"event": "boot", "child": child.pid}), file=sys.stderr, flush=True)
+time.sleep(60)
+"""
+
+
+def test_power_off_kills_what_a_wrapper_started_too(journal, tmp_path):
+    """As QEMU under a wrapper script: a child that holds the log open must
+    not outlive power off, or its exit never comes."""
+    script = tmp_path / "wrapper.py"
+    script.write_text(WRAPPER_DUT)
+    with DutProcess(journal, [PY, script]) as dut:
+        dut.start()
+        child = dut.wait_for_log("boot")["child"]
+        assert dut.power_off().code == -9
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{child}").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not Path(f"/proc/{child}").exists()
 
 
 def write_config(tmp_path: Path, text: str) -> Path:
@@ -226,6 +300,7 @@ def test_a_simulated_board_logs_on_its_serial_port(journal, start, tmp_path):
     )
     config = read_dut_config(path)
     assert dut_capabilities(config) == {"ethernet", "reset", "power", "serial"}
+    assert "flash" in dut_capabilities({**config, "load": ["-device", "loader,file={firmware}"]})
     with load_dut(journal, config) as dut:
         assert dut.capabilities == {"ethernet", "reset", "power", "serial"}
         dut.start()

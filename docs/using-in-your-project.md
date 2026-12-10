@@ -311,7 +311,8 @@ baudrate = 115200
 [dut]
 kind = "process"
 command = ["qemu-system-arm", "-M", "mps2-an386", "-nographic",
-           "-kernel", "build/firmware.elf", "-serial", "tcp::4321,server=on,wait=off"]
+           "-kernel", "{firmware}", "-serial", "tcp::4321,server=on,wait=off"]
+load = ["-device", "loader,file={firmware},addr={address},force-raw=on"]
 capabilities = ["ethernet"]
 
 [dut.serial]
@@ -323,12 +324,18 @@ import pytest
 
 @pytest.mark.needs("power")
 def test_comes_back_after_power_loss(dut):
+    dut.flash("build/firmware.elf")
     dut.start()
     dut.log.wait_for_log("net.up")
     dut.power_off()
     dut.power_on()
     dut.log.wait_for_log("net.up")
 ```
+
+`dut.flash(image, address=0x08100000)` writes data, such as the device's
+settings, at an address: with `{address}` in a board's flash command, or
+with the `load` arguments of a process, which add each image at each start.
+On a process, flashing chooses what the next start runs.
 
 Relative paths in a file are read from its folder. `dut.log` is the serial
 port if one is configured, or else a process's stderr. A board's

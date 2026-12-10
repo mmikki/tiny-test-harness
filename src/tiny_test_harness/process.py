@@ -12,12 +12,22 @@ other lines become `log.text` records, which wait_for_line() and log_lines()
 check, without failing the test. A `decoder` reads a log that isn't JSON
 (logs.py).
 
+The process runs in a session of its own. stop() asks the process itself,
+which may be a wrapper that stops what it started; kill() kills its whole
+process group, as power loss would, so that a child, such as QEMU under a
+wrapper script, does not outlive it and hold its output open.
+
 Each exit is recorded as `dut.exited`, after every line the process wrote.
 An exit that the test did not cause, with stop() or kill(), fails the test
 when the process is closed.
 
 A DutProcess is also a DUT adapter (device.py): reset() restarts it,
 power_off() kills it as power loss would, and power_on() starts it.
+flash() chooses the images it starts with, as flashing does for a board:
+the image for `{firmware}` in the command, or, with an address, an image
+that the `load` arguments add, such as QEMU's
+`-device loader,file={firmware},addr={address}`. Images stay for later
+starts, as they would in flash.
 """
 
 from __future__ import annotations
@@ -38,6 +48,13 @@ from .logs import Decoder, LogChannel, LogEvent
 __all__ = ["DutProcess", "Exit", "LogEvent"]
 
 STOP_TIMEOUT = 5.0
+FIRMWARE = "{firmware}"
+ADDRESS = "{address}"
+
+
+def process_capabilities(command: Sequence[str], load: Sequence[str]) -> frozenset[str]:
+    """Flashing, if the command or the load arguments take an image."""
+    return frozenset({"flash"}) if load or any(FIRMWARE in str(part) for part in command) else frozenset()
 
 
 @dataclass(frozen=True)
@@ -52,6 +69,14 @@ class Exit:
     @property
     def expected(self) -> bool:
         return self.record.attributes["expected"]
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """SIGKILL to the process's group: the process and whatever it started."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:  # pragma: no cover - the whole group has gone already
+        pass
 
 
 class DutProcess(LogChannel):
@@ -70,10 +95,14 @@ class DutProcess(LogChannel):
         log_contract: bool = True,
         decoder: Decoder | None = None,
         capabilities: Iterable[str] = (),
+        load: Sequence[str] = (),
     ):
         super().__init__(journal, name, log_contract=log_contract, decoder=decoder)
         self._declared = frozenset(capabilities)
         self.command = [str(part) for part in command]
+        self.load = [str(part) for part in load]
+        self._firmware: str | None = None
+        self._images: dict[int, str] = {}
         self.env = env
         self.cwd = cwd
         self._process: subprocess.Popen | None = None
@@ -95,7 +124,7 @@ class DutProcess(LogChannel):
     @property
     def capabilities(self) -> frozenset[str]:
         """What the process can do as a DUT adapter, and what it was declared to have."""
-        return self.ADAPTER_CAPABILITIES | self._declared
+        return self.ADAPTER_CAPABILITIES | self._declared | process_capabilities(self.command, self.load)
 
     def reset(self) -> Record:
         """Stop the process if it runs, then start it again."""
@@ -110,24 +139,51 @@ class DutProcess(LogChannel):
     def power_on(self) -> Record:
         return self.start()
 
-    def flash(self, firmware: str | Path) -> None:
-        raise HarnessError(f"{self.name} is a process: it has no firmware to flash")
+    def flash(self, firmware: str | Path, address: int | None = None) -> Record:
+        """Choose an image for the next start: the firmware, or with an
+        address, an image the `load` arguments place there."""
+        if address is None and not any(FIRMWARE in part for part in self.command):
+            raise HarnessError(f"{self.name}: its command has no {FIRMWARE} to flash an image into")
+        if address is not None and not self.load:
+            raise HarnessError(f"{self.name}: it has no load arguments to flash an image at an address")
+        attributes: dict[str, Any] = {"firmware": str(firmware)}
+        if address is None:
+            self._firmware = str(firmware)
+        else:
+            self._images[address] = str(firmware)
+            attributes["address"] = f"{address:#x}"
+        return self.journal.append("lifecycle", "dut.flashed", channel=self.name, attributes=attributes)
+
+    def _command(self) -> list[str]:
+        """The command with the flashed images in it."""
+        command = list(self.command)
+        if any(FIRMWARE in part for part in command):
+            if self._firmware is None:
+                raise HarnessError(f"{self.name}: flash() an image before starting it")
+            command = [part.replace(FIRMWARE, self._firmware) for part in command]
+        for address, image in sorted(self._images.items()):
+            command += [
+                part.replace(FIRMWARE, image).replace(ADDRESS, f"{address:#x}") for part in self.load
+            ]  # fmt: skip
+        return command
 
     def start(self) -> Record:
         if self.running:
             raise RuntimeError(f"{self.name} is already running")
+        command = self._command()
         self._run += 1
         self._stopping = False
-        attributes: dict[str, Any] = {"run": self._run, "command": self.command}
+        attributes: dict[str, Any] = {"run": self._run, "command": command}
 
         def launch() -> None:
             self._process = subprocess.Popen(
-                self.command,
+                command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env={**os.environ, **(self.env or {})},
                 cwd=self.cwd,
+                start_new_session=True,
             )
             attributes["pid"] = self._process.pid
 
@@ -149,7 +205,8 @@ class DutProcess(LogChannel):
         return self._end(signal.SIGTERM, "dut.stop_requested", timeout)
 
     def kill(self, timeout: float = STOP_TIMEOUT) -> Exit:
-        """Kill the process with SIGKILL, as a crash or power loss would."""
+        """Kill the process and its process group with SIGKILL, as a crash or
+        power loss would."""
         return self._end(signal.SIGKILL, "fault.dut_killed", timeout)
 
     def wait_for_exit(self, timeout: float = DEFAULT_TIMEOUT, code: int | None = None) -> Exit:
@@ -206,7 +263,10 @@ class DutProcess(LogChannel):
 
         def send() -> None:
             self._stopping = True
-            process.send_signal(sig)
+            if sig == signal.SIGKILL:
+                _kill_group(process)
+            else:
+                process.send_signal(sig)
 
         self.journal.append_after(
             send,
@@ -219,7 +279,7 @@ class DutProcess(LogChannel):
         try:
             return self.wait_for_exit(timeout)
         except ExpectationFailed:
-            process.kill()
+            _kill_group(process)
             raise
 
     def _read_log(self, stream: IO[bytes]) -> None:

@@ -28,7 +28,8 @@ capability it needs.
 
 Capabilities are what the configuration declares, plus what the adapter can
 do: `flash`, `reset` and `power` for a board with those commands, and
-`reset` and `power` for a process.
+`reset` and `power` for a process, with `flash` if its command has
+`{firmware}` or it has `load` arguments.
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ from typing import Any, NoReturn, Protocol, runtime_checkable
 from .channel import Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import LogChannel
-from .process import DutProcess
+from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
 ACTIONS = ("flash", "reset", "power_on", "power_off", "start", "stop")
@@ -73,7 +74,7 @@ class Adapter(Protocol):
 
     def power_on(self) -> Any: ...
 
-    def flash(self, firmware: str | Path) -> Any: ...
+    def flash(self, firmware: str | Path, address: int | None = None) -> Any: ...
 
     def close(self) -> None: ...
 
@@ -82,7 +83,8 @@ class Board(Channel):
     """A DUT on a bench, controlled by running a command for each action.
 
     `commands` maps an action to its command, a list of arguments. In the
-    flash command, `{firmware}` stands for the image's path. `start` runs the
+    flash command, `{firmware}` stands for the image's path, and `{address}`
+    for where it goes, in hex, for an image flashed at an address. `start` runs the
     `start` command, or else `power_on`, or else `reset`; `stop` runs the
     `stop` command, or else `power_off`.
     """
@@ -118,9 +120,9 @@ class Board(Channel):
     def capabilities(self) -> frozenset[str]:
         return self._declared | board_capabilities(self.commands)
 
-    def flash(self, firmware: str | Path) -> Record:
-        """Write a firmware image to the board."""
-        return self.run("flash", firmware=firmware)
+    def flash(self, firmware: str | Path, address: int | None = None) -> Record:
+        """Write an image to the board: the firmware, or data at an address."""
+        return self.run("flash", firmware=firmware, address=address)
 
     def reset(self) -> Record:
         return self.run("reset")
@@ -140,16 +142,21 @@ class Board(Channel):
     def close(self) -> None:
         """Nothing to release: each action's command has finished."""
 
-    def run(self, action: str, *, firmware: str | Path | None = None) -> Record:
+    def run(self, action: str, *, firmware: str | Path | None = None, address: int | None = None) -> Record:
         """Run an action's command and record it. Returns the `_done` record."""
         command = self.commands.get(action)
         if command is None:
             raise HarnessError(f"{self.name} has no {action} command")
+        if address is not None and not any(ADDRESS in part for part in command):
+            raise HarnessError(f"{self.name}: its {action} command has no {ADDRESS} to flash at an address")
+        attributes: dict[str, Any] = {}
         if firmware is not None:
-            command = [part.replace("{firmware}", str(firmware)) for part in command]
-        attributes: dict[str, Any] = {"command": command}
-        if firmware is not None:
+            command = [part.replace(FIRMWARE, str(firmware)) for part in command]
             attributes["firmware"] = str(firmware)
+        if address is not None:
+            command = [part.replace(ADDRESS, f"{address:#x}") for part in command]
+            attributes["address"] = f"{address:#x}"
+        attributes = {"command": command, **attributes}
         requested = self.journal.append(
             "lifecycle", f"device.{action}", channel=self.name, direction="outbound", attributes=attributes
         )
@@ -273,8 +280,8 @@ class Dut:
     def power_on(self) -> Any:
         return self.adapter.power_on()
 
-    def flash(self, firmware: str | Path) -> Any:
-        return self.adapter.flash(firmware)
+    def flash(self, firmware: str | Path, address: int | None = None) -> Any:
+        return self.adapter.flash(firmware, address)
 
     def close(self) -> None:
         """Close the adapter, then the serial port. Raises the first problem
@@ -316,7 +323,9 @@ def dut_capabilities(config: Mapping[str, Any]) -> frozenset[str]:
     if kind == "board":
         derived = board_capabilities(config.get("commands", {}))
     elif kind == "process":
-        derived = set(DutProcess.ADAPTER_CAPABILITIES)
+        derived = set(
+            DutProcess.ADAPTER_CAPABILITIES | process_capabilities(config.get("command", ()), config.get("load", ()))
+        )
     else:
         raise HarnessError(f"DUT kind must be 'board' or 'process', not {kind!r}")
     return declared | derived | ({"serial"} if "serial" in config else set())
@@ -338,7 +347,8 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
         port = "/dev/ttyACM0"
         baudrate = 115200
 
-    A process has `command` instead of `commands`, and optional `env`. With
+    A process has `command` instead of `commands`, and optional `env` and
+    `load` (process.py: flashing a process). With
     `[dut.serial]`, its stderr is not read as a log. `log_contract` (default
     true) applies to whichever channel carries the log.
     """
@@ -360,7 +370,7 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
             raise HarnessError("a process DUT needs a command")
         adapter = DutProcess(
             journal, config["command"], name=name, env=env, cwd=base,
-            log_contract=contract and serial_config is None, capabilities=declared,
+            log_contract=contract and serial_config is None, capabilities=declared, load=config.get("load", ()),
         )  # fmt: skip
     serial = None
     if serial_config is not None:
