@@ -15,9 +15,8 @@ no code from it. It needs three things:
 
 - **It runs where the tests run,** or its log reaches them. The harness
   starts a device that runs as a local process (`DutProcess`), and reads
-  the log of a board, or of QEMU, from a serial port (`SerialLog`). Starting,
-  resetting and flashing a board isn't supported yet (`docs/maintaining.md`,
-  section 5).
+  the log of a board, or of QEMU, from a serial port (`SerialLog`). It
+  flashes, resets and powers a board with your bench's own tools (section 6).
 - **Its endpoints and trust can be configured.** The test starts the servers
   your device talks to, on ports chosen at run time, with certificates from
   a test CA. Your device must take the broker's or server's address, and its
@@ -283,7 +282,66 @@ The events and their fields are your **log contract**: write them down, as
 `docs/reference-app.md`, section 5, does for the sample gateway. Tests
 should rely only on the events in it.
 
-## 6. When a test fails
+## 6. A board, or QEMU
+
+A test that controls the device through the `dut` fixture runs on a board
+or on a simulated one, chosen by a configuration file. Name the file with
+`--tth-dut` or the `TTH_DUT` environment variable:
+
+```toml
+# bench.toml: a board on the bench
+[dut]
+kind = "board"
+name = "nucleo"
+capabilities = ["ethernet"]   # what the harness can't tell from the commands
+
+[dut.commands]                # the tools you would run by hand
+flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "{firmware}"]
+reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGTx"]
+power_off = ["uhubctl", "-l", "1-1", "-p", "2", "-a", "off"]
+power_on = ["uhubctl", "-l", "1-1", "-p", "2", "-a", "on"]
+
+[dut.serial]
+port = "/dev/ttyACM0"
+baudrate = 115200
+```
+
+```toml
+# qemu.toml: the same firmware on QEMU, its UART on a TCP port
+[dut]
+kind = "process"
+command = ["qemu-system-arm", "-M", "mps2-an386", "-nographic",
+           "-kernel", "build/firmware.elf", "-serial", "tcp::4321,server=on,wait=off"]
+capabilities = ["ethernet"]
+
+[dut.serial]
+port = "socket://localhost:4321"
+```
+
+```python
+import pytest
+
+@pytest.mark.needs("power")
+def test_comes_back_after_power_loss(dut):
+    dut.start()
+    dut.log.wait_for_log("net.up")
+    dut.power_off()
+    dut.power_on()
+    dut.log.wait_for_log("net.up")
+```
+
+Relative paths in a file are read from its folder. `dut.log` is the serial
+port if one is configured, or else a process's stderr. A board's
+capabilities include `flash`, `reset` and `power` when it has those
+commands, and a process can always `reset` and `power` (a kill, then a
+start). A test that needs a capability the DUT lacks is skipped, with the
+reason, and so is a test that uses `dut` when no file is given.
+
+Each action is recorded with its command, duration and output. A tool that
+fails, or that runs longer than `timeout` (120 s by default), is a harness
+error: the bench failed, so the test proves nothing.
+
+## 7. When a test fails
 
 The failure message names what was expected, the time limit, and the latest
 records. Each run is in `harness.db`, so you can look again without running
@@ -298,7 +356,7 @@ podman run --rm -v "$PWD:/work:Z" my-device-tests \
 The second command draws the test as a sequence diagram (open `ping.html`
 in a browser). `docs/sequence-diagrams.md` explains how to read it.
 
-## 7. Where next
+## 8. Where next
 
 | To test | Use | See |
 |---|---|---|

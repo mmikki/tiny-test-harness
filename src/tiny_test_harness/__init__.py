@@ -1,5 +1,6 @@
 from .channel import Channel
 from .checks import Step, expect_sequence, step
+from .device import Adapter, Board, Dut, load_dut, read_dut_config
 from .files import Directory, FileChange
 from .http_server import Connection, HandshakeFailed, HttpServer, Request, UnansweredRequestWarning
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
@@ -9,9 +10,12 @@ from .tcp_proxy import TcpProxy
 from .traffic import Traffic, expect_data_at_most
 
 __all__ = [
+    "Adapter",
+    "Board",
     "Channel",
     "Connection",
     "Directory",
+    "Dut",
     "DutProcess",
     "Exit",
     "ExpectationFailed",
@@ -31,6 +35,8 @@ __all__ = [
     "expect_data_at_most",
     "expect_sequence",
     "format_timeline",
+    "load_dut",
+    "read_dut_config",
     "step",
 ]
 

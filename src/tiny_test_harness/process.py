@@ -15,6 +15,9 @@ check, without failing the test. A `decoder` reads a log that isn't JSON
 Each exit is recorded as `dut.exited`, after every line the process wrote.
 An exit that the test did not cause, with stop() or kill(), fails the test
 when the process is closed.
+
+A DutProcess is also a DUT adapter (device.py): reset() restarts it,
+power_off() kills it as power loss would, and power_on() starts it.
 """
 
 from __future__ import annotations
@@ -23,13 +26,13 @@ import os
 import signal
 import subprocess
 import threading
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
 from .channel import DEFAULT_TIMEOUT
-from .journal import ExpectationFailed, Journal, Record
+from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import Decoder, LogChannel, LogEvent
 
 __all__ = ["DutProcess", "Exit", "LogEvent"]
@@ -54,6 +57,8 @@ class Exit:
 class DutProcess(LogChannel):
     """Starts, stops and kills a DUT process, and records what it writes."""
 
+    ADAPTER_CAPABILITIES = frozenset({"reset", "power"})
+
     def __init__(
         self,
         journal: Journal,
@@ -64,8 +69,10 @@ class DutProcess(LogChannel):
         cwd: str | Path | None = None,
         log_contract: bool = True,
         decoder: Decoder | None = None,
+        capabilities: Iterable[str] = (),
     ):
         super().__init__(journal, name, log_contract=log_contract, decoder=decoder)
+        self._declared = frozenset(capabilities)
         self.command = [str(part) for part in command]
         self.env = env
         self.cwd = cwd
@@ -84,6 +91,27 @@ class DutProcess(LogChannel):
     @property
     def running(self) -> bool:
         return self._process is not None and self._process.poll() is None
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        """What the process can do as a DUT adapter, and what it was declared to have."""
+        return self.ADAPTER_CAPABILITIES | self._declared
+
+    def reset(self) -> Record:
+        """Stop the process if it runs, then start it again."""
+        if self.running:
+            self.stop()
+        return self.start()
+
+    def power_off(self) -> Exit:
+        """Kill the process, as power loss would."""
+        return self.kill()
+
+    def power_on(self) -> Record:
+        return self.start()
+
+    def flash(self, firmware: str | Path) -> None:
+        raise HarnessError(f"{self.name} is a process: it has no firmware to flash")
 
     def start(self) -> Record:
         if self.running:

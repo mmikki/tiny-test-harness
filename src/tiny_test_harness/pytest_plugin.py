@@ -3,6 +3,11 @@
 Enable it with `-p tiny_test_harness.pytest_plugin`, or in the root conftest.py
 with `pytest_plugins = ["tiny_test_harness.pytest_plugin"]`. The journal is
 harness.db in the pytest root directory, or the file named in TTH_JOURNAL.
+
+The DUT is described by the `[dut]` table of the TOML file named by
+`--tth-dut` or TTH_DUT (device.py). The `dut` fixture builds it, and a test
+marked `@pytest.mark.needs("power", ...)` is skipped, with the reason, when
+the DUT lacks one of those capabilities, or when no DUT is configured.
 """
 
 from __future__ import annotations
@@ -17,12 +22,35 @@ from typing import Any
 
 import pytest
 
+from .device import Dut, dut_capabilities, load_dut, read_dut_config
 from .journal import ExpectationFailed, HarnessError, Journal
 
 _JOURNAL = pytest.StashKey[Journal]()
 _PHASES = pytest.StashKey[list]()
+_DUT_CONFIG = pytest.StashKey[dict | None]()
 _PRIORITY = ("error", "failed", "skipped")
 _MAX_MESSAGE = 10_000
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--tth-dut",
+        metavar="PATH",
+        default=os.environ.get("TTH_DUT"),
+        help="TOML file whose [dut] table describes the DUT (default: TTH_DUT)",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "needs(*capabilities): skip unless the configured DUT has these capabilities")
+    path = config.getoption("--tth-dut", None)
+    try:
+        dut = read_dut_config(path) if path else None
+        if dut is not None:
+            dut_capabilities(dut)  # a wrong kind stops the run before any test
+    except HarnessError as error:
+        raise pytest.UsageError(str(error)) from error
+    config.stash[_DUT_CONFIG] = dut
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -30,6 +58,21 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     journal = Journal(path)
     session.config.stash[_JOURNAL] = journal
     journal.set_metadata(**run_metadata(session.config.rootpath))
+    dut = session.config.stash.get(_DUT_CONFIG, None)
+    if dut is not None:
+        journal.set_metadata(dut_kind=dut["kind"], dut_capabilities=sorted(dut_capabilities(dut)))
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    needed = {name for mark in item.iter_markers("needs") for name in mark.args}
+    if not needed:
+        return
+    dut = item.config.stash.get(_DUT_CONFIG, None)
+    if dut is None:
+        pytest.skip(f"needs a DUT with {', '.join(sorted(needed))}: none is configured (--tth-dut)")
+    missing = needed - dut_capabilities(dut)
+    if missing:
+        pytest.skip(f"the DUT lacks {', '.join(sorted(missing))}")
 
 
 def run_metadata(root: Path) -> dict[str, Any]:
@@ -152,3 +195,15 @@ def journal(run_journal: Journal):
     run_journal.check()
     yield run_journal
     run_journal.check()
+
+
+@pytest.fixture
+def dut(request: pytest.FixtureRequest, journal: Journal):
+    """The DUT configured with --tth-dut or TTH_DUT, not yet started. It is
+    closed after the test, which fails the test if it broke its contract."""
+    config = request.config.stash.get(_DUT_CONFIG, None)
+    if config is None:
+        pytest.skip("no DUT is configured (--tth-dut)")
+    device: Dut = load_dut(journal, config)
+    with device:
+        yield device
