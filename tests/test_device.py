@@ -1,0 +1,405 @@
+"""Tests of the DUT adapters (DEV-4 to DEV-6): a board controlled by commands,
+whose tools are small Python scripts here, and a process; their configuration;
+and the pytest plugin's `needs` marker and `dut` fixture."""
+
+from __future__ import annotations
+
+import socket
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+from tiny_test_harness import (
+    Adapter,
+    Board,
+    Dut,
+    DutProcess,
+    ExpectationFailed,
+    HarnessError,
+    load_dut,
+    read_dut_config,
+)
+from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities
+
+PY = sys.executable
+
+
+def tool(code: str) -> list[str]:
+    """A command that runs `code`, as a bench tool would run."""
+    return [PY, "-c", textwrap.dedent(code)]
+
+
+@pytest.fixture
+def start(journal) -> int:
+    """The run's journal is shared by every test: where this test's records begin."""
+    return journal.last_seq
+
+
+def types(journal, channel: str, after: int) -> list[str]:
+    return [r.type for r in journal.records(after) if r.channel == channel and r.kind != "result"]
+
+
+def test_a_board_runs_each_action_and_records_it(journal, start, tmp_path):
+    actions = tmp_path / "actions"
+    record = f"open({str(actions)!r}, 'a').write(' '.join(__import__('sys').argv[1:]) + '\\n'); print('ok')"
+    commands = {
+        "flash": tool(record) + ["flash", "{firmware}"],
+        "reset": tool(record) + ["reset"],
+        "power_on": tool(record) + ["on"],
+        "power_off": tool(record) + ["off"],
+    }
+    with Board(journal, commands, name="nucleo", capabilities=["ethernet"]) as board:
+        assert isinstance(board, Adapter)
+        assert board.capabilities == {"ethernet", "flash", "reset", "power"}
+        done = board.flash(tmp_path / "fw.elf")
+        board.reset()
+        board.stop()
+        board.start()
+
+    assert actions.read_text().split("\n")[:-1] == [f"flash {tmp_path / 'fw.elf'}", "reset", "off", "on"]
+    assert types(journal, "nucleo", start) == [
+        "device.flash", "device.flash_done", "device.reset", "device.reset_done",
+        "device.power_off", "device.power_off_done", "device.power_on", "device.power_on_done",
+    ]  # fmt: skip
+    requested = journal.records()[done.related_to - 1]
+    assert requested.type == "device.flash"
+    assert requested.direction == "outbound"
+    assert requested.attributes["firmware"] == str(tmp_path / "fw.elf")
+    assert requested.attributes["command"][-1] == str(tmp_path / "fw.elf")
+    assert done.attributes["exit_code"] == 0
+    assert done.attributes["duration"] >= 0
+    assert done.body.strip() == b"ok"
+
+
+def test_start_and_stop_use_the_commands_there_are(journal):
+    ok = tool("pass")
+    board = Board(journal, {"reset": ok})
+    assert board.capabilities == {"reset"}
+    assert board.start().type == "device.reset_done"
+    with pytest.raises(HarnessError, match="board has no stop command"):
+        board.stop()
+    with pytest.raises(HarnessError, match="board has no flash command"):
+        board.flash("fw.elf")
+
+    board = Board(journal, {"start": ok, "stop": ok, "power_on": ok, "power_off": ok}, name="both")
+    assert board.start().type == "device.start_done"
+    assert board.stop().type == "device.stop_done"
+
+
+def test_a_tool_that_fails_is_a_harness_error_with_its_output(journal):
+    board = Board(journal, {"reset": tool("print('no probe found'); raise SystemExit(3)")})
+    with pytest.raises(HarnessError, match="board: reset exited with code 3\nno probe found"):
+        board.reset()
+    failed = journal.records()[-1]
+    assert failed.type == "device.reset_failed"
+    assert failed.attributes["exit_code"] == 3
+    assert failed.attributes["reason"] == "exited with code 3"
+    assert failed.body.strip() == b"no probe found"
+    assert journal.records()[failed.related_to - 1].type == "device.reset"
+
+
+def test_a_tool_that_hangs_or_is_missing_is_a_harness_error(journal, tmp_path):
+    board = Board(
+        journal,
+        {"reset": tool("import time; print('waiting', flush=True); time.sleep(30)"), "flash": [str(tmp_path / "none")]},
+        timeout=0.5,
+    )
+    with pytest.raises(HarnessError, match="reset did not finish within 0.5 s"):
+        board.reset()
+    assert journal.records()[-1].type == "device.reset_failed"
+    with pytest.raises(HarnessError, match="could not run"):
+        board.flash("fw.elf")
+    assert journal.records()[-1].type == "device.flash_failed"
+
+
+def test_unknown_actions_are_refused_and_long_output_is_shortened(journal):
+    with pytest.raises(HarnessError, match=r"unknown actions \['erase'\]"):
+        Board(journal, {"erase": ["true"]})
+    board = Board(journal, {"reset": tool(f"print('x' * {MAX_OUTPUT * 2})")})
+    done = board.reset()
+    assert len(done.body) < MAX_OUTPUT + 10
+    assert b"\n...\n" in done.body
+
+
+def test_a_process_is_an_adapter_whose_power_is_kill_and_start(journal, start, tmp_path):
+    script = tmp_path / "dut.py"
+    script.write_text(
+        "import json, sys, time\nprint(json.dumps({'event': 'boot'}), file=sys.stderr, flush=True)\ntime.sleep(30)\n"
+    )
+    with DutProcess(journal, [PY, script], capabilities=["tpm"]) as dut:
+        assert isinstance(dut, Adapter)
+        assert dut.capabilities == {"reset", "power", "tpm"}
+        dut.reset()  # not running: just starts
+        dut.wait_for_log("boot")
+        dut.reset()
+        dut.wait_for_log("boot")
+        dut.power_off()
+        dut.power_on()
+        dut.wait_for_log("boot")
+        with pytest.raises(HarnessError, match=r"its command has no \{firmware\}"):
+            dut.flash("fw.elf")
+    lifecycle = [t for t in types(journal, "dut", start) if t.startswith(("dut.", "fault."))]
+    assert lifecycle == [
+        "dut.started", "dut.stop_requested", "dut.exited", "dut.started",
+        "fault.dut_killed", "dut.exited", "dut.started", "dut.stop_requested", "dut.exited",
+    ]  # fmt: skip
+
+
+ARGV_DUT = """\
+import json, sys, time
+print(json.dumps({"event": "boot", "argv": sys.argv[1:]}), file=sys.stderr, flush=True)
+time.sleep(30)
+"""
+
+
+def test_flashing_a_process_chooses_the_images_it_starts_with(journal, tmp_path, start):
+    """As QEMU takes its kernel, and data images at an address."""
+    script = tmp_path / "argv_dut.py"
+    script.write_text(ARGV_DUT)
+    load = ["-device", "loader,file={firmware},addr={address}"]
+    with DutProcess(journal, [PY, script, "-kernel", "{firmware}"], name="qemu", load=load) as dut:
+        assert "flash" in dut.capabilities
+        with pytest.raises(HarnessError, match="flash\\(\\) an image before starting it"):
+            dut.start()
+        dut.flash("fw.elf")
+        dut.flash("settings.bin", address=0x20300000)
+        dut.flash("token.bin", address=0x20380000)
+        dut.flash("settings2.bin", address=0x20300000)  # replaces the first
+        dut.start()
+        assert dut.wait_for_log("boot")["argv"] == [
+            "-kernel", "fw.elf",
+            "-device", "loader,file=settings2.bin,addr=0x20300000",
+            "-device", "loader,file=token.bin,addr=0x20380000",
+        ]  # fmt: skip
+        dut.reset()  # the images stay
+        assert dut.wait_for_log("boot")["argv"][1] == "fw.elf"
+    flashed = [r for r in journal.records(start) if r.type == "dut.flashed"]
+    assert [r.attributes for r in flashed][:2] == [
+        {"firmware": "fw.elf"},
+        {"firmware": "settings.bin", "address": "0x20300000"},
+    ]
+
+    plain = DutProcess(journal, [PY, script, "{firmware}"])
+    with pytest.raises(HarnessError, match="no load arguments"):
+        plain.flash("data.bin", address=0x1000)
+
+
+def test_a_board_flashes_at_an_address_only_if_its_command_takes_one(journal, tmp_path):
+    board = Board(journal, {"flash": tool("print(__import__('sys').argv[1:])") + ["{firmware}", "{address}"]})
+    done = board.flash("settings.bin", address=0x08100000)
+    assert done.body.strip() == b"['settings.bin', '0x8100000']"
+    assert journal.records()[done.related_to - 1].attributes["address"] == "0x8100000"
+
+    board = Board(journal, {"flash": tool("pass") + ["{firmware}"]})
+    with pytest.raises(HarnessError, match=r"has no \{address\}"):
+        board.flash("settings.bin", address=0x08100000)
+
+
+WRAPPER_DUT = """\
+import json, subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])  # inherits stderr
+print(json.dumps({"event": "boot", "child": child.pid}), file=sys.stderr, flush=True)
+time.sleep(60)
+"""
+
+
+def test_power_off_kills_what_a_wrapper_started_too(journal, tmp_path):
+    """As QEMU under a wrapper script: a child that holds the log open must
+    not outlive power off, or its exit never comes."""
+    script = tmp_path / "wrapper.py"
+    script.write_text(WRAPPER_DUT)
+    with DutProcess(journal, [PY, script]) as dut:
+        dut.start()
+        child = dut.wait_for_log("boot")["child"]
+        assert dut.power_off().code == -9
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{child}").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not Path(f"/proc/{child}").exists()
+
+
+def write_config(tmp_path: Path, text: str) -> Path:
+    path = tmp_path / "dut.toml"
+    path.write_text(textwrap.dedent(text))
+    return path
+
+
+def test_a_board_configuration(journal, tmp_path):
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "reset.py").write_text("import os; print(os.environ['PROBE'])")
+    path = write_config(
+        tmp_path,
+        f"""
+        [dut]
+        kind = "board"
+        name = "nucleo"
+        capabilities = ["ethernet"]
+        timeout = 10
+        env = {{ PROBE = "stlink" }}
+
+        [dut.commands]
+        reset = ["{PY}", "tools/reset.py"]
+        power_on = ["true"]
+        power_off = ["true"]
+        """,
+    )
+    config = read_dut_config(path)
+    assert config["base"] == str(tmp_path.resolve())
+    assert dut_capabilities(config) == {"ethernet", "reset", "power"}
+    with load_dut(journal, config) as dut:
+        assert isinstance(dut.adapter, Board)
+        assert dut.name == "nucleo"
+        assert dut.capabilities == {"ethernet", "reset", "power"}
+        assert dut.reset().body.strip() == b"stlink"  # relative to the file's folder, with its env
+        dut.power_off()
+        dut.power_on()
+        with pytest.raises(HarnessError, match="nucleo has no log"):
+            _ = dut.log
+        with pytest.raises(HarnessError, match="no flash command"):
+            dut.flash("fw.elf")
+    dut.close()  # a second close does nothing
+
+
+UART_DUT = """\
+import json, socket, sys, time
+time.sleep(0.3)  # the port appears only after a while, as QEMU's does
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+connection, _ = server.accept()
+print("qemu: a line on stderr that is not the log", file=sys.stderr, flush=True)
+connection.sendall(json.dumps({"event": "boot", "board": sys.argv[2]}).encode() + b"\\r\\n")
+connection.recv(1)
+"""
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def test_a_simulated_board_logs_on_its_serial_port(journal, start, tmp_path):
+    """The same test steps as on a board, with a process that serves its UART
+    on a TCP port, as QEMU does."""
+    (tmp_path / "uart_dut.py").write_text(UART_DUT)
+    port = free_port()
+    path = write_config(
+        tmp_path,
+        f"""
+        [dut]
+        kind = "process"
+        command = ["{PY}", "uart_dut.py", "{port}", "mps2-an386"]
+        capabilities = ["ethernet"]
+
+        [dut.serial]
+        port = "socket://127.0.0.1:{port}"
+        name = "uart"
+        """,
+    )
+    config = read_dut_config(path)
+    assert dut_capabilities(config) == {"ethernet", "reset", "power", "serial"}
+    assert "flash" in dut_capabilities({**config, "load": ["-device", "loader,file={firmware}"]})
+    with load_dut(journal, config) as dut:
+        assert dut.capabilities == {"ethernet", "reset", "power", "serial"}
+        dut.start()
+        assert dut.log.wait_for_log("boot")["board"] == "mps2-an386"
+        dut.stop()
+    assert "serial.opened" in types(journal, "uart", start)
+
+
+def test_a_simulated_board_whose_port_never_appears(journal, tmp_path):
+    path = write_config(
+        tmp_path,
+        f"""
+        [dut]
+        kind = "process"
+        command = ["{PY}", "-c", "import time; time.sleep(30)"]
+        open_timeout = 0.3
+
+        [dut.serial]
+        port = "socket://127.0.0.1:{free_port()}"
+        """,
+    )
+    with load_dut(journal, read_dut_config(path)) as dut, pytest.raises(HarnessError, match="could not open"):
+        dut.start()
+
+
+def test_closing_reports_the_first_problem_after_closing_both(journal, tmp_path):
+    dut = Dut(DutProcess(journal, [PY, "-c", "print('not json', file=__import__('sys').stderr)"]))
+    assert dut.log is dut.adapter
+    dut.start()
+    dut.adapter.wait_for_exit()
+    with pytest.raises(ExpectationFailed, match="exited without being asked to"):
+        dut.close()
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("[other]\n", "has no \\[dut\\] table"),
+        ("[dut\n", "could not read"),
+        ('[dut]\nkind = "phone"\n', "must be 'board' or 'process'"),
+    ],
+)
+def test_bad_configurations(tmp_path, text, message):
+    path = write_config(tmp_path, text)
+    with pytest.raises(HarnessError, match=message):
+        dut_capabilities(read_dut_config(path))
+
+
+def test_a_process_needs_a_command_and_a_missing_file_is_reported(journal, tmp_path):
+    with pytest.raises(HarnessError, match="needs a command"):
+        load_dut(journal, {"kind": "process"})
+    with pytest.raises(HarnessError, match="could not read"):
+        read_dut_config(tmp_path / "missing.toml")
+
+
+PLUGIN_TESTS = """
+import pytest
+
+@pytest.mark.needs("power")
+def test_power(dut):
+    dut.power_off()
+    dut.power_on()
+
+@pytest.mark.needs("flash", "tpm")
+def test_flash(dut):
+    pass
+
+def test_any(dut):
+    assert "reset" in dut.capabilities
+"""
+
+
+def test_the_plugin_skips_what_the_dut_cannot_do(pytester, monkeypatch, tmp_path):
+    monkeypatch.setenv("TTH_JOURNAL", str(tmp_path / "run.db"))
+    monkeypatch.delenv("TTH_DUT", raising=False)
+    pytester.makeconftest('pytest_plugins = ["tiny_test_harness.pytest_plugin"]')
+    pytester.makepyfile(PLUGIN_TESTS)
+    config = write_config(
+        tmp_path,
+        """
+        [dut]
+        kind = "board"
+        capabilities = ["tpm"]
+        [dut.commands]
+        reset = ["true"]
+        power_on = ["true"]
+        power_off = ["true"]
+        """,
+    )
+
+    result = pytester.runpytest_subprocess("-rs", f"--tth-dut={config}")
+    result.assert_outcomes(passed=2, skipped=1)
+    result.stdout.fnmatch_lines(["*the DUT lacks flash*"])
+
+    result = pytester.runpytest_subprocess("-rs")
+    result.assert_outcomes(skipped=3)
+    result.stdout.fnmatch_lines(["*needs a DUT with flash, tpm: none is configured*", "*no DUT is configured*"])
+
+    monkeypatch.setenv("TTH_DUT", str(write_config(tmp_path, '[dut]\nkind = "phone"\n')))
+    result = pytester.runpytest_subprocess()
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*must be 'board' or 'process'*"])

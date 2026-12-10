@@ -1,0 +1,384 @@
+"""A DUT behind a replaceable adapter: a board or a simulated one (DEV-4 to DEV-6).
+
+A test controls the DUT through the same methods whatever it runs on:
+
+    dut.flash("build/firmware.elf")
+    dut.start()
+    dut.log.wait_for_log("net.up")
+    dut.power_off()
+    dut.power_on()
+
+Two adapters provide them:
+- `Board` runs the bench's own tools for each action, such as openocd or
+  probe-rs to flash and reset, and uhubctl to switch a USB port's power. Each
+  action is recorded as `device.<action>` before its command runs, then as
+  `device.<action>_done` with its exit code, duration and output, or as
+  `device.<action>_failed`. A tool that fails, or does not finish within its
+  time limit, raises HarnessError: the bench failed, so the test proves
+  nothing.
+- `DutProcess` runs the DUT as a local process, such as the application
+  built for the host or QEMU. Power off kills it, as power loss would, and
+  power on starts it again.
+
+Which adapter a run uses is configuration, not code (`load_dut`): a `[dut]`
+table in a TOML file, named by `--tth-dut` or the `TTH_DUT` environment
+variable. The pytest plugin then provides a `dut` fixture, and skips a test
+marked `@pytest.mark.needs("power")` with a reason when the DUT lacks a
+capability it needs.
+
+Capabilities are what the configuration declares, plus what the adapter can
+do: `flash`, `reset` and `power` for a board with those commands, and
+`reset` and `power` for a process, with `flash` if its command has
+`{firmware}` or it has `load` arguments.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+import tomllib
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, NoReturn, Protocol, runtime_checkable
+
+from .channel import Channel
+from .journal import ExpectationFailed, HarnessError, Journal, Record
+from .logs import LogChannel
+from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
+from .serial_log import SerialLog
+
+ACTIONS = ("flash", "reset", "power_on", "power_off", "start", "stop")
+ACTION_TIMEOUT = 120.0  # seconds; flashing a large image over SWD takes a while
+MAX_OUTPUT = 64 * 1024  # bytes of a tool's output kept in its record
+OPEN_TIMEOUT = 5.0  # seconds to wait for a simulated DUT's serial port to appear
+
+
+@runtime_checkable
+class Adapter(Protocol):
+    """What a test can do to a DUT, whatever it runs on."""
+
+    name: str
+
+    @property
+    def capabilities(self) -> frozenset[str]: ...
+
+    def start(self) -> Record: ...
+
+    def stop(self) -> Any: ...
+
+    def reset(self) -> Any: ...
+
+    def power_off(self) -> Any: ...
+
+    def power_on(self) -> Any: ...
+
+    def flash(self, firmware: str | Path, address: int | None = None) -> Any: ...
+
+    def close(self) -> None: ...
+
+
+class Board(Channel):
+    """A DUT on a bench, controlled by running a command for each action.
+
+    `commands` maps an action to its command, a list of arguments. In the
+    flash command, `{firmware}` stands for the image's path, and `{address}`
+    for where it goes, in hex, for an image flashed at an address. `start` runs the
+    `start` command, or else `power_on`, or else `reset`; `stop` runs the
+    `stop` command, or else `power_off`.
+    """
+
+    def __init__(
+        self,
+        journal: Journal,
+        commands: Mapping[str, Sequence[str | Path]],
+        *,
+        name: str = "board",
+        capabilities: Iterable[str] = (),
+        timeout: float = ACTION_TIMEOUT,
+        env: Mapping[str, str] | None = None,
+        cwd: str | Path | None = None,
+    ):
+        super().__init__(journal, name)
+        unknown = sorted(set(commands) - set(ACTIONS))
+        if unknown:
+            raise HarnessError(f"{name}: unknown actions {unknown}; known: {', '.join(ACTIONS)}")
+        self.commands = {action: [str(part) for part in command] for action, command in commands.items()}
+        self.timeout = timeout
+        self.env = dict(env or {})
+        self.cwd = cwd
+        self._declared = frozenset(capabilities)
+
+    def __enter__(self) -> Board:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        return self._declared | board_capabilities(self.commands)
+
+    def flash(self, firmware: str | Path, address: int | None = None) -> Record:
+        """Write an image to the board: the firmware, or data at an address."""
+        return self.run("flash", firmware=firmware, address=address)
+
+    def reset(self) -> Record:
+        return self.run("reset")
+
+    def power_off(self) -> Record:
+        return self.run("power_off")
+
+    def power_on(self) -> Record:
+        return self.run("power_on")
+
+    def start(self) -> Record:
+        return self.run(next((a for a in ("start", "power_on", "reset") if a in self.commands), "start"))
+
+    def stop(self) -> Record:
+        return self.run(next((a for a in ("stop", "power_off") if a in self.commands), "stop"))
+
+    def close(self) -> None:
+        """Nothing to release: each action's command has finished."""
+
+    def run(self, action: str, *, firmware: str | Path | None = None, address: int | None = None) -> Record:
+        """Run an action's command and record it. Returns the `_done` record."""
+        command = self.commands.get(action)
+        if command is None:
+            raise HarnessError(f"{self.name} has no {action} command")
+        if address is not None and not any(ADDRESS in part for part in command):
+            raise HarnessError(f"{self.name}: its {action} command has no {ADDRESS} to flash at an address")
+        attributes: dict[str, Any] = {}
+        if firmware is not None:
+            command = [part.replace(FIRMWARE, str(firmware)) for part in command]
+            attributes["firmware"] = str(firmware)
+        if address is not None:
+            command = [part.replace(ADDRESS, f"{address:#x}") for part in command]
+            attributes["address"] = f"{address:#x}"
+        attributes = {"command": command, **attributes}
+        requested = self.journal.append(
+            "lifecycle", f"device.{action}", channel=self.name, direction="outbound", attributes=attributes
+        )
+        began = time.monotonic()
+        try:
+            completed = subprocess.run(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env={**os.environ, **self.env},
+                cwd=self.cwd,
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            self._failed(action, requested, began, error.output, reason=f"did not finish within {self.timeout:g} s")
+        except OSError as error:
+            self._failed(action, requested, began, b"", reason=f"could not run {command[0]}: {error}")
+        if completed.returncode != 0:
+            self._failed(
+                action, requested, began, completed.stdout,
+                reason=f"exited with code {completed.returncode}", exit_code=completed.returncode,
+            )  # fmt: skip
+        return self.journal.append(
+            "lifecycle",
+            f"device.{action}_done",
+            channel=self.name,
+            attributes={"exit_code": 0, "duration": round(time.monotonic() - began, 3)},
+            body=_shorten(completed.stdout),
+            related_to=requested.seq,
+        )
+
+    def _failed(
+        self, action: str, requested: Record, began: float, output: bytes | None, **attributes: Any
+    ) -> NoReturn:
+        attributes["duration"] = round(time.monotonic() - began, 3)
+        self.journal.append(
+            "lifecycle",
+            f"device.{action}_failed",
+            channel=self.name,
+            attributes=attributes,
+            body=_shorten(output or b""),
+            related_to=requested.seq,
+        )
+        tail = (output or b"").decode(errors="replace").strip()[-500:]
+        raise HarnessError(f"{self.name}: {action} {attributes['reason']}" + (f"\n{tail}" if tail else ""))
+
+
+def board_capabilities(commands: Mapping[str, Any]) -> set[str]:
+    """What a board's commands let it do."""
+    derived = {action for action in ("flash", "reset") if action in commands}
+    if {"power_on", "power_off"} <= commands.keys():
+        derived.add("power")
+    return derived
+
+
+def _shorten(output: bytes) -> bytes:
+    return output if len(output) <= MAX_OUTPUT else output[: MAX_OUTPUT // 2] + b"\n...\n" + output[-MAX_OUTPUT // 2 :]
+
+
+@dataclass
+class Dut:
+    """The configured DUT: its adapter, and the serial port its log comes on,
+    if it has one."""
+
+    adapter: Adapter
+    serial: SerialLog | None = None
+    open_timeout: float = OPEN_TIMEOUT
+    _closed: bool = field(default=False, repr=False)
+
+    def __enter__(self) -> Dut:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @property
+    def name(self) -> str:
+        return self.adapter.name
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        return self.adapter.capabilities | ({"serial"} if self.serial else set())
+
+    @property
+    def log(self) -> LogChannel:
+        """Where the DUT's log arrives: its serial port, or a process's stderr."""
+        if self.serial is not None:
+            return self.serial
+        if isinstance(self.adapter, LogChannel):
+            return self.adapter
+        raise HarnessError(f"{self.name} has no log: configure [dut.serial]")
+
+    def start(self) -> Record:
+        """Start the DUT, then open its serial port if it is not open yet. A
+        simulated DUT's port appears only once it runs, so opening is retried
+        for `open_timeout` seconds."""
+        record = self.adapter.start()
+        if self.serial is not None and not self.serial.is_open:
+            deadline = time.monotonic() + self.open_timeout
+            while True:
+                try:
+                    self.serial.open()
+                    break
+                except HarnessError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+        return record
+
+    def stop(self) -> Any:
+        return self.adapter.stop()
+
+    def reset(self) -> Any:
+        return self.adapter.reset()
+
+    def power_off(self) -> Any:
+        return self.adapter.power_off()
+
+    def power_on(self) -> Any:
+        return self.adapter.power_on()
+
+    def flash(self, firmware: str | Path, address: int | None = None) -> Any:
+        return self.adapter.flash(firmware, address)
+
+    def close(self) -> None:
+        """Close the adapter, then the serial port. Raises the first problem
+        either reports, after closing both."""
+        if self._closed:
+            return
+        self._closed = True
+        problems: list[BaseException] = []
+        for part in (self.adapter, self.serial):
+            if part is None:
+                continue
+            try:
+                part.close()
+            except (ExpectationFailed, HarnessError) as error:
+                problems.append(error)
+        if problems:
+            raise problems[0]
+
+
+def read_dut_config(path: str | Path) -> dict[str, Any]:
+    """The `[dut]` table of a TOML file, with `base` set to the file's folder,
+    which relative paths in it are read from."""
+    path = Path(path)
+    try:
+        with path.open("rb") as file:
+            document = tomllib.load(file)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise HarnessError(f"could not read the DUT configuration {path}: {error}") from error
+    config = document.get("dut")
+    if not isinstance(config, dict):
+        raise HarnessError(f"{path} has no [dut] table")
+    return {**config, "base": str(path.parent.resolve())}
+
+
+def dut_capabilities(config: Mapping[str, Any]) -> frozenset[str]:
+    """What the configured DUT can do, without starting anything."""
+    declared = frozenset(config.get("capabilities", ()))
+    kind = config.get("kind")
+    if kind == "board":
+        derived = board_capabilities(config.get("commands", {}))
+    elif kind == "process":
+        derived = set(
+            DutProcess.ADAPTER_CAPABILITIES | process_capabilities(config.get("command", ()), config.get("load", ()))
+        )
+    else:
+        raise HarnessError(f"DUT kind must be 'board' or 'process', not {kind!r}")
+    return declared | derived | ({"serial"} if "serial" in config else set())
+
+
+def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
+    """Build the DUT that a `[dut]` table describes. Nothing starts yet.
+
+        [dut]
+        kind = "board"                    # or "process"
+        name = "nucleo"                   # optional
+        capabilities = ["ethernet"]       # what the adapter can't know
+
+        [dut.commands]                    # board: one command per action
+        flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "{firmware}"]
+        reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGTx"]
+
+        [dut.serial]                      # optional: where its log comes
+        port = "/dev/ttyACM0"
+        baudrate = 115200
+
+    A process has `command` instead of `commands`, and optional `env` and
+    `load` (process.py: flashing a process). With
+    `[dut.serial]`, its stderr is not read as a log. `log_contract` (default
+    true) applies to whichever channel carries the log.
+    """
+    dut_capabilities(config)  # checks the kind
+    base = Path(config.get("base", "."))
+    name = config.get("name", "dut")
+    declared = config.get("capabilities", ())
+    contract = bool(config.get("log_contract", True))
+    serial_config = config.get("serial")
+    env = {str(k): str(v) for k, v in config.get("env", {}).items()}
+    adapter: Adapter
+    if config["kind"] == "board":
+        adapter = Board(
+            journal, config.get("commands", {}), name=name, capabilities=declared,
+            timeout=float(config.get("timeout", ACTION_TIMEOUT)), env=env, cwd=base,
+        )  # fmt: skip
+    else:
+        if "command" not in config:
+            raise HarnessError("a process DUT needs a command")
+        adapter = DutProcess(
+            journal, config["command"], name=name, env=env, cwd=base,
+            log_contract=contract and serial_config is None, capabilities=declared, load=config.get("load", ()),
+        )  # fmt: skip
+    serial = None
+    if serial_config is not None:
+        serial = SerialLog(
+            journal,
+            str(serial_config["port"]),
+            name=serial_config.get("name", "serial"),
+            baudrate=int(serial_config.get("baudrate", 115200)),
+            log_contract=contract,
+        )
+    return Dut(adapter, serial, open_timeout=float(config.get("open_timeout", OPEN_TIMEOUT)))

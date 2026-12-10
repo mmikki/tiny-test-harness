@@ -22,6 +22,23 @@ minor release may change the public API. Every such change is listed under
 - **Log decoders (LOG-8).** `DutProcess` and `SerialLog` take a `decoder`
   that turns each line into an event, for logs that aren't JSON, such as a
   compact format decoded on the host.
+- **DUT adapters (DEV-4 to DEV-6).** A test flashes, resets, starts, stops
+  and powers the DUT through the same methods whether it is a board or a
+  process. `Board` runs the bench's own tools for each action, such as
+  openocd or probe-rs and uhubctl, and records each one with its output; a
+  tool that fails is a harness error. `DutProcess` gains `reset()`,
+  `power_off()` (a kill) and `power_on()`, and `flash()`, which chooses
+  the images it starts with: `{firmware}` in its command, and images at an
+  address through `load` arguments, such as QEMU's
+  `-device loader,file={firmware},addr={address}`. `flash(image, address)`
+  writes data such as settings to a board too. A `[dut]` table in a TOML file,
+  named by `--tth-dut` or `TTH_DUT`, chooses the DUT, and the pytest plugin
+  provides it as the `dut` fixture. `@pytest.mark.needs("power")` skips a
+  test, with the reason, when the DUT lacks a capability.
+- **A killed DUT process takes its children with it.** `DutProcess` runs
+  in a session of its own, and `kill()` kills its whole process group, so
+  a child, such as QEMU under a wrapper script, can't outlive it and hold
+  its log open. `stop()` still signals only the process itself.
 
 ## [0.5.0] - 2026-12-08
 

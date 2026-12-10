@@ -79,7 +79,7 @@ flowchart LR
 |---|---|
 | Test API | Gives tests access to channels, DUT control and expectations. A thin pytest plug-in manages the journal and stores each test's result. |
 | Channels | Handle connections, protocols or files, decode data, carry out the test's actions and create records. |
-| DUT adapter | Starts, resets, powers or flashes the DUT, often through an external tool, and reports what the DUT supports. |
+| DUT adapter | Starts, resets, powers or flashes the DUT, often through an external tool, and reports what the DUT supports. Built: `Board`, which runs a configured command for each action, and `DutProcess` (`device.py`). |
 | Journal | Gives each record its sequence number, keeps the current run's records in memory, and passes them to expectations and storage. |
 | Expectations | Evaluate conditions against the journal and explain failures. They do not access the network or database. |
 | Storage writer | Saves records in batches and reports any storage errors. |

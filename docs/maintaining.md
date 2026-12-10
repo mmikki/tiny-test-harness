@@ -16,7 +16,7 @@ SemVer only means something once it's clear what is covered:
 
 | Covered | Examples | Notes |
 |---|---|---|
-| Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic`, `tls_hello`, `logs` and `serial_log` | Names starting with `_` are private. |
+| Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic`, `tls_hello`, `logs`, `serial_log` and `device` | Names starting with `_` are private. |
 | Journal schema and record vocabulary | The schema version (3 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
 | pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL` and `TTH_LABEL` | |
 | Command-line tools | `python -m tiny_test_harness`, and the report commands' arguments | The reports are **experimental** until 1.0. Their arguments may still change in a minor release. |
@@ -139,7 +139,7 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **Not scheduled: standard fixtures** | Fixtures from the pytest plugin: broker, MQTT client, MQTT proxy, TCP proxy, HTTP servers, CA and PKCS#11 token, with the sensor gateway's fixtures rewritten on top of them to prove they work. Planned for 0.4.0 until 2026-12-08, when the owner held them back: which fixtures, their scopes and options need a design first, from what the projects using the harness need. |
 | **0.5.0** | Access rules for the broker (MQTT-13), for the lean-c-iot-client's registration tests. Released 2026-12-08. |
 | **0.6.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
-| **Hardware, once a reference device is chosen** | Serial logs (LOG-1, built on pyserial: `docs/architecture.md`, D-12), the DUT adapter (DEV-4 to DEV-6), and validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. |
+| **Hardware, once a reference device is chosen** | Built: serial logs (LOG-1, on pyserial: `docs/architecture.md`, D-12) and the DUT adapters (DEV-4 to DEV-6). Still to do: validation on the reference device, and on a TPM through swtpm and tpm2-pkcs11. |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
 **Standing decisions** (2026-12-05):

@@ -58,12 +58,13 @@ def uart():
 
 def test_a_serial_device_logs_events_and_takes_console_input(journal, pty):
     master, path = pty
+    start = journal.last_seq
     with SerialLog(journal, path, name="board") as board:
         os.write(master, event("boot", version="1.2"))
         assert board.wait_for_log("boot")["version"] == "1.2"
         board.write(b"reset\n")
         assert os.read(master, 100) == b"reset\n"
-    types = [r.type for r in journal.records() if r.channel == "board"]
+    types = [r.type for r in journal.records(start) if r.channel == "board"]
     assert types[0] == "serial.opened" and types[-1] == "serial.closed"
     assert "serial.written" in types
 

@@ -114,9 +114,9 @@ tests are in `tests/sensor_gateway/`.
 | DEV-1 | M | B | When the DUT is a client, the harness provides the endpoint it connects to. | done | `test_harness.py`, `test_mqtt.py`, `test_mqtt_proxy.py`; T1 to T35 |
 | DEV-2 | S | B | When the DUT is a server, the harness connects to it as a client. | planned |  |
 | DEV-3 | M | P | The DUT needs no harness-specific code. The endpoint address, credentials and trusted certificates are set through the product's normal configuration. Structured log checks need firmware that implements a log contract, but the other channels work without one. | done | The sample gateway is configured only through its own settings: T1 to T35 |
-| DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. | planned | The DUT adapter is left out for now (D-9). |
-| DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. | partial | `DutProcess` starts, stops and kills a local process, and records each action: `test_channels.py`, T17. No replaceable adapter yet. |
-| DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. | planned |  |
+| DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. | done | A `[dut]` table, named by `--tth-dut` or `TTH_DUT`, chooses a board or a process; the `dut` fixture and the `needs` marker: `test_device.py`. Not yet run on a real board or QEMU. |
+| DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. | done | `Board` and `DutProcess` share the adapter methods, and each action is recorded: `test_device.py`, `test_channels.py`, T17 |
+| DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. | done | `Board` runs a configured command for each action, such as probe-rs or uhubctl, and records its output; a tool that fails is a harness error: `test_device.py` |
 | DEV-7 | M | P | Every record from or about a DUT identifies that DUT. The first version needs to support only one DUT per test. | partial | One DUT per test. The run's metadata names the DUT, but records have no DUT field: `test_harness.py` |
 
 ### 4.2 All channels
@@ -326,7 +326,7 @@ this as a whole. The candidates do neighbouring jobs:
 
 | Tool | What it is for | How it relates to the harness |
 |---|---|---|
-| pytest-embedded | Espressif's pytest plugins: flash a board, talk to its serial console, run on QEMU or Wokwi | **Complements it.** It brings a board up and reads its console, which the harness doesn't do yet (LOG-1, DEV-4 to DEV-6). It doesn't play the device's servers. |
+| pytest-embedded | Espressif's pytest plugins: flash a board, talk to its serial console, run on QEMU or Wokwi | **Complements it.** It brings a board up and reads its console, as the harness now does too (LOG-1, DEV-4 to DEV-6), with more tooling for Espressif chips. It doesn't play the device's servers. |
 | labgrid | Board control: power, serial console, bootloader and shell, and sharing boards in a lab. Also a pytest plugin. | **Complements it,** for the same hardware gap. Lab management is out of scope here (section 1). |
 | Zephyr Twister | Builds and runs Zephyr's test suites on boards and emulators | **Different scope:** mostly tests that run on the target, which are out of scope here (section 1). |
 | mitmproxy | An interactive proxy for HTTP and HTTPS, with scripts that change traffic. Raw TCP since version 7. MQTT only through community scripts. | **Overlaps** with the TCP proxy and the HTTP server, but is built for a person inspecting traffic, not for a test that decides each answer and checks it in one timeline with the device's logs and files. |

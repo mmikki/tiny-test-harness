@@ -55,6 +55,7 @@ tiny-test-harness/
 │   ├── mqtt_codec.py        MQTT packet encoding, used by the proxy
 │   ├── tcp_proxy.py         TcpProxy: refuse, hold or drop connections
 │   ├── process.py           DutProcess: start, stop and kill the device
+│   ├── device.py            Board and the [dut] configuration: flash, reset, power
 │   ├── serial_log.py        SerialLog: the log of a board, or QEMU, from a serial port
 │   ├── logs.py              log lines as events: what DutProcess and SerialLog share
 │   ├── files.py             Directory: watch and change the device's files
