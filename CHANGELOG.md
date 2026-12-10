@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **A token on a software TPM.** `tiny_test_harness.tpm.TpmToken` is a
+  `SoftToken` with tpm2-pkcs11 below it, on its own swtpm, behind
+  tpm2-abrmd as a device's kernel resource manager would be: a device's
+  TPM 2.0 key store, in CI. It has every `SoftToken` method, and
+  `test_pkcs11.py` runs against both tokens. Its keys can decrypt as well
+  as sign, which tpm2-pkcs11 requires, and it imports keys through
+  tpm2_ptool. The test container installs what it needs. Moved here from
+  the lean-c-iot-client's tests.
+
 ## [0.6.0] - 2026-12-10
 
 A board, or QEMU, as the device under test: its log from a serial port, and

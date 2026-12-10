@@ -61,6 +61,7 @@ tiny-test-harness/
 │   ├── files.py             Directory: watch and change the device's files
 │   ├── pki.py               CertificateAuthority: certificates for tests, IDevIDs
 │   ├── pkcs11.py            SoftToken: keys in a PKCS#11 token
+│   ├── tpm.py               TpmToken: the same, on a software TPM
 │   ├── tls_hello.py         what a device offers in its TLS handshake
 │   ├── traffic.py           bytes sent and received (data budgets)
 │   │
@@ -111,7 +112,7 @@ tiny-test-harness/
 │   ├── bug_matrix.py        run the gateway tests once per injected bug
 │   └── coverage.sh, check_coverage.py, check-package.sh   used by check.sh
 │
-├── Containerfile            the test container: Python, Mosquitto, SoftHSM2
+├── Containerfile            the test container: Python, Mosquitto, SoftHSM2, a software TPM
 ├── pyproject.toml           the package, and the ruff, mypy and pytest settings
 └── .github/
     ├── workflows/           CI on pull requests and on main, and the nightly

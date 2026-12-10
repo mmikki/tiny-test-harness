@@ -676,6 +676,13 @@ client certificate. The harness is affected in two ways:
 **What the harness provides** (`tiny_test_harness.pkcs11`):
 - **`SoftToken`:** a SoftHSM2 token per test, in its own directory. Its
   PINs are journal secrets.
+- **`TpmToken`** (`tiny_test_harness.tpm`): a tpm2-pkcs11 token per test,
+  on its own swtpm, behind tpm2-abrmd on a private D-Bus session bus, as
+  a device's TPM 2.0 is behind the kernel's resource manager. It has every
+  method below. tpm2-pkcs11 creates every key able to decrypt as well as
+  sign, and refuses a sign-only template with an error that names
+  CKA_VERIFY; and it imports keys only through tpm2_ptool, which leaves
+  them extractable until the harness marks them otherwise.
 - **`import_key()`:** puts a key into the token, for test setup.
 - **`generate_key()` and `write_certificate()`:** generate a key pair in the
   token, and store a certificate there, as a device or a factory does.
@@ -704,7 +711,7 @@ key's URI. The signing in the TLS handshake then happens in the token.
 
 **Real hardware.** tpm2-pkcs11 and OP-TEE's libckteec expose the same
 interface. So the inspector works unchanged when the harness runs on the
-same Linux host as the DUT.
+same Linux host as the DUT, as `TpmToken` shows for tpm2-pkcs11.
 
 For a remote embedded DUT, the harness can't reach the token. It then checks
 what it can see from outside:

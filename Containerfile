@@ -14,8 +14,13 @@ FROM docker.io/library/python:${PYTHON}-slim-trixie
 # SoftHSM2 is a software PKCS#11 token, pkcs11-provider lets OpenSSL use keys in
 # it, and OpenSC's pkcs11-tool deletes token keys. The sensor gateway uses them
 # when its keys are kept in a token (key_storage "pkcs11").
+#
+# TpmToken (tpm.py) runs a TPM 2.0 in software: swtpm, tpm2-abrmd on a D-Bus
+# session bus, tpm2-pkcs11 with its tpm2_ptool, and tpm2-tools.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends mosquitto openssl softhsm2 pkcs11-provider opensc \
+       swtpm tpm2-tools libtpm2-pkcs11-1 libtpm2-pkcs11-tools libtss2-tcti-swtpm0t64 \
+       tpm2-abrmd libtss2-tcti-tabrmd0 dbus-daemon \
     && rm -rf /var/lib/apt/lists/* \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 

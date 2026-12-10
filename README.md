@@ -26,8 +26,9 @@ This is a hobby project, maintained on a best-effort basis.
     and agrees.
 - **Network faults:** a TCP proxy that refuses, holds or drops connections,
   and counts the bytes a device uses.
-- **PKCS#11 tokens:** a SoftHSM2 token for the device's keys, and checks that
-  a key was generated in the token and can never leave it.
+- **PKCS#11 tokens:** a SoftHSM2 token for the device's keys, or a token on
+  a software TPM, and checks that a key was generated in the token and can
+  never leave it.
 - **Device processes:** start, stop and kill the device; check its
   structured log events; detect crashes.
 - **Directories:** watch the files that a device reads and writes, and act

@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from tiny_test_harness import ExpectationFailed
 from tiny_test_harness.pkcs11 import SoftToken, find_provider, uri_attribute, uri_from_pem, uri_pem
+from tiny_test_harness.tpm import TpmToken
 
 
 def spki_sha256(public_key) -> str:
@@ -47,9 +48,14 @@ activate = 1
     return {**os.environ, **token.env, "OPENSSL_CONF": str(path)}
 
 
-@pytest.fixture
-def token(journal, tmp_path):
-    return SoftToken(journal, tmp_path / "token", label="test")
+@pytest.fixture(params=["softhsm", "tpm"])
+def token(request, journal, tmp_path):
+    """Each test runs with SoftHSM2 and with tpm2-pkcs11 on a software TPM."""
+    if request.param == "softhsm":
+        yield SoftToken(journal, tmp_path / "token", label="test")
+    else:
+        with TpmToken(journal, tmp_path / "token", label="test") as token:
+            yield token
 
 
 def test_uri_pem_round_trip():

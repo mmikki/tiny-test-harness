@@ -143,6 +143,9 @@ class TokenObject:
 class SoftToken(Channel):
     """A SoftHSM2 token in its own directory, for one test."""
 
+    # What the key generation's template adds for this kind of token (tpm.py).
+    _generate_options: dict[str, Any] = {}
+
     def __init__(
         self, journal: Journal, workdir: str | Path, *, label: str = "device", name: str = "token",
         module: str | None = None,
@@ -156,13 +159,7 @@ class SoftToken(Channel):
         self.config_file.write_text(
             f"directories.tokendir = {self.workdir / 'objects'}\nobjectstore.backend = file\nlog.level = ERROR\n"
         )
-        self.pin = secrets.token_hex(8)
-        so_pin = secrets.token_hex(8)
-        journal.add_secret(self.pin, "token PIN")
-        journal.add_secret(so_pin, "token SO PIN")
-        self.pin_file = self.workdir / "pin"
-        self.pin_file.write_text(self.pin)
-        os.chmod(self.pin_file, 0o600)
+        so_pin = self._make_pins()
         result = subprocess.run(
             ["softhsm2-util", "--init-token", "--free", "--label", label,
              "--pin", self.pin, "--so-pin", so_pin],
@@ -174,6 +171,18 @@ class SoftToken(Channel):
             "lifecycle", "token.created", channel=name,
             attributes={"label": label, "module": Path(self.module).name},
         )  # fmt: skip
+
+    def _make_pins(self) -> str:
+        """Choose the user PIN, kept in `pin_file`, and the SO PIN, which is
+        returned. Both are journal secrets."""
+        self.pin = secrets.token_hex(8)
+        so_pin = secrets.token_hex(8)
+        self.journal.add_secret(self.pin, "token PIN")
+        self.journal.add_secret(so_pin, "token SO PIN")
+        self.pin_file = self.workdir / "pin"
+        self.pin_file.write_text(self.pin)
+        os.chmod(self.pin_file, 0o600)
+        return so_pin
 
     @property
     def env(self) -> dict[str, str]:
@@ -210,7 +219,7 @@ class SoftToken(Channel):
             raise ValueError(f"unknown key type {key_type!r}: use one of {', '.join(KEY_TYPES)}")
         found = self._helper(
             "generate", label=object_label, key_type=key_type,
-            id=object_id.hex() if object_id is not None else None,
+            id=object_id.hex() if object_id is not None else None, **self._generate_options,
         )  # fmt: skip
         public_key = serialization.load_der_public_key(bytes.fromhex(found["spki"]))
         self.journal.append(
@@ -406,7 +415,9 @@ def _certificate_attributes(der: bytes) -> dict[str, Any]:
             "size": len(der)}  # fmt: skip
 
 
-def _generate(session: Any, label: str, key_type: str, key_id: str | None) -> dict[str, Any]:
+def _generate(session: Any, label: str, key_type: str, key_id: str | None, decrypt: bool = False) -> dict[str, Any]:
+    """Generate a key pair that signs. With `decrypt`, it can encrypt and
+    decrypt too, which tpm2-pkcs11 requires of every key it generates."""
     import hashlib
 
     from pkcs11 import Attribute, KeyType
@@ -415,6 +426,9 @@ def _generate(session: Any, label: str, key_type: str, key_id: str | None) -> di
     private = {Attribute.TOKEN: True, Attribute.PRIVATE: True, Attribute.SENSITIVE: True,
                Attribute.EXTRACTABLE: False, Attribute.SIGN: True}  # fmt: skip
     public = {Attribute.TOKEN: True, Attribute.VERIFY: True}
+    if decrypt:
+        private |= {Attribute.DECRYPT: True, Attribute.UNWRAP: False}
+        public |= {Attribute.ENCRYPT: True, Attribute.WRAP: False}
     # A placeholder ID, replaced below by the public key's SHA-1 unless one was given.
     first_id = bytes.fromhex(key_id) if key_id is not None else secrets.token_bytes(20)
     if key_type == "RSA-2048":
@@ -490,6 +504,15 @@ def _import(session: Any, key_pem: str, label: str) -> None:
     session.create_object(public)
 
 
+def _protect(session: Any, label: str) -> None:
+    """Make a private key unextractable, which PKCS#11 allows once. A key
+    that tpm2_ptool imports starts extractable."""
+    from pkcs11 import Attribute, ObjectClass
+
+    for key in session.get_objects({Attribute.CLASS: ObjectClass.PRIVATE_KEY, Attribute.LABEL: label}):
+        key[Attribute.EXTRACTABLE] = False
+
+
 def _main() -> None:
     import pkcs11
 
@@ -505,7 +528,12 @@ def _main() -> None:
             _import(session, request["key_pem"], request["label"])
             print("{}")
         elif command == "generate":
-            print(json.dumps(_generate(session, request["label"], request["key_type"], request["id"])))
+            print(json.dumps(_generate(
+                session, request["label"], request["key_type"], request["id"], request.get("decrypt", False)
+            )))  # fmt: skip
+        elif command == "protect":
+            _protect(session, request["label"])
+            print("{}")
         elif command == "write_certificate":
             _write_certificate(session, request["label"], request["der"], request["id"])
             print("{}")
