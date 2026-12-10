@@ -117,7 +117,7 @@ tests are in `tests/sensor_gateway/`.
 | DEV-4 | M | P | A test can run on hardware or a simulated DUT with only a configuration change. A test can declare the capabilities it needs, and is skipped with a reason if the DUT lacks them. | done | A `[dut]` table, named by `--tth-dut` or `TTH_DUT`, chooses a board or a process; the `dut` fixture and the `needs` marker: `test_device.py`. Not yet run on a real board or QEMU. |
 | DEV-5 | M | P | Tests can reset or restart the DUT through a replaceable adapter. Each action is recorded. | done | `Board` and `DutProcess` share the adapter methods, and each action is recorded: `test_device.py`, `test_channels.py`, T17 |
 | DEV-6 | S | P | Adapters can also control power and flash firmware, using existing tools. | done | `Board` runs a configured command for each action, such as probe-rs or uhubctl, and records its output; a tool that fails is a harness error: `test_device.py` |
-| DEV-7 | M | P | Every record from or about a DUT identifies that DUT. The first version needs to support only one DUT per test. | partial | One DUT per test. The run's metadata names the DUT, but records have no DUT field: `test_harness.py` |
+| DEV-7 | M | P | Every record from or about a DUT identifies that DUT. The first version needs to support only one DUT per test. | done | One DUT at a time: `Journal.set_dut()` names it, and every record appended meanwhile carries it as `dut_id`. A DUT built from a `[dut]` file sets it while it is in use: `test_harness.py`, `test_device.py` |
 
 ### 4.2 All channels
 
@@ -269,7 +269,7 @@ much more attention to what tests can verify (EXP-2, EXP-9).
 | ID | Pri | Origin | Requirement | Status | Evidence |
 |---|---|---|---|---|---|
 | REC-1 | M | B, R | Store everything that happens on a configured channel, whether or not a test checks it. This includes every message, connection attempt, TLS handshake, file change and test action. REC-8 to REC-10 define the limits. | done | `test_harness.py`, `test_channels.py`, `test_mqtt_proxy.py` |
-| REC-2 | M | P | Each record has a sequence number unique within its run, a wall-clock time and a monotonic time. Where they apply, it also has a channel, direction, connection, DUT and test. | partial | Sequence number, both times, channel, direction, connection and test: `test_harness.py`. No DUT field (DEV-7). |
+| REC-2 | M | P | Each record has a sequence number unique within its run, a wall-clock time and a monotonic time. Where they apply, it also has a channel, direction, connection, DUT and test. | done | Sequence number, both times, channel, direction, connection, DUT and test: `test_harness.py` |
 | REC-3 | M | P | Also store lifecycle events and expectation results. Each result refers to the records it relied on. | done | `test_checks.py`, `test_harness.py` |
 | REC-4 | M | P | Store what is needed to interpret a run: the firmware, harness and test versions, the log contract version if used, and the configuration without secrets. Unknown values are stored as unknown. | partial | Label, DUT and its version, injected bugs, branch, commit and host: `test_harness.py` (`test_run_metadata_is_stored_and_merged`). The configuration isn't stored. |
 | REC-5 | M | B | SQLite is the default database and needs no separate server. | done | `test_harness.py` |

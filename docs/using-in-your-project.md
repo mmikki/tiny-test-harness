@@ -345,6 +345,10 @@ commands, and a process can always `reset` and `power` (a kill, then a
 start). A test that needs a capability the DUT lacks is skipped, with the
 reason, and so is a test that uses `dut` when no file is given.
 
+While the DUT is in use, every record names it as `dut_id`: the file's
+`id`, such as the device's serial number, or else its `name`. A suite that
+starts its device itself names it with `journal.set_dut("SN-0001")`.
+
 Each action is recorded with its command, duration and output. A tool that
 fails, or that runs longer than `timeout` (120 s by default), is a harness
 error: the bench failed, so the test proves nothing.

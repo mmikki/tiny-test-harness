@@ -251,7 +251,8 @@ def test_a_board_configuration(journal, tmp_path):
     assert dut_capabilities(config) == {"ethernet", "reset", "power"}
     with load_dut(journal, config) as dut:
         assert isinstance(dut.adapter, Board)
-        assert dut.name == "nucleo"
+        assert dut.name == dut.id == "nucleo"
+        assert journal.dut_id == "nucleo"
         assert dut.capabilities == {"ethernet", "reset", "power"}
         assert dut.reset().body.strip() == b"stlink"  # relative to the file's folder, with its env
         dut.power_off()
@@ -261,6 +262,7 @@ def test_a_board_configuration(journal, tmp_path):
         with pytest.raises(HarnessError, match="no flash command"):
             dut.flash("fw.elf")
     dut.close()  # a second close does nothing
+    assert journal.dut_id is None
 
 
 UART_DUT = """\
@@ -272,6 +274,25 @@ print("qemu: a line on stderr that is not the log", file=sys.stderr, flush=True)
 connection.sendall(json.dumps({"event": "boot", "board": sys.argv[2]}).encode() + b"\\r\\n")
 connection.recv(1)
 """
+
+
+def test_records_name_the_configured_dut_until_it_is_closed(journal):
+    config = {"kind": "board", "id": "SN-0001", "commands": {"reset": ["true"]}}
+    with load_dut(journal, config) as dut:
+        done = dut.reset()
+        with pytest.raises(HarnessError, match="one DUT at a time"):
+            load_dut(journal, {"kind": "board", "id": "SN-0002"})
+    after = journal.append("lifecycle", "test.note")
+    assert done.dut_id == "SN-0001" and journal.records()[done.related_to - 1].dut_id == "SN-0001"
+    assert after.dut_id is None and journal.dut_id is None
+
+
+def test_an_adapter_without_a_journal_is_refused():
+    class Bare:
+        name = "bare"
+
+    with pytest.raises(HarnessError, match="an adapter needs a journal"):
+        Dut(Bare())  # type: ignore[arg-type]
 
 
 def free_port() -> int:

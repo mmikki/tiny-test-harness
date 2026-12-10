@@ -94,7 +94,7 @@ Certificate generation is a shared service for the MQTT and HTTP channels.
 | Field | Purpose |
 |---|---|
 | `run_id`, `seq` | Identify the record and its position in the journal. |
-| `test_id`, `dut_id` | The test and DUT it belongs to, if any. |
+| `test_id`, `dut_id` | The test and DUT it belongs to, if any. Built: `dut_id` is the DUT that `Journal.set_dut()` named when the record was made, one at a time (DEV-7). |
 | `channel`, `connection_id` | Where it was observed, if applicable. |
 | `kind` | `message`, `lifecycle` or `result`. |
 | `type` | The specific type, such as `mqtt.publish`, `http.request`, `log.event` or `tls.handshake`. |

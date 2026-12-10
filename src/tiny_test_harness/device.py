@@ -226,7 +226,20 @@ class Dut:
     adapter: Adapter
     serial: SerialLog | None = None
     open_timeout: float = OPEN_TIMEOUT
+    id: str | None = None
+    """What records name the DUT by (Journal.set_dut): set from when the
+    DUT is built until it is closed. None: the adapter's name."""
     _closed: bool = field(default=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self.id = self.id or self.adapter.name
+        self._journal().set_dut(self.id)
+
+    def _journal(self) -> Journal:
+        journal = getattr(self.adapter, "journal", None)
+        if not isinstance(journal, Journal):
+            raise HarnessError(f"{self.adapter.name}: an adapter needs a journal")
+        return journal
 
     def __enter__(self) -> Dut:
         return self
@@ -297,6 +310,7 @@ class Dut:
                 part.close()
             except (ExpectationFailed, HarnessError) as error:
                 problems.append(error)
+        self._journal().set_dut(None)
         if problems:
             raise problems[0]
 
@@ -336,7 +350,8 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
 
         [dut]
         kind = "board"                    # or "process"
-        name = "nucleo"                   # optional
+        name = "nucleo"                   # optional: its channel's name
+        id = "SN-0001"                    # optional: names it in records (default: name)
         capabilities = ["ethernet"]       # what the adapter can't know
 
         [dut.commands]                    # board: one command per action
@@ -381,4 +396,5 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
             baudrate=int(serial_config.get("baudrate", 115200)),
             log_contract=contract,
         )
-    return Dut(adapter, serial, open_timeout=float(config.get("open_timeout", OPEN_TIMEOUT)))
+    dut_id = str(config["id"]) if "id" in config else None
+    return Dut(adapter, serial, open_timeout=float(config.get("open_timeout", OPEN_TIMEOUT)), id=dut_id)

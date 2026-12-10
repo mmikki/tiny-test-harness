@@ -213,8 +213,8 @@ def test_upgrades_a_version_1_database(db_path):
     Journal(db_path).close()
 
     db = sqlite3.connect(db_path)
-    assert db.execute("PRAGMA user_version").fetchone() == (3,)
-    assert db.execute("SELECT run_id, type FROM records").fetchall() == [("old", "x")]
+    assert db.execute("PRAGMA user_version").fetchone() == (4,)
+    assert db.execute("SELECT run_id, type, dut_id FROM records").fetchall() == [("old", "x", None)]
     assert db.execute("SELECT count(*) FROM tests").fetchone() == (0,)
     # Runs from before metadata get an empty description.
     assert db.execute("SELECT metadata FROM runs WHERE run_id = 'old'").fetchone() == ("{}",)
@@ -230,6 +230,26 @@ def test_run_metadata_is_stored_and_merged(db_path):
     with sqlite3.connect(db_path) as db:
         stored = json.loads(db.execute("SELECT metadata FROM runs").fetchone()[0])
     assert stored == {"label": "no bug", "dut_version": "1.0.1", "note": "uses [removed: token]"}
+
+
+def test_records_name_the_dut_while_one_is_set(db_path):
+    journal = Journal(db_path)
+    before = journal.append("lifecycle", "broker.started")
+    journal.set_dut("SN-0001")
+    during = journal.append("message", "mqtt.publish")
+    own = journal.append("message", "other.note", dut_id="SN-0002")  # a record may name its own
+    journal.set_dut("SN-0001")  # the same DUT again is fine
+    with pytest.raises(HarnessError, match="one DUT at a time, not also 'SN-0003'"):
+        journal.set_dut("SN-0003")
+    journal.set_dut(None)
+    after = journal.append("lifecycle", "broker.stopped")
+    journal.close()
+
+    assert (before.dut_id, during.dut_id, own.dut_id, after.dut_id) == (None, "SN-0001", "SN-0002", None)
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT type, dut_id FROM records ORDER BY seq").fetchall() == [
+            ("broker.started", None), ("mqtt.publish", "SN-0001"), ("other.note", "SN-0002"), ("broker.stopped", None),
+        ]  # fmt: skip
 
 
 def test_rejects_unknown_schema_version(db_path):
