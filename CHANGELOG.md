@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+A device's TPM 2.0 key store, in CI: a PKCS#11 token on a software TPM.
+
 ### Added
 
 - **A token on a software TPM.** `tiny_test_harness.tpm.TpmToken` is a
@@ -206,7 +210,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.3.0...v0.4.0
