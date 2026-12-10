@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Records name their DUT (DEV-7).** `journal.set_dut("SN-0001")` names
+  the DUT that the following records are from or about, and each record
+  carries it as `dut_id`, in a new column (schema version 4; older
+  databases are upgraded when opened). A DUT built from a `[dut]` file,
+  such as the `dut` fixture's, sets it until it is closed, by its `id`,
+  or else its name. One DUT at a time: naming a second is a harness error.
+
 ## [0.7.0] - 2026-12-10
 
 A device's TPM 2.0 key store, in CI: a PKCS#11 token on a software TPM.

@@ -62,6 +62,10 @@ CREATE TABLE tests (
 -- What a run tested: label, DUT version, commit, host... (JSON object)
 ALTER TABLE runs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
 """,
+    4: """
+-- The DUT a record is from or about (DEV-7). NULL: none was set.
+ALTER TABLE records ADD COLUMN dut_id TEXT;
+""",
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
 OUTCOMES = ("passed", "failed", "error", "skipped")
@@ -90,12 +94,14 @@ class Record:
     attributes: dict[str, Any] = field(default_factory=dict)
     body: bytes | None = None
     related_to: int | None = None
+    dut_id: str | None = None
 
 
 class Journal:
     def __init__(self, path: str | Path):
         self.run_id = uuid.uuid4().hex[:12]
         self.test_id: str | None = None
+        self.dut_id: str | None = None
         self._records: list[Record] = []
         self._changed = threading.Condition()
         self._error: BaseException | None = None
@@ -176,14 +182,16 @@ class Journal:
                 wall_time=wall_time,
                 mono_time=mono_time,
                 test_id=self.test_id,
+                dut_id=fields.pop("dut_id", self.dut_id),
                 **fields,
             )
             self._execute(
-                "INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO records (run_id, seq, test_id, channel, connection_id, kind, type, direction,"
+                " wall_time, mono_time, attributes, body, related_to, dut_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     self.run_id, r.seq, r.test_id, r.channel, r.connection_id,
                     r.kind, r.type, r.direction, r.wall_time, r.mono_time,
-                    json.dumps(r.attributes), r.body, r.related_to,
+                    json.dumps(r.attributes), r.body, r.related_to, r.dut_id,
                 ),
             )  # fmt: skip
             self._records.append(r)
@@ -219,6 +227,19 @@ class Journal:
     def section(self, title: str) -> Record:
         """Mark the start of a named part of a test, for reports to show."""
         return self.append("lifecycle", "test.section", attributes={"title": title})
+
+    def set_dut(self, dut_id: str | None) -> None:
+        """Name the DUT that the following records are from or about, such
+        as its serial number, until it is set to None (DEV-7). Every record
+        appended meanwhile carries it as `dut_id`, unless it names its own.
+
+        One DUT at a time: naming another while one is set is a HarnessError.
+        DUT adapters that the configuration builds set it themselves
+        (device.py)."""
+        with self._changed:
+            if dut_id is not None and self.dut_id is not None and dut_id != self.dut_id:
+                raise HarnessError(f"the DUT is already {self.dut_id!r}: one DUT at a time, not also {dut_id!r}")
+            self.dut_id = dut_id
 
     def start_test(self, test_id: str) -> None:
         """Store that a test started, and link the following records to it."""
