@@ -142,7 +142,8 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.7.0** | A device's TPM 2.0 key store, in CI: `TpmToken`, a PKCS#11 token on a software TPM (swtpm, tpm2-abrmd and tpm2-pkcs11), with every `SoftToken` method, for the lean-c-iot-client's Raspberry Pi. Released 2026-12-10. |
 | **0.8.0** | Records name their DUT (DEV-7, REC-2): `Journal.set_dut()`, and a DUT from a `[dut]` file names itself while in use. Released 2026-12-10. |
 | **0.9.0** | A decoder named in the `[dut]` file (LOG-8), so a board whose firmware writes a compact log is read on its serial port directly, for the lean-c-iot-client's NUCLEO-C5A3ZG. Released 2026-12-11. |
-| **0.10.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.10.0** | MQTT 5 message properties in client mode (MQTT-14): `MqttClient.publish()` sends content type, payload format, message expiry and user properties, and every message records the ones it has, for the lean-c-iot-client's forwarder (its FWD-13). Released 2026-12-12. |
+| **0.11.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
