@@ -22,7 +22,7 @@ from tiny_test_harness import (
     load_dut,
     read_dut_config,
 )
-from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities
+from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities, load_decoder
 
 PY = sys.executable
 
@@ -375,6 +375,85 @@ def test_a_process_needs_a_command_and_a_missing_file_is_reported(journal, tmp_p
         load_dut(journal, {"kind": "process"})
     with pytest.raises(HarnessError, match="could not read"):
         read_dut_config(tmp_path / "missing.toml")
+
+
+# --- A decoder named in the table (LOG-8) ----------------------------------------
+
+COMPACT = """\
+def decode(line):
+    # "~I conn.state 3": a firmware's compact log
+    if not line.startswith(b"~I "):
+        return None
+    name, *values = line[3:].decode().split()
+    return {"event": name, "values": [int(v) for v in values]}
+"""
+
+COMPACT_UART = """\
+import socket, sys
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+connection, _ = server.accept()
+connection.sendall(b"boot banner\\r\\n~I conn.state 3\\r\\n")
+connection.recv(1)
+"""
+
+
+def test_a_decoder_named_in_the_table_reads_a_boards_serial_log(journal, tmp_path):
+    """A board's compact log, decoded on its serial port: the decoder's file
+    is read from the table's folder."""
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "log.py").write_text(COMPACT)
+    (tmp_path / "uart_dut.py").write_text(COMPACT_UART)
+    port = free_port()
+    path = write_config(
+        tmp_path,
+        f"""
+        [dut]
+        kind = "process"
+        command = ["{PY}", "uart_dut.py", "{port}"]
+        decoder = "tools/log.py:decode"
+        log_contract = false
+
+        [dut.serial]
+        port = "socket://127.0.0.1:{port}"
+        """,
+    )
+    with load_dut(journal, read_dut_config(path)) as dut:
+        dut.start()
+        assert dut.log.wait_for_log("conn.state")["values"] == [3]
+        assert dut.log.wait_for_line("banner").attributes["line"] == "boot banner"
+        dut.stop()
+
+
+def test_a_decoder_reads_a_process_log_and_can_be_a_module(journal, tmp_path):
+    code = "import sys; print('~I boot 1', file=sys.stderr, flush=True); sys.stdin.read()"
+    (tmp_path / "log.py").write_text(COMPACT)
+    config = {"kind": "process", "command": [PY, "-c", code], "decoder": "log.py:decode", "base": str(tmp_path)}
+    with load_dut(journal, config) as dut:
+        dut.start()
+        assert dut.log.wait_for_log("boot")["values"] == [1]
+        dut.stop()
+    assert load_decoder("tiny_test_harness.logs:json_event")(b'{"event": "boot"}') == {"event": "boot"}
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("log.py", "expected 'file.py:function'"),
+        ("log.py:", "expected 'file.py:function'"),
+        ("missing.py:decode", "could not load missing.py"),
+        ("broken.py:decode", "could not load broken.py"),
+        ("no_such_module_here:decode", "could not load no_such_module_here"),
+        ("log.py:encode", "log.py has no function encode"),
+        ("log.py:VALUE", "log.py has no function VALUE"),
+    ],
+)
+def test_a_decoder_that_cant_be_loaded_is_a_harness_error(journal, tmp_path, spec, message):
+    (tmp_path / "log.py").write_text(COMPACT + "VALUE = 3\n")
+    (tmp_path / "broken.py").write_text("def decode(:\n")
+    config = {"kind": "board", "decoder": spec, "base": str(tmp_path)}
+    with pytest.raises(HarnessError, match=message):
+        load_dut(journal, config)
+    assert journal.dut_id is None
 
 
 PLUGIN_TESTS = """

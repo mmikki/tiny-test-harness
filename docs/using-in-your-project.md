@@ -345,6 +345,33 @@ commands, and a process can always `reset` and `power` (a kill, then a
 start). A test that needs a capability the DUT lacks is skipped, with the
 reason, and so is a test that uses `dut` when no file is given.
 
+**A log that isn't JSON,** such as a compact form that firmware writes to
+save space, is read by a decoder the file names: a function that takes one
+line, without its line ending, and returns the event as a dict, or None
+for a line that isn't one. It reads whichever channel carries the log, the
+serial port or the process's stderr:
+
+```toml
+[dut]
+kind = "board"
+decoder = "tools/log_decode.py:decode"   # or "package.module:decode"
+log_contract = false                     # the board's own lines aren't events
+
+[dut.serial]
+port = "/dev/ttyACM0"
+```
+
+```python
+# tools/log_decode.py: "~I conn.state 3" becomes an event
+def decode(line: bytes) -> dict | None:
+    if not line.startswith(b"~I "):
+        return None
+    name, *values = line[3:].decode().split()
+    return {"event": name, "values": [int(v) for v in values]}
+```
+
+A decoder that can't be loaded is a harness error when the DUT is built.
+
 While the DUT is in use, every record names it as `dut_id`: the file's
 `id`, such as the device's serial number, or else its `name`. A suite that
 starts its device itself names it with `journal.set_dut("SN-0001")`.

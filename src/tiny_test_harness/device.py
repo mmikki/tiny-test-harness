@@ -30,10 +30,17 @@ Capabilities are what the configuration declares, plus what the adapter can
 do: `flash`, `reset` and `power` for a board with those commands, and
 `reset` and `power` for a process, with `flash` if its command has
 `{firmware}` or it has `load` arguments.
+
+A log that isn't JSON, such as a compact form that the firmware writes to
+save space, is read by a decoder that the table names, `decoder =
+"tools/log.py:decode"` or `"package.module:decode"` (LOG-8). It decodes
+whichever channel carries the log.
 """
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import os
 import subprocess
 import time
@@ -45,7 +52,7 @@ from typing import Any, NoReturn, Protocol, runtime_checkable
 
 from .channel import Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .logs import LogChannel
+from .logs import Decoder, LogChannel
 from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
@@ -345,6 +352,33 @@ def dut_capabilities(config: Mapping[str, Any]) -> frozenset[str]:
     return declared | derived | ({"serial"} if "serial" in config else set())
 
 
+def load_decoder(spec: str, base: str | Path = ".") -> Decoder:
+    """The decoder a `[dut]` table names (LOG-8): `"file.py:function"`, with
+    the file read from `base`, the table's folder, or
+    `"package.module:function"`, imported. The function takes one log line,
+    without its line ending, and returns an event or None (logs.Decoder).
+    A name that doesn't lead to a function raises HarnessError."""
+    where, _, name = str(spec).rpartition(":")
+    if not where or not name:
+        raise HarnessError(f"decoder {spec!r}: expected 'file.py:function' or 'module:function'")
+    try:
+        if where.endswith(".py"):
+            path = Path(base, where)
+            module_spec = importlib.util.spec_from_file_location(path.stem, path)
+            if module_spec is None or module_spec.loader is None:
+                raise ImportError(f"{path} is not a Python file")
+            module = importlib.util.module_from_spec(module_spec)
+            module_spec.loader.exec_module(module)
+        else:
+            module = importlib.import_module(where)
+    except (ImportError, OSError, SyntaxError) as error:
+        raise HarnessError(f"decoder {spec!r}: could not load {where}: {error}") from error
+    function = getattr(module, name, None)
+    if not callable(function):
+        raise HarnessError(f"decoder {spec!r}: {where} has no function {name}")
+    return function
+
+
 def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
     """Build the DUT that a `[dut]` table describes. Nothing starts yet.
 
@@ -365,13 +399,15 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
     A process has `command` instead of `commands`, and optional `env` and
     `load` (process.py: flashing a process). With
     `[dut.serial]`, its stderr is not read as a log. `log_contract` (default
-    true) applies to whichever channel carries the log.
+    true) and `decoder` (`load_decoder`) apply to whichever channel carries
+    the log.
     """
     dut_capabilities(config)  # checks the kind
     base = Path(config.get("base", "."))
     name = config.get("name", "dut")
     declared = config.get("capabilities", ())
     contract = bool(config.get("log_contract", True))
+    decoder = load_decoder(config["decoder"], base) if "decoder" in config else None
     serial_config = config.get("serial")
     env = {str(k): str(v) for k, v in config.get("env", {}).items()}
     adapter: Adapter
@@ -386,6 +422,7 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
         adapter = DutProcess(
             journal, config["command"], name=name, env=env, cwd=base,
             log_contract=contract and serial_config is None, capabilities=declared, load=config.get("load", ()),
+            decoder=decoder if serial_config is None else None,
         )  # fmt: skip
     serial = None
     if serial_config is not None:
@@ -395,6 +432,7 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
             name=serial_config.get("name", "serial"),
             baudrate=int(serial_config.get("baudrate", 115200)),
             log_contract=contract,
+            decoder=decoder,
         )
     dut_id = str(config["id"]) if "id" in config else None
     return Dut(adapter, serial, open_timeout=float(config.get("open_timeout", OPEN_TIMEOUT)), id=dut_id)

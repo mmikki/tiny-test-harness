@@ -8,6 +8,16 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **A decoder named in the `[dut]` file (LOG-8).** `decoder =
+  "tools/log_decode.py:decode"`, with the file read from the table's
+  folder, or `"package.module:decode"`, names the function that decodes
+  the DUT's log, on whichever channel carries it: the serial port or a
+  process's stderr. So a board whose firmware writes a compact log can be
+  a `board` DUT, with its serial port read directly. A decoder that can't
+  be loaded is a harness error when the DUT is built.
+
 ## [0.8.0] - 2026-12-10
 
 Every record from or about the device under test names it.
