@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-12
+
+Tests can send and check MQTT 5 message properties.
+
 ### Added
 
 - **MQTT 5 message properties in client mode (MQTT-14).**
@@ -248,7 +252,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.6.0...v0.7.0
