@@ -2,7 +2,7 @@
 
 Status: reviewed. The project owner accepted every requirement on
 2026-12-06 (decision D-4 in `docs/history/productization.md`). The *Status* and
-*Evidence* columns show what the latest release, 0.8.0, meets. Since the review, the owner
+*Evidence* columns show what the latest release, 0.9.0, meets. Since the review, the owner
 changed REC-10 on 2026-12-06: bodies over 1 MiB are shortened by default.
 
 See [architecture.md](architecture.md) for how the harness is designed.
@@ -94,7 +94,7 @@ The owner accepted every requirement and priority in the review of
 2026-12-06, whatever its origin. IDs are permanent. If a requirement is
 dropped, its ID is not reused.
 
-**Status**, for release 0.8.0
+**Status**, for release 0.9.0
 
 - **done**: implemented, with the evidence given.
 - **partial**: some of it is implemented. The cell says what is missing.
