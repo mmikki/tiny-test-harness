@@ -338,6 +338,7 @@ harness's own MQTT client.
 status = mqtt.wait_for_publish(topic="devices/42/status")
 assert status.json() == {"state": "ready"}
 mqtt.publish("devices/42/commands", {"cmd": "report"}, qos=1)
+mqtt.publish("devices/42/commands", b"\x01", content_type="application/x-cbor", message_expiry=30)
 ```
 
 Client mode cannot see the DUT's CONNECT packet, so its client ID, will and

@@ -239,6 +239,27 @@ class Publish:
     def payload(self) -> bytes:
         return self.record.body or b""
 
+    @property
+    def content_type(self) -> str | None:
+        """The MQTT 5 content type, or None if the message has none."""
+        return self.record.attributes.get("content_type")
+
+    @property
+    def payload_format(self) -> int | None:
+        """The MQTT 5 payload format indicator (0 bytes, 1 UTF-8), or None."""
+        return self.record.attributes.get("payload_format")
+
+    @property
+    def message_expiry(self) -> int | None:
+        """The seconds left of the message's expiry interval when the broker
+        sent it, or None if the message does not expire."""
+        return self.record.attributes.get("message_expiry")
+
+    @property
+    def user_properties(self) -> list[tuple[str, str]]:
+        """The MQTT 5 user properties, in order. Empty if there are none."""
+        return [tuple(pair) for pair in self.record.attributes.get("user_properties", [])]
+
     def json(self) -> Any:
         try:
             return json.loads(self.payload)
@@ -306,8 +327,22 @@ class MqttClient(Channel):
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def publish(self, topic: str, payload: bytes | str | Any, *, qos: int = 1, retain: bool = False) -> Record:
+    def publish(
+        self,
+        topic: str,
+        payload: bytes | str | Any,
+        *,
+        qos: int = 1,
+        retain: bool = False,
+        content_type: str | None = None,
+        payload_format: int | None = None,
+        message_expiry: int | None = None,
+        user_properties: Sequence[tuple[str, str]] = (),
+    ) -> Record:
         """Publish a message, and wait until the broker has it.
+
+        The MQTT 5 properties are sent only when given, and are recorded in
+        the same attributes as a received message's.
 
         The message is recorded when it is handed to the MQTT library, before
         it is written to the socket. Waiting for the broker happens after the
@@ -319,17 +354,30 @@ class MqttClient(Channel):
             data = payload
         else:
             data = json.dumps(payload).encode()
+        recorded = _properties(content_type, payload_format, message_expiry, user_properties)
+        attributes: dict[str, Any] = {"topic": topic, "qos": qos, "retain": retain, **recorded}
+        properties = None
+        if recorded:
+            properties = Properties(PacketTypes.PUBLISH)
+            if content_type is not None:
+                properties.ContentType = content_type
+            if payload_format is not None:
+                properties.PayloadFormatIndicator = payload_format
+            if message_expiry is not None:
+                properties.MessageExpiryInterval = message_expiry
+            if user_properties:
+                properties.UserProperty = [tuple(pair) for pair in user_properties]
         sent: list[paho.MQTTMessageInfo] = []
 
         def send() -> None:
-            info = self._client.publish(topic, data, qos=qos, retain=retain)
+            info = self._client.publish(topic, data, qos=qos, retain=retain, properties=properties)
             if info.rc != paho.MQTT_ERR_SUCCESS:
                 raise HarnessError(f"{self.name} could not publish: {paho.error_string(info.rc)}")
             sent.append(info)
 
         record = self.journal.append_after(
             send, "message", "mqtt.publish", channel=self.name, direction="outbound",
-            attributes={"topic": topic, "qos": qos, "retain": retain}, body=data,
+            attributes=attributes, body=data,
         )  # fmt: skip
         # send() accepted only a queued message, so waiting cannot raise.
         info = sent[0]
@@ -397,11 +445,15 @@ class MqttClient(Channel):
         self._subscribed.set()
 
     def _on_message(self, client, userdata, message: paho.MQTTMessage) -> None:
+        attributes: dict[str, Any] = {"topic": message.topic, "qos": message.qos, "retain": bool(message.retain)}
+        props = getattr(message, "properties", None)
+        attributes.update(_properties(
+            getattr(props, "ContentType", None), getattr(props, "PayloadFormatIndicator", None),
+            getattr(props, "MessageExpiryInterval", None), getattr(props, "UserProperty", None) or (),
+        ))  # fmt: skip
         self.journal.append(
             "message", "mqtt.publish", channel=self.name, direction="inbound",
-            attributes={"topic": message.topic, "qos": message.qos,
-                        "retain": bool(message.retain)},
-            body=message.payload,
+            attributes=attributes, body=message.payload,
         )  # fmt: skip
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties) -> None:
@@ -409,6 +461,25 @@ class MqttClient(Channel):
             "lifecycle", "mqtt.disconnected", channel=self.name,
             attributes={"reason": str(reason_code)},
         )  # fmt: skip
+
+
+def _properties(
+    content_type: str | None,
+    payload_format: int | None,
+    message_expiry: int | None,
+    user_properties: Sequence[tuple[str, str]],
+) -> dict[str, Any]:
+    """The attributes that record a message's MQTT 5 properties: only those it has."""
+    found: dict[str, Any] = {}
+    if content_type is not None:
+        found["content_type"] = content_type
+    if payload_format is not None:
+        found["payload_format"] = payload_format
+    if message_expiry is not None:
+        found["message_expiry"] = message_expiry
+    if user_properties:
+        found["user_properties"] = [list(pair) for pair in user_properties]
+    return found
 
 
 def _on_topic(topic_filter: str) -> Callable[[Record], bool]:
