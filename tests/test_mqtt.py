@@ -223,3 +223,29 @@ def test_a_failing_client_callback_fails_the_run(tmp_path):
     with pytest.raises(HarnessError, match="ZeroDivisionError"):
         own.check()
     own.close()
+
+
+def test_mqtt5_properties_are_sent_and_recorded_both_ways(broker, ca):
+    with MqttClient(broker.journal, "localhost", broker.port, name="cloud", subscribe=["devices/#"],
+                    ssl_context=client_context(ca, "cloud")) as cloud, \
+         MqttClient(broker.journal, "localhost", broker.port, name="device", subscribe=["none"],
+                    ssl_context=client_context(ca, "device")) as device:  # fmt: skip
+        sent = device.publish(
+            "devices/1/props",
+            {"t": 1},
+            content_type="application/json",
+            payload_format=1,
+            message_expiry=60,
+            user_properties=[("k", "v"), ("k", "w")],
+        )
+        device.publish("devices/1/plain", "x")
+        assert sent.attributes["content_type"] == "application/json"
+        assert sent.attributes["user_properties"] == [["k", "v"], ["k", "w"]]
+        message = cloud.wait_for_publish("devices/1/props")
+        assert (message.content_type, message.payload_format) == ("application/json", 1)
+        assert 0 < message.message_expiry <= 60  # the broker counts down the time it held the message
+        assert message.user_properties == [("k", "v"), ("k", "w")]
+        plain = cloud.wait_for_publish("devices/1/plain")
+        assert (plain.content_type, plain.payload_format, plain.message_expiry, plain.user_properties) == (
+            None, None, None, [])  # fmt: skip
+        assert "content_type" not in plain.record.attributes

@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **MQTT 5 message properties in client mode (MQTT-14).**
+  `MqttClient.publish()` takes `content_type`, `payload_format`,
+  `message_expiry` and `user_properties`, and a received `Publish` has
+  the same names as properties (`None`, or an empty list, when the
+  message has none). Both directions record them in the record's
+  attributes, only when present, so records of messages without them are
+  unchanged. A received message's `message_expiry` is what the broker had
+  left when it sent the message.
+
 ## [0.9.0] - 2026-12-11
 
 A board whose firmware writes a compact log can be read directly.
