@@ -163,6 +163,38 @@ def test_failures_on_either_side_are_recorded(journal, ca, sink):
         assert closed.attributes["closed_by"] == "client"
 
 
+def test_a_failed_write_still_passes_on_what_the_client_sent(journal, sink):
+    """The client sends its last packet and closes while an answer is on
+    its way to it. Writing the answer fails, but the packets the client
+    sent, still unread in the proxy, reach the server all the same: a proxy
+    that closed at once lost a device's DISCONNECT, and the broker
+    published its will. The failing write is made to come first."""
+    from tiny_test_harness.mqtt_proxy import _Link
+
+    disconnect = encode(Packet("DISCONNECT", {"reason_code": 0}), V5)
+    client, proxy_client = socket.socketpair()
+    server, proxy_server = socket.socketpair()
+    with MqttProxy(journal, "127.0.0.1", sink.port, name="last") as proxy, server:
+        link = _Link("last-1", proxy_client)
+        link.server = proxy_server
+        for sock in (proxy_client, proxy_server):
+            sock.setblocking(False)
+        client.sendall(CONNECT + disconnect)
+        client.close()
+        link.out["to_client"] += b"an answer"
+        proxy._flush(link)  # the write to the client fails before its packets are read
+        assert not link.closed
+        proxy._loop(link)  # then they are read, passed on, and the end closes the connection
+        server.settimeout(5)
+        received = bytearray()
+        while data := server.recv(4096):
+            received += data
+        assert bytes(received) == CONNECT + disconnect
+        assert [p.type for p in proxy.packets(sender="client")] == ["CONNECT", "DISCONNECT"]
+        closed = journal.wait(lambda r: r.type == "tcp.closed" and r.channel == "last", after=0, timeout=5)
+        assert closed.attributes["closed_by"] == "client"
+
+
 def test_a_connection_that_cannot_be_recorded_fails_the_run(tmp_path, sink, monkeypatch):
     own = Journal(tmp_path / "own.db")
     original = own.append

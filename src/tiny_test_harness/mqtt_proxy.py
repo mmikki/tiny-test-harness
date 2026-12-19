@@ -205,6 +205,7 @@ class _Link:
         self.out = {d: bytearray() for d in SENDERS}
         self.inflight: dict[str, bytes | None] = {d: None for d in SENDERS}
         self.eof: set[str] = set()
+        self.write_failed: set[str] = set()  # directions whose receiver had gone
         self.held: list[Intercepted] = []  # packets held on this connection
         self.closed = False
         self.counts = {d: 0 for d in SENDERS}
@@ -479,7 +480,8 @@ class MqttProxy(Channel):
             return
         for direction in SENDERS:
             sock = link.writer(direction)
-            want = selectors.EVENT_READ | (selectors.EVENT_WRITE if link.out[direction] else 0)
+            writing = link.out[direction] and direction not in link.write_failed
+            want = selectors.EVENT_READ | (selectors.EVENT_WRITE if writing else 0)
             reader_direction = "to_server" if sock is link.client else "to_client"
             selector.modify(sock, want, reader_direction)
         # MQTT never half-closes, so when one side closes, whatever could be
@@ -566,6 +568,9 @@ class MqttProxy(Channel):
         for direction in SENDERS:
             out = link.out[direction]
             sock = link.writer(direction)
+            if direction in link.write_failed:
+                out.clear()  # its receiver has gone
+                continue
             while out and not link.closed:
                 # After a TLS "want write", OpenSSL needs the same data again.
                 chunk = link.inflight[direction] or bytes(out[:CHUNK])
@@ -575,8 +580,14 @@ class MqttProxy(Channel):
                     link.inflight[direction] = chunk
                     return
                 except OSError:
-                    self._close(link, SENDERS[{"to_server": "to_client", "to_client": "to_server"}[direction]])
-                    return
+                    # The receiver has gone, but what it sent before may
+                    # still be unread, such as a client's last packet sent
+                    # as the server was still answering it: the reading
+                    # side passes it on, then sees the end and closes.
+                    link.write_failed.add(direction)
+                    link.inflight[direction] = None
+                    out.clear()
+                    break
                 link.inflight[direction] = None
                 del out[:sent]
 
