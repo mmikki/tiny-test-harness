@@ -238,6 +238,30 @@ def test_dropping_a_held_connection_discards_the_held_bytes(journal, echo_port):
         assert proxy.traffic().sent == 0
 
 
+def test_a_failed_write_still_passes_on_what_the_other_side_sent(journal):
+    """A client sends its last bytes and closes while the server is still
+    answering. Writing the answer to the client fails, but the client's
+    bytes, still unread in the proxy, reach the server all the same: a
+    proxy that closed at once lost a device's MQTT DISCONNECT, and the
+    broker published its will. The race is made certain by running the two
+    directions one after the other, the failing write first."""
+    from tiny_test_harness.tcp_proxy import _Link
+
+    client, proxy_client = socket.socketpair()
+    server, proxy_server = socket.socketpair()
+    with TcpProxy(journal, "127.0.0.1", free_port(), name="link") as proxy, server:
+        link = _Link("link-last", proxy_client, proxy_server)
+        client.sendall(b"DISCONNECT")
+        client.close()
+        server.sendall(b"SUBACK")
+        proxy._pump(link, proxy_server, proxy_client, "to_client")  # the answer: its write fails
+        assert not link.closed
+        proxy._pump(link, proxy_client, proxy_server, "to_server")  # the client's last bytes
+        server.settimeout(5)
+        assert server.recv(100) == b"DISCONNECT"
+        assert link.closed
+
+
 @pytest.mark.parametrize("record_type", ["tcp.connected", "tcp.closed"])
 def test_a_proxy_record_that_cannot_be_stored_fails_the_run(own, monkeypatch, echo_port, record_type):
     fail_on(own, record_type, monkeypatch)

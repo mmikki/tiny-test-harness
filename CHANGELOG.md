@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- **The proxies lost a client's last bytes** when the server was still
+  sending to the client as it closed. Writing to the client failed, and
+  `TcpProxy` and `MqttProxy` closed both sides at once, dropping what the
+  client had sent but the proxy hadn't yet read, such as an MQTT
+  DISCONNECT: the broker then published the client's will. A failed write
+  now ends only its own direction; the other direction passes on what it
+  still has, and closes the connection when it reaches the end. Found by
+  lean-c-iot-client's system tests, which failed now and then in CI.
+
 ## [0.10.0] - 2026-12-12
 
 Tests can send and check MQTT 5 message properties.

@@ -41,6 +41,7 @@ class _Link:
         self.closed = False
         self.sent = {"to_client": 0, "to_server": 0}
         self.finished: set[str] = set()  # directions that ended in an orderly way
+        self.write_failed: set[str] = set()  # directions whose receiver had gone
         self.hellos = {
             "to_server": HelloReader(parse_client_hello),
             "to_client": HelloReader(parse_server_hello),
@@ -242,12 +243,20 @@ class TcpProxy(Channel):
             self.journal.fail(error)
 
     def _pump(self, link: _Link, source: socket.socket, target: socket.socket, direction: str) -> None:
-        """Forward one direction. An orderly close is passed on; an error
-        closes the whole connection."""
+        """Forward one direction. An orderly close is passed on, and a reset
+        or other read error closes the whole connection. A failed write
+        ends only this direction: the other side has closed, but what it
+        sent before is still to be read and passed on by the other
+        direction, which then closes the connection. Closing at once would
+        drop it, such as a client's last packet sent as the server was
+        still answering it."""
         orderly = False
         try:
             while True:
-                data = source.recv(65536)
+                try:
+                    data = source.recv(65536)
+                except OSError:
+                    return  # a reset or an error: close the connection
                 if not data:
                     break
                 with self._lock:
@@ -255,7 +264,12 @@ class TcpProxy(Channel):
                         self._lock.wait()
                     if link.closed:
                         return
-                target.sendall(data)
+                try:
+                    target.sendall(data)
+                except OSError:
+                    with self._lock:
+                        link.write_failed.add(direction)
+                    return
                 link.sent[direction] += len(data)
                 hello = link.hellos[direction].feed(data)
                 if hello is not None:
@@ -266,15 +280,17 @@ class TcpProxy(Channel):
                         direction="inbound" if direction == "to_server" else "outbound",
                         attributes=hello,
                     )  # fmt: skip
-            target.shutdown(socket.SHUT_WR)
-            orderly = True
-        except OSError:
-            pass
+            try:
+                target.shutdown(socket.SHUT_WR)
+                orderly = True
+            except OSError:
+                pass
         finally:
             with self._lock:
                 if orderly:
                     link.finished.add(direction)
-                if not orderly or len(link.finished) == len(DIRECTIONS):
+                ended = link.finished | link.write_failed
+                if direction not in ended or len(ended) == len(DIRECTIONS):
                     self._close(link)
 
     def _finish(self, link: _Link, pumps: list[threading.Thread]) -> None:
