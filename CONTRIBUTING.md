@@ -70,7 +70,10 @@ every bug is caught as declared. It runs nightly in CI, and takes about
   [Developer Certificate of Origin](https://developercertificate.org/):
   `git commit -s` adds the `Signed-off-by` line. By signing off, you
   certify that you wrote the change, or otherwise have the right to submit
-  it under the project's licence (Apache-2.0).
+  it under the project's licence (Apache-2.0). The owner's own AI agent,
+  mmikki-agent, doesn't sign off: an agent can't certify the DCO. The
+  owner's approval of its pull request is the certification (decided by
+  the owner on 2026-12-19).
 
 ## AI-assisted contributions
 
