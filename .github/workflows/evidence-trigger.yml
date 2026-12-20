@@ -1,0 +1,22 @@
+# The evidence pack's trigger (mmikki/dev-process, evidence/README.md;
+# each project copies it from there as
+# .github/workflows/evidence-trigger.yml). It does nothing, with no
+# permissions: it only runs, on each push to a pull request and each edit
+# of its description, so that the evidence workflow, main's, runs on
+# workflow_run when it completes. The pull request may change or remove
+# this file: that stops only its own pack, and leaves the status
+# `evidence` missing.
+name: evidence-trigger
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "The evidence workflow runs when this completes."
