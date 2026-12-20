@@ -114,11 +114,21 @@ tiny-test-harness/
 │
 ├── Containerfile            the test container: Python, Mosquitto, SoftHSM2, a software TPM
 ├── pyproject.toml           the package, and the ruff, mypy and pytest settings
+├── CLAUDE.md                the rules for the AI agent's sessions
 └── .github/
-    ├── workflows/           CI on pull requests and on main, and the nightly
-    │                        bug matrix and stability runs
+    ├── workflows/           CI on pull requests and on main, the nightly
+    │                        bug matrix and stability runs, the evidence
+    │                        pack on each pull request, and the hourly
+    │                        settings watcher
+    ├── evidence.toml        the areas the evidence pack sorts a change into
+    ├── settings-expected.json   what the settings and rules on GitHub should be
     └── dependabot.yml       monthly updates of the workflows' actions
 ```
+
+The evidence pack and the watcher are dev-process's tools
+([mmikki/dev-process](https://github.com/mmikki/dev-process)), shared
+with lean-c-iot-client; `docs/maintaining.md`, section 3, says how they
+are used here.
 
 These are written by runs, and are not in Git:
 
