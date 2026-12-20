@@ -14,16 +14,20 @@ cd "$(dirname "$0")/.."
 python="${PYTHON:-3.13}"
 image="localhost/tiny-test-harness-test:py$python"
 podman build --quiet --build-arg "PYTHON=$python" --tag "$image" --file Containerfile . >/dev/null
-rm -rf .coverage-data && mkdir -p .coverage-data
+# Each Python version has its own data, so check.sh can run them at the same time.
+data=".coverage-data/py$python"
+rm -rf "$data" && mkdir -p "$data"
 # A failing test fails the script, but the coverage report is still shown.
-exec podman run --rm --init --volume "$PWD:/work:Z" "$image" sh -c '
+# TTH_JOURNAL passes through when it is set (check.sh sets it).
+exec podman run --rm --init --volume "$PWD:/work:Z" --env COVERAGE_FILE="/work/$data/coverage" \
+    --env DATA="$data" --env TTH_JOURNAL "$image" sh -c '
     coverage run -m pytest -q -p no:cacheprovider tests \
         --ignore=tests/sensor_gateway --ignore=tests/comparison \
         --ignore=tests/test_telemetry_uploader.py
     tests=$?
     coverage combine -q
     coverage report
-    coverage json -q -o .coverage-data/coverage.json
-    python scripts/check_coverage.py .coverage-data/coverage.json || exit 1
+    coverage json -q -o "$DATA/coverage.json"
+    python scripts/check_coverage.py "$DATA/coverage.json" || exit 1
     [ "$tests" -eq 0 ] || { echo "the tests failed (pytest exit status $tests)"; exit "$tests"; }
 '

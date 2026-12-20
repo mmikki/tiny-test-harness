@@ -82,7 +82,8 @@ be green. The gates still to be built are planned in section 5.
   minutes.
 - **Locally,** `scripts/check.sh` runs any or all of them, under the same
   step names, in the same test container. `scripts/check.sh release` runs
-  every gate, in about 20 minutes.
+  every gate, in about 15 minutes: the steps that don't depend on each
+  other run at the same time.
 
 | Gate | What | Where |
 |---|---|---|
@@ -148,8 +149,10 @@ scanning with push protection, and private vulnerability reporting, are on.
 2. **Version:** in the pull request, set the version in `pyproject.toml`,
    and move the changelog's "Unreleased" entries under the new version and
    today's date.
-3. **Gates:** the latest nightly run is green, or `scripts/check.sh release`
-   passes locally. Do the documentation gate by hand.
+3. **Gates:** the nightly workflow passes on the release branch, started
+   with `gh workflow run nightly.yml --ref BRANCH` so nobody's machine waits
+   on it, or `scripts/check.sh release` passes locally. CI has run the
+   other gates on the pull request. Do the documentation gate by hand.
 4. **Approval:** the owner approves the pull request; GitHub merges it
    with a squash merge (auto-merge), so `main` keeps one commit per change.
 5. **Tag and publish the release notes,** once it is merged:
