@@ -80,6 +80,26 @@ def test_qemus_uart_over_tcp(journal, uart):
         assert qemu.wait_for_log("connected")["broker"] == "broker.test"
 
 
+def test_what_a_simulated_board_sends_as_it_is_connected_is_kept(journal, uart, monkeypatch):
+    # The board writes at once, and on a busy machine its line arrives before
+    # opening the port has ended (issue #48).
+    def boot() -> None:
+        uart.accept().sendall(event("boot", board="mps2-an386"))
+
+    booted = threading.Thread(target=boot)
+    booted.start()
+    connect = socket.create_connection
+
+    def connect_slowly(*args, **kwargs):
+        connection = connect(*args, **kwargs)
+        booted.join(5)
+        return connection
+
+    monkeypatch.setattr(socket, "create_connection", connect_slowly)
+    with SerialLog(journal, uart.url, name="qemu") as qemu:
+        assert qemu.wait_for_log("boot", timeout=2)["board"] == "mps2-an386"
+
+
 def test_every_line_ending_ends_a_line_and_empty_lines_are_skipped(journal, pty):
     master, path = pty
     with SerialLog(journal, path, log_contract=False) as log:

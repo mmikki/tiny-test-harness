@@ -34,6 +34,11 @@ minor release may change the public API. Every such change is listed under
 
 ### Fixed
 
+- **`SerialLog` keeps what a simulated board sends as it is connected:**
+  pyserial discards what has arrived when it opens a `socket://` port, so a
+  board that wrote at once, as QEMU's UART can, could lose its first lines
+  on a busy machine, and a test waiting for them timed out (#48). A real
+  serial port still starts empty.
 - **The sample suite's T20 measures the renewal's delay alone:** it timed
   the 503 to the retried request, which includes making a new key and CSR;
   with keys in a PKCS#11 token on a busy CI runner that took 0.8 s, and the

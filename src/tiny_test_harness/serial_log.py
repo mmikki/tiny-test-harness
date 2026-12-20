@@ -130,7 +130,15 @@ class SerialLog(LogChannel):
             raise ExpectationFailed(f"{self.name} {problem}")
 
     def _connect(self) -> Any:
-        return _serial().serial_for_url(self.port, baudrate=self.baudrate, timeout=READ_TIMEOUT)
+        port = _serial().serial_for_url(self.port, baudrate=self.baudrate, timeout=READ_TIMEOUT, do_not_open=True)
+        if self.port.lower().startswith("socket://"):
+            # pyserial's socket open() ends by discarding what has arrived. A
+            # simulated board writes as soon as it is connected, as QEMU's UART
+            # does, so that would be its first lines. A real port keeps the
+            # flush: what waits there is from before the test.
+            port.reset_input_buffer = lambda: None
+        port.open()
+        return port
 
     def _read(self) -> None:
         serial = _serial()
