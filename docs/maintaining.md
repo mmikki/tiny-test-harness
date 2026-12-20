@@ -121,6 +121,17 @@ which the owner checks on GitHub after each change to a ruleset. To
 change a setting on purpose: change it on GitHub, then the file to
 match, in a pull request, which runs the comparison too.
 
+**The evidence pack,** `.github/workflows/evidence.yml`, computes for
+each pull request what it changes, by area, its intent, its checks and
+its flags, and keeps it as one comment and the status `evidence`, which
+fails on a missing `Intent:` or a flag the description's
+`## Explanation` doesn't name. The areas, their markers and what CI
+can't test are in `.github/evidence.toml`. It is dev-process's action
+`evidence/compute`, pinned to a commit; its
+[README](https://github.com/mmikki/dev-process/blob/main/evidence/README.md)
+says what the description holds. It runs as main has it, never as the
+pull request has it, so a change to it takes effect once merged.
+
 Dependabot keeps the workflows' actions up to date
 (`.github/dependabot.yml`), and alerts on vulnerable dependencies. Secret
 scanning with push protection, and private vulnerability reporting, are on.

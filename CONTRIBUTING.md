@@ -66,7 +66,11 @@ every bug is caught as declared. It runs nightly in CI, and takes about
   documentation it affects.
 - **Begin the description with `Intent:`**: one line on what the change
   is for, and the issue or plan it comes from. Then describe what changed
-  and why, and for a behaviour change, how you checked it.
+  and why, and for a behaviour change, how you checked it. A comment, the
+  evidence pack, then shows what the change touches, and the flags the
+  owner will read. Its check, `evidence`, also wants the areas named
+  (`Areas:`) and each flag explained (`## Explanation`); if you leave
+  them out, the maintainers add them.
 - **The owner approves it,** after its last push. Once approved and green,
   GitHub merges it as one squashed commit, with the pull request's title
   and description as its message.

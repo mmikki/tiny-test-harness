@@ -16,6 +16,10 @@ minor release may change the public API. Every such change is listed under
   owner when they differ (`docs/maintaining.md`, section 3), with
   dev-process's comparison, pinned to a commit. It changes nothing in the
   package.
+- **The evidence pack** (`.github/workflows/evidence.yml`, and the areas
+  in `.github/evidence.toml`): for each pull request, one comment with
+  what it changes, by area, its intent, checks and flags, and the
+  status `evidence` (`docs/maintaining.md`, section 3).
 - **`CLAUDE.md`,** the rules for the agent's sessions: the ones shared
   with lean-c-iot-client, from dev-process, and this project's own.
 

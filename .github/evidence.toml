@@ -1,0 +1,83 @@
+# The evidence pack's adapter (mmikki/dev-process, evidence/README.md):
+# the areas a change can touch, in order, the first match wins; their
+# markers; and what CI can't test.
+
+[areas.process]
+paths = [".github/**", "scripts/**", "Containerfile", ".containerignore", "CLAUDE.md"]
+markers = ["process"]
+
+[areas.mqtt]
+paths = ["src/tiny_test_harness/mqtt.py", "src/tiny_test_harness/mqtt_codec.py"]
+markers = ["sensitive"]
+
+[areas.proxy]
+paths = [
+    "src/tiny_test_harness/tcp_proxy.py",
+    "src/tiny_test_harness/mqtt_proxy.py",
+    "src/tiny_test_harness/traffic.py",
+    "src/tiny_test_harness/tls_hello.py",
+]
+markers = ["sensitive"]
+
+[areas.http]
+paths = ["src/tiny_test_harness/http_server.py"]
+markers = ["sensitive"]
+
+[areas.pki]
+paths = ["src/tiny_test_harness/pki.py"]
+markers = ["sensitive"]
+
+[areas.pkcs11]
+paths = ["src/tiny_test_harness/pkcs11.py"]
+markers = ["sensitive"]
+
+[areas.tpm]
+paths = ["src/tiny_test_harness/tpm.py"]
+markers = ["sensitive"]
+
+[areas.channels]
+paths = [
+    "src/tiny_test_harness/channel.py",
+    "src/tiny_test_harness/files.py",
+    "src/tiny_test_harness/process.py",
+    "src/tiny_test_harness/selectors.py",
+]
+
+[areas.journal]
+paths = ["src/tiny_test_harness/journal.py", "src/tiny_test_harness/checks.py"]
+
+[areas.reports]
+paths = ["src/tiny_test_harness/reports/**"]
+
+[areas.device]
+paths = [
+    "src/tiny_test_harness/device.py",
+    "src/tiny_test_harness/serial_log.py",
+    "src/tiny_test_harness/logs.py",
+]
+
+[areas.plugin]
+paths = [
+    "src/tiny_test_harness/pytest_plugin.py",
+    "src/tiny_test_harness/__init__.py",
+    "src/tiny_test_harness/__main__.py",
+]
+markers = ["api"]
+
+[areas.packaging]
+paths = ["pyproject.toml", "LICENSE", "NOTICE", ".gitignore"]
+markers = ["api"]
+
+[areas.examples]
+paths = ["examples/**"]
+
+[areas.tests]
+paths = ["tests/**"]
+
+[areas.docs]
+paths = ["docs/**", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"]
+markers = ["docs"]
+
+[cant_test]
+"real boards" = ["src/tiny_test_harness/device.py", "src/tiny_test_harness/serial_log.py"]
+"a real TPM" = ["src/tiny_test_harness/tpm.py"]
