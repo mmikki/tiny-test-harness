@@ -20,6 +20,10 @@ minor release may change the public API. Every such change is listed under
   `.coverage-data/py<version>/`.
 - **A release's slow gates can run on GitHub:** `docs/maintaining.md`,
   section 4, starts the nightly workflow on the release branch.
+- **The evidence pack shows the gate log:** a test removed or skipped,
+  the coverage floor lowered, a suppression added or a check removed is a
+  red flag naming the file and line; a gate made stronger is listed in
+  green. The rules are in `.github/evidence.toml`.
 
 ## [0.11.0] - 2026-12-20
 

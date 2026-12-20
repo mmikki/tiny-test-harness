@@ -1,6 +1,6 @@
 # The evidence pack's adapter (mmikki/dev-process, evidence/README.md):
 # the areas a change can touch, in order, the first match wins; their
-# markers; and what CI can't test.
+# markers; what CI can't test; and the gate log's rules.
 
 [areas.process]
 paths = [".github/**", "scripts/**", "Containerfile", ".containerignore", "CLAUDE.md"]
@@ -81,3 +81,81 @@ markers = ["docs"]
 [cant_test]
 "real boards" = ["src/tiny_test_harness/device.py", "src/tiny_test_harness/serial_log.py"]
 "a real TPM" = ["src/tiny_test_harness/tpm.py"]
+
+# The gate log (release-process.md, section 15.1): each rule's pattern
+# makes its gate weaker when a match is removed, when one is added, or
+# when its number is lowered.
+
+[[gates]]
+id = "G1"
+paths = ["tests/**.py"]
+removed = '^\s*(?:async\s+)?def\s+(test_\w+)'
+renames = true
+
+[[gates]]
+id = "G2"
+paths = ["tests/**.py"]
+added = 'pytest\.mark\.(?:skip|skipif|xfail)\b|pytest\.(?:skip|xfail)\('
+
+[[gates]]
+id = "G3"
+paths = ["scripts/check_coverage.py"]
+lowered = '^(TARGET)\s*=\s*([\d.]+)'
+
+[[gates]]
+id = "G3"
+paths = ["scripts/check_coverage.py"]
+lowered = '^\s*"([^"]+)":\s*\(\s*([\d.]+)'
+
+[[gates]]
+id = "G3"
+paths = ["scripts/check_coverage.py"]
+added = '^\s*"([^"]+)":\s*\(\s*[\d.]+'
+
+[[gates]]
+id = "G4"
+paths = ["src/**.py", "tests/**.py", "examples/**.py", "scripts/**.py"]
+added = '#\s*noqa\b[:\w, ]*|#\s*type:\s*ignore\b(?:\[[\w, -]+\])?|#\s*pragma:\s*no\s*(?:cover|branch)'
+
+[[gates]]
+id = "G4"
+paths = ["pyproject.toml"]
+added = '^\s*"[^"]+"\s*=\s*\[[^\]]*\]|^\s*(?:extend-)?ignore\s*=.*|^\s*(?:ignore_errors|ignore_missing_imports|disable_error_code|allow_\w+)\s*=.*'
+
+[[gates]]
+id = "G4"
+paths = ["pyproject.toml"]
+removed = '^\s*(?:extend-)?select\s*=\s*\[([^\]]*)\]'
+words = true
+
+[[gates]]
+id = "G4"
+paths = ["pyproject.toml"]
+removed = '^\s*((?:warn_|strict|disallow_|check_|no_implicit_)\w*\s*=\s*true)'
+
+[[gates]]
+id = "G6"
+paths = ["scripts/check.sh"]
+removed = '^\s*(?:\w+\)\s*)?steps="\$steps ([\w ]+)"'
+words = true
+
+[[gates]]
+id = "G6"
+paths = ["scripts/check.sh"]
+removed = '^(step_\w+)\(\)'
+
+[[gates]]
+id = "G6"
+paths = [".github/workflows/*.yml"]
+removed = '^  ([a-z][\w-]*):\s*$'
+
+[[gates]]
+id = "G6"
+paths = [".github/workflows/*.yml"]
+removed = 'run:\s*scripts/check\.sh ([\w ]+)'
+words = true
+
+[[gates]]
+id = "G6"
+paths = [".github/settings-expected.json"]
+removed = '"([^"]+ \(app \d+\))"'

@@ -123,11 +123,13 @@ change a setting on purpose: change it on GitHub, then the file to
 match, in a pull request, which runs the comparison too.
 
 **The evidence pack,** `.github/workflows/evidence.yml`, computes for
-each pull request what it changes, by area, its intent, its checks and
-its flags, and keeps it as one comment and the status `evidence`, which
+each pull request what it changes, by area, its intent, its checks, the
+gates it makes weaker or stronger, and its flags, and keeps it as one comment and the status `evidence`, which
 fails on a missing `Intent:` or a flag the description's
-`## Explanation` doesn't name. The areas, their markers and what CI
-can't test are in `.github/evidence.toml`. It is dev-process's action
+`## Explanation` doesn't name. The areas, their markers, what CI
+can't test, and the gate log's rules (a test removed or skipped, the
+coverage floor lowered, a suppression added, a check removed) are in
+`.github/evidence.toml`. It is dev-process's action
 `evidence/compute`, pinned to a commit; its
 [README](https://github.com/mmikki/dev-process/blob/main/evidence/README.md)
 says what the description holds. A workflow without permissions,
