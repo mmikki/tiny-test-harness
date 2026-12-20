@@ -10,6 +10,14 @@ minor release may change the public API. Every such change is listed under
 
 ### Added
 
+- **`Mosquitto.reload()`** (MQTT-15): the running broker reads its
+  configuration again, as SIGHUP does, and the call returns once it has.
+  With `acl=[...]`, the access rules change first, and apply to clients
+  already connected from their next message on, as a cloud's do when it
+  releases or holds a device. Recorded as `broker.reload_requested` and
+  `broker.reloaded`. For the lean-c-iot-client's authorization tests,
+  which sent SIGHUP themselves.
+
 - **A watcher for the rules on GitHub:** `.github/workflows/settings.yml`
   compares the repository's settings and rulesets with
   `.github/settings-expected.json` every hour, and opens an issue for the

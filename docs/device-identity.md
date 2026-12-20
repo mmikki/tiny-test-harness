@@ -68,7 +68,8 @@ permissions, usually by one field of the certificate:
   user name, and its ACL file grants topics by user name, for example
   `pattern readwrite devices/%u/#`. Each device then reaches only its own
   topics. `Mosquitto(..., acl=[...])` gives the harness's broker such
-  rules.
+  rules, and `broker.reload(acl=[...])` changes them while devices are
+  connected, as a cloud does when it releases or holds a device.
 - **Cloud IoT services** let policies refer to certificate fields, such as
   the subject's serial number, to grant each device its own resources.
 

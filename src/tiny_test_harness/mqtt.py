@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import getpass
 import json
+import signal
 import socket
 import ssl
 import subprocess
@@ -168,6 +169,33 @@ class Mosquitto(Channel):
     def restart(self) -> Record:
         self.stop()
         return self.start()
+
+    def reload(self, acl: Sequence[str] | None = None, timeout: float = START_TIMEOUT) -> Record:
+        """Make the running broker read its configuration again, as SIGHUP
+        does, and return once it has, without closing a connection.
+
+        With `acl`, these lines replace the ACL file first: the new rules
+        apply from each client's next message on, as a real server's rules
+        changed while devices are connected (MQTT-15). The broker must have
+        been created with `acl` for that.
+        """
+        process = self._process
+        if process is None or process.poll() is not None:
+            raise RuntimeError(f"{self.name} is not running")
+        if acl is not None:
+            if self.acl_file is None:
+                raise RuntimeError(f"{self.name} was created without acl, so it has no access rules to change")
+            self.acl_file.write_text("".join(f"{line}\n" for line in acl))
+        requested = self.journal.append_after(
+            lambda: process.send_signal(signal.SIGHUP), "lifecycle", "broker.reload_requested",
+            channel=self.name, direction="outbound",
+            attributes={"acl": list(acl) if acl is not None else None},
+        )  # fmt: skip
+        reloaded = self.journal.wait(_reloaded(self.name), after=requested.seq, timeout=timeout)
+        if reloaded is None:
+            lines = [r.attributes["line"] for r in self.log_lines()][-10:]
+            raise HarnessError(f"{self.name} did not reload in {timeout} s:\n  " + "\n  ".join(lines))
+        return self.journal.append("lifecycle", "broker.reloaded", channel=self.name, related_to=requested.seq)
 
     def log_lines(self, containing: str = "") -> list[Record]:
         return [
@@ -494,6 +522,11 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def _reloaded(channel: str) -> Callable[[Record], bool]:
+    """Match Mosquitto's log line that says it read its configuration again."""
+    return lambda r: r.channel == channel and r.type == "log.text" and "Reloading config" in r.attributes["line"]
 
 
 def _running(channel: str) -> Callable[[Record], bool]:
