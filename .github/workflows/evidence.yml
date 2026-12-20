@@ -33,4 +33,4 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: mmikki/dev-process/evidence/compute@0b32c80e9000e89643e7990661d23d6224d1762c # main, 2026-12-20
+      - uses: mmikki/dev-process/evidence/compute@94a429eb5bf55b68178f3a50f3d990028701df86 # main, 2026-12-20
