@@ -366,7 +366,7 @@ The gateway writes one JSON object per line to stderr:
 | `command_repeated`, `command_invalid` | A request ID was seen before, or a message is not a valid command. |
 | `download_retry`, `bundle_installed` | A download is retried, or a bundle is installed. |
 | `enrolled`, `enrollment_rejected`, `enrollment_failed` | Enrollment succeeds, is rejected, or fails in another way. |
-| `renewed`, `renewal_failed`, `renewal_rolled_back` | Renewal succeeds, fails, or is reversed. |
+| `renewal_started`, `renewed`, `renewal_failed`, `renewal_rolled_back` | A renewal attempt starts (with its attempt number), succeeds, fails, or is reversed. |
 | `config_invalid` | The configuration cannot be used. The gateway exits with code 2. |
 | `internal_error` | The gateway caught an error that is a bug in itself. |
 

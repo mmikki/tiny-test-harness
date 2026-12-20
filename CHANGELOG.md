@@ -32,6 +32,14 @@ minor release may change the public API. Every such change is listed under
   approval names the flags it accepts, `ack G3, C2`, or `evidence` stays
   red. A review runs the pack again.
 
+### Fixed
+
+- **The sample suite's T20 measures the renewal's delay alone:** it timed
+  the 503 to the retried request, which includes making a new key and CSR;
+  with keys in a PKCS#11 token on a busy CI runner that took 0.8 s, and the
+  test failed (#43). The reference gateway now logs `renewal_started` at
+  each attempt, and the test bounds the time from `renewal_failed` to it.
+
 ## [0.11.0] - 2026-12-20
 
 Tests change the broker's access rules while it runs.
