@@ -39,6 +39,10 @@ minor release may change the public API. Every such change is listed under
   with keys in a PKCS#11 token on a busy CI runner that took 0.8 s, and the
   test failed (#43). The reference gateway now logs `renewal_started` at
   each attempt, and the test bounds the time from `renewal_failed` to it.
+- **Coverage no longer warns of a malformed data file:** a harness test's
+  fake device waited on stdin, which the harness sets to `/dev/null`, so it
+  exited by itself, and the test's SIGTERM could cut coverage off while it
+  wrote that process's data. The fake device now waits to be stopped (#37).
 
 ## [0.11.0] - 2026-12-20
 
