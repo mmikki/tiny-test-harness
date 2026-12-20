@@ -38,7 +38,7 @@ jobs:
       report: ${{ steps.compare.outputs.report }}
     steps:
       - id: compare
-        uses: mmikki/dev-process/settings/compare@57cebe2c90b35e8c713e726f244d70ba51e10445 # main, 2026-12-20
+        uses: mmikki/dev-process/settings/compare@94a429eb5bf55b68178f3a50f3d990028701df86 # main, 2026-12-20
 
   report:
     needs: compare
