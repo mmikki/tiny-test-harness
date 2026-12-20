@@ -129,8 +129,11 @@ fails on a missing `Intent:` or a flag the description's
 can't test are in `.github/evidence.toml`. It is dev-process's action
 `evidence/compute`, pinned to a commit; its
 [README](https://github.com/mmikki/dev-process/blob/main/evidence/README.md)
-says what the description holds. It runs as main has it, never as the
-pull request has it, so a change to it takes effect once merged.
+says what the description holds. A workflow without permissions,
+`evidence-trigger.yml`, runs at each push and edit of the description;
+when it or CI completes, the evidence workflow runs on `workflow_run`,
+as main has it, never as the pull request has it, so a change to it
+takes effect once merged.
 
 Dependabot keeps the workflows' actions up to date
 (`.github/dependabot.yml`), and alerts on vulnerable dependencies. Secret
