@@ -53,7 +53,8 @@
             "Lint, format and types (app 15368)",
             "Package builds, installs and loads (app 15368)",
             "Sample applications, keys in file (app 15368)",
-            "Sample applications, keys in pkcs11 (app 15368)"
+            "Sample applications, keys in pkcs11 (app 15368)",
+            "evidence (app 15368)"
           ]
         },
         "required_linear_history": {},
