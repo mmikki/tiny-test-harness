@@ -1,6 +1,6 @@
 # The evidence pack's adapter (mmikki/dev-process, evidence/README.md):
 # the areas a change can touch, in order, the first match wins; their
-# markers; what CI can't test; and the gate log's rules.
+# markers; what CI can't test; the gate log's rules; and the public API.
 
 [areas.process]
 paths = [".github/**", "scripts/**", "Containerfile", ".containerignore", "CLAUDE.md"]
@@ -159,3 +159,29 @@ words = true
 id = "G6"
 paths = [".github/settings-expected.json"]
 removed = '"([^"]+ \(app \d+\))"'
+
+# The contract delta (release-process.md, section 15.2): the public API as
+# docs/maintaining.md, section 1, defines it.
+[contract]
+changelog = "CHANGELOG.md"
+
+[contract.python]
+paths = ["src/tiny_test_harness/**.py"]
+exports = "src/tiny_test_harness/__init__.py"
+public = [
+    "src/tiny_test_harness/mqtt.py",
+    "src/tiny_test_harness/mqtt_proxy.py",
+    "src/tiny_test_harness/mqtt_codec.py",
+    "src/tiny_test_harness/pkcs11.py",
+    "src/tiny_test_harness/pki.py",
+    "src/tiny_test_harness/checks.py",
+    "src/tiny_test_harness/selectors.py",
+    "src/tiny_test_harness/traffic.py",
+    "src/tiny_test_harness/tls_hello.py",
+    "src/tiny_test_harness/logs.py",
+    "src/tiny_test_harness/serial_log.py",
+    "src/tiny_test_harness/device.py",
+    "src/tiny_test_harness/tpm.py",
+]
+records = { append = 1, append_after = 2 }
+schema = "src/tiny_test_harness/journal.py:_MIGRATIONS"
