@@ -28,6 +28,9 @@ minor release may change the public API. Every such change is listed under
   types, the plugin's options and fixtures, the command line's arguments
   and the journal's schema version, before and after each change. A
   breaking change without a "Breaking" entry here fails `evidence`.
+- **A process change that weakens a gate needs the owner's `ack`:** the
+  approval names the flags it accepts, `ack G3, C2`, or `evidence` stays
+  red. A review runs the pack again.
 
 ## [0.11.0] - 2026-12-20
 
