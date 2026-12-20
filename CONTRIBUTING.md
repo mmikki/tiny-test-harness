@@ -17,16 +17,18 @@ need.
 `scripts/check.sh` runs the same checks as CI, and prints a summary:
 
 ```sh
-scripts/check.sh            # what CI runs: lint, types, unit, samples, package (about 5 minutes)
+scripts/check.sh            # what CI runs: lint, types, unit, samples, package (about 3 minutes)
 scripts/check.sh quick      # lint, types and the harness tests (about a minute)
-scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the bug matrix and stability (about 20 minutes)
+scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the bug matrix and stability (about 15 minutes)
 scripts/check.sh fix        # format the code, and apply safe lint fixes
 scripts/check.sh lint unit  # any steps you name
 scripts/check.sh --help     # every step and option
 ```
 
-Each step's output is kept in `.check/<step>.log`. A failing step shows
-the end of its log. `VERBOSE=1` shows everything as it runs.
+The steps that don't depend on each other run at the same time, each in
+its own container. Each step's output is kept in `.check/<step>.log`, and
+its journal in `.check/<step>.db`. A failing step shows the end of its log.
+`VERBOSE=1` shows everything as it runs, one step at a time.
 
 **Single tests.** `scripts/podman-test.sh` passes its arguments to pytest:
 

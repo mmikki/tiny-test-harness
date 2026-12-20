@@ -8,6 +8,19 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Changed
+
+- **`scripts/check.sh` runs the independent steps at the same time:** lint,
+  types, package, the harness tests for each Python and the samples for each
+  key store, each in its own container. CI's steps took 168 s instead of
+  597 s, and a release's about 15 minutes instead of 21 (#37). The bug matrix,
+  stability and fix still run alone. `PARALLEL=0` runs one step at a time.
+  Each step's log is in `.check/<step>.log` and its journal in
+  `.check/<step>.db`; coverage data is kept per Python in
+  `.coverage-data/py<version>/`.
+- **A release's slow gates can run on GitHub:** `docs/maintaining.md`,
+  section 4, starts the nightly workflow on the release branch.
+
 ## [0.11.0] - 2026-12-20
 
 Tests change the broker's access rules while it runs.

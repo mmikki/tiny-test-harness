@@ -4,7 +4,7 @@
 #
 #   scripts/check.sh                 # the CI checks: lint types unit samples package
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
-#   scripts/check.sh release         # CI on 3.11 to 3.13, bug matrix, stability: about 20 min
+#   scripts/check.sh release         # CI on 3.11 to 3.13, bug matrix, stability: about 15 min
 #   scripts/check.sh lint unit       # any steps, in this order
 #   scripts/check.sh fix             # format the code and apply safe lint fixes
 #
@@ -25,10 +25,19 @@
 #   STABILITY_RUNS=5       how many times the stability step runs the suite
 #   JOBS=6                 suite runs at the same time in the bugs and stability steps
 #                          (default: the number of processors, at most 6)
-#   VERBOSE=1              show every step's output, not only the output of failures
+#   PARALLEL=0             run the steps one at a time (default 1, see below)
+#   VERBOSE=1              show every step's output, not only the output of failures;
+#                          runs the steps one at a time
 #
-# Each step's output is kept in .check/<step>.log. The exit status is 0 only if
-# every step passed.
+# lint, types, package, unit for each Python and samples for each key store
+# don't depend on each other, so they run at the same time, each in its own
+# container: every container has its own network, so the brokers' ports can't
+# clash. bugs, stability and fix run alone, in the order given, as each uses
+# the whole machine or changes the files.
+#
+# Each step's output is kept in .check/<step>.log (unit-3.13.log, samples-file.log
+# for the split steps), and its journal in .check/<step>.db. The exit status is
+# 0 only if every step passed.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -51,19 +60,12 @@ step_lint() { in_container "ruff check src tests examples scripts && ruff format
 step_types() { in_container "mypy"; }
 step_fix() { in_container "ruff format src tests examples scripts && ruff check --fix src tests examples scripts"; }
 
-step_unit() {
-    for version in $pythons; do
-        echo "--- Python $version"
-        PYTHON="$version" scripts/coverage.sh || return 1
-    done
-}
+# unit and samples are split into one step per Python and per key store.
+step_unit() { PYTHON="$1" scripts/coverage.sh; }
 
 step_samples() {
-    for storage in ${GATEWAY_KEY_STORAGE:-file pkcs11}; do
-        echo "--- keys in: $storage"
-        GATEWAY_KEY_STORAGE="$storage" PYTHON="$python" scripts/podman-test.sh -q -p no:cacheprovider \
-            tests/sensor_gateway tests/comparison tests/test_telemetry_uploader.py || return 1
-    done
+    GATEWAY_KEY_STORAGE="$1" PYTHON="$python" scripts/podman-test.sh -q -p no:cacheprovider \
+        tests/sensor_gateway tests/comparison tests/test_telemetry_uploader.py
 }
 
 step_package() { PYTHON="$python" scripts/check-package.sh; }
@@ -104,36 +106,99 @@ for argument in "${@:-ci}"; do
     esac
 done
 
+# The steps as run: unit and samples split, by Python and by key store.
+runs=""
+for step in $steps; do
+    case "$step" in
+        unit) for version in $pythons; do runs="$runs unit-$version"; done ;;
+        samples) for storage in ${GATEWAY_KEY_STORAGE:-file pkcs11}; do runs="$runs samples-$storage"; done ;;
+        *) runs="$runs $step" ;;
+    esac
+done
+
+# The images are built first, one at a time, so the steps only find them.
+for version in $python $pythons; do
+    image_for "$version" >/dev/null || { echo "could not build the test image for Python $version" >&2; exit 1; }
+done
+
+run() {
+    case "$1" in
+        unit-*) step_unit "${1#unit-}" ;;
+        samples-*) step_samples "${1#samples-}" ;;
+        *) "step_$1" ;;
+    esac
+}
+
+# Runs one step, its output to its log; writes "<status> <seconds>" to .check/<step>.result.
+run_logged() {
+    start=$(date +%s)
+    TTH_JOURNAL="/work/.check/$1.db" run "$1" >".check/$1.log" 2>&1
+    echo "$? $(($(date +%s) - start))" >".check/$1.result"
+}
+
 summary=""
 failed=0
-for step in $steps; do
-    log=".check/$step.log"
-    printf '%-10s ' "$step"
-    start=$(date +%s)
-    if [ "${VERBOSE:-}" = 1 ]; then
-        echo
-        # A pipe hides the step's status, so the step writes it to a file.
-        { "step_$step" 2>&1; echo $? >.check/status; } | tee "$log"
-        status=$(cat .check/status)
-    else
-        "step_$step" >"$log" 2>&1
-        status=$?
-    fi
-    seconds=$(($(date +%s) - start))
-    if [ "$status" -eq 0 ]; then
+report() { # step status seconds
+    if [ "$2" -eq 0 ]; then
         result="passed"
     else
         result="FAILED"
         failed=1
     fi
-    printf '%s in %ss\n' "$result" "$seconds"
-    if [ "$status" -ne 0 ] && [ "${VERBOSE:-}" != 1 ]; then
-        echo "    last lines of $log:"
-        tail -n 25 "$log" | sed 's/^/    | /'
+    printf '%-14s %s in %ss\n' "$1" "$result" "$3"
+    if [ "$2" -ne 0 ] && [ "${VERBOSE:-}" != 1 ]; then
+        echo "    last lines of .check/$1.log:"
+        tail -n 25 ".check/$1.log" | sed 's/^/    | /'
     fi
-    summary="$summary$(printf '\n  %-10s %s (%ss)' "$step" "$result" "$seconds")"
+    summary="$summary$(printf '\n  %-14s %s (%ss)' "$1" "$result" "$3")"
+}
+
+# Starts the waiting steps together, and reports them when all have finished.
+batch=""
+flush() {
+    [ -n "$batch" ] || return 0
+    echo "running together:$batch"
+    for step in $batch; do
+        rm -f ".check/$step.db" ".check/$step.db-wal" ".check/$step.db-shm"
+        run_logged "$step" &
+    done
+    wait
+    for step in $batch; do
+        read -r status seconds <".check/$step.result"
+        report "$step" "$status" "$seconds"
+    done
+    batch=""
+}
+
+started=$(date +%s)
+for step in $runs; do
+    case "$step" in
+        lint | types | package | unit-* | samples-*) together=1 ;;
+        *) together=0 ;;
+    esac
+    if [ "$together" = 1 ] && [ "${PARALLEL:-1}" != 0 ] && [ "${VERBOSE:-}" != 1 ]; then
+        batch="$batch $step"
+        continue
+    fi
+    flush
+    rm -f ".check/$step.db" ".check/$step.db-wal" ".check/$step.db-shm"
+    if [ "${VERBOSE:-}" = 1 ]; then
+        echo "--- $step"
+        start=$(date +%s)
+        # A pipe hides the step's status, so the step writes it to a file.
+        { TTH_JOURNAL="/work/.check/$step.db" run "$step" 2>&1; echo $? >".check/$step.result"; } | tee ".check/$step.log"
+        status=$(cat ".check/$step.result")
+        report "$step" "$status" "$(($(date +%s) - start))"
+    else
+        printf 'running: %s\n' "$step"
+        run_logged "$step"
+        read -r status seconds <".check/$step.result"
+        report "$step" "$status" "$seconds"
+    fi
 done
+flush
 
 echo
 echo "Summary:$summary"
+echo "  wall time      $(($(date +%s) - started))s"
 exit "$failed"
