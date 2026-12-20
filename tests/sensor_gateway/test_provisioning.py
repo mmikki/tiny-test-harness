@@ -126,11 +126,15 @@ def test_t20_a_failed_renewal_is_retried_while_connected(gateway, provisioning, 
     gateway.start()
     wait_until_online(cloud)
 
-    failed = provisioning.wait_for_http_request(timeout=8).respond(503)
-    logged = gateway.wait_for_log("renewal_failed", reason="503 Service Unavailable")
-    retry = provisioning.wait_for_http_request()
-    waited = retry.record.mono_time - failed.mono_time
+    provisioning.wait_for_http_request(timeout=8).respond(503)
+    logged = gateway.wait_for_log("renewal_failed", reason="503 Service Unavailable", attempt=0)
+    # From the failure to the next attempt's start: the delay alone, not the
+    # new key and CSR, which a PKCS#11 token on a busy runner can take most
+    # of a second to make (issue #43).
+    started = gateway.wait_for_log("renewal_started", attempt=1)
+    waited = started.record.mono_time - logged.record.mono_time
     assert logged["delay"] - 0.01 <= waited <= logged["delay"] + 0.25, (waited, logged)
+    retry = provisioning.wait_for_http_request()
     # The gateway keeps its connection and its current certificate meanwhile.
     gateway.expect_no_log("mqtt_disconnected", duration=0.1)
     assert (gateway.identity / "device.crt").read_bytes() == short.chain_pem

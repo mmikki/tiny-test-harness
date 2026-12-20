@@ -918,6 +918,7 @@ class Gateway:
 
     def renew(self) -> bool:
         """Get a new certificate with a new key. Return True if it is stored."""
+        log("renewal_started", attempt=self.renew_attempt)
         key = self.keys.new(self.device_id)
         identity = self.identity.path
         try:
