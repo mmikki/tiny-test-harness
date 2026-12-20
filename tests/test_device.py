@@ -425,7 +425,8 @@ def test_a_decoder_named_in_the_table_reads_a_boards_serial_log(journal, tmp_pat
 
 
 def test_a_decoder_reads_a_process_log_and_can_be_a_module(journal, tmp_path):
-    code = "import sys; print('~I boot 1', file=sys.stderr, flush=True); sys.stdin.read()"
+    # The process waits to be stopped: its stdin is /dev/null, so it can't wait on that.
+    code = "import sys, time; print('~I boot 1', file=sys.stderr, flush=True); time.sleep(60)"
     (tmp_path / "log.py").write_text(COMPACT)
     config = {"kind": "process", "command": [PY, "-c", code], "decoder": "log.py:decode", "base": str(tmp_path)}
     with load_dut(journal, config) as dut:
