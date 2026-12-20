@@ -85,6 +85,28 @@ be green. The gates still to be built are planned in section 5.
   every gate, in about 15 minutes: the steps that don't depend on each
   other run at the same time.
 
+**What the gates take** (#37), on the 8-core machine they were measured
+on, in seconds:
+
+| Step | 0.11.0, one at a time | 2026-12-20, independent steps together |
+|---|---:|---:|
+| lint, types | 14 | 2 |
+| unit, Python 3.11, 3.12 and 3.13 | 288 | 110–122 each |
+| samples, key files and PKCS#11 | 279 | 136 and 172 |
+| package | 16 | 24 |
+| bugs | 486 | 488 |
+| stability | 212 | 214 |
+| **Wall time** | **1,295** | **874** |
+
+The bug matrix is now more than half of a release's time. It is kept
+whole: running only the tests declared to catch each bug would no longer
+show that no undeclared test fails, and fewer stability runs would see
+fewer flakes, so neither was adopted. For a release, the nightly workflow
+started on the release branch runs bugs and stability as two jobs at once,
+in about 13 minutes on GitHub's runners, and nobody's machine waits on it
+(section 4). The summary of `scripts/check.sh` gives each step's time, so
+a release's run shows where the time goes.
+
 | Gate | What | Where |
 |---|---|---|
 | Lint and format | ruff check and ruff format (`[tool.ruff]` in `pyproject.toml`) | CI |

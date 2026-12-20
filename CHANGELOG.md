@@ -43,6 +43,13 @@ minor release may change the public API. Every such change is listed under
   fake device waited on stdin, which the harness sets to `/dev/null`, so it
   exited by itself, and the test's SIGTERM could cut coverage off while it
   wrote that process's data. The fake device now waits to be stopped (#37).
+- **`scripts/check.sh release` runs the bug matrix again:** since the steps
+  ran together, the step after them, `bugs`, ran `package` a second time in
+  its place, because a function reused the main loop's variable, and the
+  release still passed. Any step that runs alone after steps run together
+  was affected; `ci` and a step on its own were not, nor was the nightly
+  workflow. `docs/maintaining.md`, section 3, records what each gate takes
+  (#37).
 
 ## [0.11.0] - 2026-12-20
 

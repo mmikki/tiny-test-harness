@@ -158,14 +158,16 @@ batch=""
 flush() {
     [ -n "$batch" ] || return 0
     echo "running together:$batch"
-    for step in $batch; do
-        rm -f ".check/$step.db" ".check/$step.db-wal" ".check/$step.db-shm"
-        run_logged "$step" &
+    # Not "step": a function's variables are the script's, and the main loop's
+    # step must survive this call.
+    for queued in $batch; do
+        rm -f ".check/$queued.db" ".check/$queued.db-wal" ".check/$queued.db-shm"
+        run_logged "$queued" &
     done
     wait
-    for step in $batch; do
-        read -r status seconds <".check/$step.result"
-        report "$step" "$status" "$seconds"
+    for queued in $batch; do
+        read -r status seconds <".check/$queued.result"
+        report "$queued" "$status" "$seconds"
     done
     batch=""
 }
