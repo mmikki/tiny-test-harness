@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+Tests change the broker's access rules while it runs.
+
 ### Added
 
 - **`Mosquitto.reload()`** (MQTT-15): the running broker reads its
@@ -17,7 +21,6 @@ minor release may change the public API. Every such change is listed under
   releases or holds a device. Recorded as `broker.reload_requested` and
   `broker.reloaded`. For the lean-c-iot-client's authorization tests,
   which sent SIGHUP themselves.
-
 - **A watcher for the rules on GitHub:** `.github/workflows/settings.yml`
   compares the repository's settings and rulesets with
   `.github/settings-expected.json` every hour, and opens an issue for the
@@ -25,9 +28,10 @@ minor release may change the public API. Every such change is listed under
   dev-process's comparison, pinned to a commit. It changes nothing in the
   package.
 - **The evidence pack** (`.github/workflows/evidence.yml` and
-  `evidence-trigger.yml`, and the areas in `.github/evidence.toml`): for each pull request, one comment with
-  what it changes, by area, its intent, checks and flags, and the
-  status `evidence` (`docs/maintaining.md`, section 3).
+  `evidence-trigger.yml`, and the areas in `.github/evidence.toml`): for
+  each pull request, one comment with what it changes, by area, its
+  intent, checks and flags, and the required status `evidence`
+  (`docs/maintaining.md`, section 3). It changes nothing in the package.
 - **`CLAUDE.md`,** the rules for the agent's sessions: the ones shared
   with lean-c-iot-client, from dev-process, and this project's own.
 
@@ -290,7 +294,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.8.0...v0.9.0
