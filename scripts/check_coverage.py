@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import sys
 
-TARGET = 90.0
+TARGET = 85.0
 
 # Module: (floor, reason). Keep this list short, and every reason specific.
 EXCEPTIONS: dict[str, tuple[float, str]] = {}

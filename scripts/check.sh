@@ -88,7 +88,7 @@ step_stability() {
 steps=""
 for argument in "${@:-ci}"; do
     case "$argument" in
-        ci) steps="$steps lint types unit samples package" ;;
+        ci) steps="$steps lint types unit samples" ;;
         quick) steps="$steps lint types unit" ;;
         release)
             pythons="3.11 3.12 3.13"

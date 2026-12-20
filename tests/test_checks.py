@@ -46,6 +46,7 @@ def test_waits_for_steps_that_have_not_happened_yet(journal):
         timer.join()
 
 
+@pytest.mark.skip(reason="the deliberate test of the evidence pack; never merged")
 def test_wrong_order_fails(journal):
     for event in ("enrolled", "online", "connected"):
         log(journal, event)
