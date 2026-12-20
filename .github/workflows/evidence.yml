@@ -33,4 +33,4 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: mmikki/dev-process/evidence/compute@828c082f8b23bd8bef7f79316f49af2000a6cfb6 # main, 2026-12-20, the gate log
+      - uses: mmikki/dev-process/evidence/compute@784113ac60f046258b0ad70840382ff9a4e3ffec # main, 2026-12-20, the contract delta

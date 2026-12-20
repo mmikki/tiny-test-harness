@@ -24,6 +24,10 @@ minor release may change the public API. Every such change is listed under
   the coverage floor lowered, a suppression added or a check removed is a
   red flag naming the file and line; a gate made stronger is listed in
   green. The rules are in `.github/evidence.toml`.
+- **The evidence pack compares the public API:** names, signatures, record
+  types, the plugin's options and fixtures, the command line's arguments
+  and the journal's schema version, before and after each change. A
+  breaking change without a "Breaking" entry here fails `evidence`.
 
 ## [0.11.0] - 2026-12-20
 
