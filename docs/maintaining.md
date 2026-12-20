@@ -132,7 +132,10 @@ coverage floor lowered, a suppression added, a check removed) are in
 `.github/evidence.toml`, with what section 1 calls the public API: the
 pack compares it before and after each change, and a breaking change
 without a "Breaking" entry in the changelog's Unreleased section fails
-`evidence`. It is dev-process's action
+`evidence`. A change to the process (`.github/`, `scripts/` and the other
+process paths) that weakens a gate, or breaks the API with its entry,
+merges only once the owner's approval names those flags in its comment:
+`ack G3, C2`. A review runs the pack again. It is dev-process's action
 `evidence/compute`, pinned to a commit; its
 [README](https://github.com/mmikki/dev-process/blob/main/evidence/README.md)
 says what the description holds. A workflow without permissions,
