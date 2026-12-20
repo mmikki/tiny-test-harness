@@ -165,6 +165,7 @@ when to revisit it.
 | MQTT-12 | C | R | A scripted MQTT server, without a broker, where the test decides every answer. Needed for enhanced authentication, sessions whose state the test defines entirely, or running where Mosquitto isn't available. | planned | Not now: `docs/architecture.md`, section 5.1 |
 | MQTT-13 | S | R | In client mode, tests can give the broker access rules, so the DUT is refused what a real server would refuse it, such as another device's topics. | done | `test_mqtt.py` |
 | MQTT-14 | S | R | In client mode, tests can send the MQTT 5 message properties content type, payload format indicator, message expiry interval and user properties, and every recorded message, sent or received, carries the ones it has. | done | `test_mqtt.py` |
+| MQTT-15 | S | R | In client mode, tests can change the broker's access rules while it runs; the new rules apply to clients already connected, from their next message on, without closing a connection. | done | `test_mqtt.py` |
 
 ### 4.4 HTTP
 

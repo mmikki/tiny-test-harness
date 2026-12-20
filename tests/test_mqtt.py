@@ -118,6 +118,55 @@ def test_an_acl_grants_each_client_only_its_own_topics(journal, ca, tmp_path):
             cloud.expect_no_publish("devices/#", duration=0.3)  # dev2's was denied
 
 
+def test_a_reload_changes_the_rules_for_clients_already_connected(journal, ca, tmp_path):
+    cloud_reads = ["user cloud", "topic read devices/#"]
+    granted = ["pattern readwrite devices/%u/#", *cloud_reads]
+    with Mosquitto(journal, tmp_path / "b", **broker_files(ca, tmp_path / "b"), acl=granted) as broker:
+        broker.start()
+        with MqttClient(journal, "localhost", broker.port, name="cloud", subscribe=["devices/#"],
+                        ssl_context=client_context(ca, "cloud")) as cloud, \
+             MqttClient(journal, "localhost", broker.port, name="device", subscribe=["none"],
+                        ssl_context=client_context(ca, "dev1")) as device:  # fmt: skip
+            mark = journal.last_seq
+            device.publish("devices/dev1/status", "allowed", qos=0)
+            assert cloud.wait_for_publish("devices/#").payload == b"allowed"
+
+            reloaded = broker.reload(cloud_reads)
+            assert broker.acl_file.read_text() == "".join(f"{line}\n" for line in cloud_reads)
+            device.publish("devices/dev1/status", "denied", qos=0)
+            cloud.expect_no_publish("devices/#", duration=0.3)
+
+            broker.reload(granted)
+            device.publish("devices/dev1/status", "allowed again", qos=0)
+            assert cloud.wait_for_publish("devices/#").payload == b"allowed again"
+
+            assert not [r for r in journal.records(mark) if r.type == "mqtt.disconnected"]
+            requested = next(r for r in journal.records(mark) if r.seq == reloaded.related_to)
+            assert requested.type == "broker.reload_requested"
+            assert requested.attributes["acl"] == cloud_reads
+
+
+def test_a_reload_without_rules_reads_the_configuration_again(broker):
+    reloaded = broker.reload()
+    assert reloaded.type == "broker.reloaded"
+    assert broker.log_lines("Reloading config")
+    assert broker.running
+
+
+def test_a_reload_needs_a_running_broker_with_rules_to_change(broker):
+    with pytest.raises(RuntimeError, match="no access rules to change"):
+        broker.reload(["topic read #"])
+    broker.stop()
+    with pytest.raises(RuntimeError, match="is not running"):
+        broker.reload()
+
+
+def test_a_reload_not_seen_in_time_is_an_error(broker, monkeypatch):
+    monkeypatch.setattr(mqtt_module, "_reloaded", lambda name: lambda r: False)
+    with pytest.raises(HarnessError, match="did not reload in 0.2 s"):
+        broker.reload(timeout=0.2)
+
+
 def test_without_an_acl_every_client_may_use_every_topic(broker):
     assert broker.acl_file is None
     assert "acl_file" not in broker.config_file.read_text()
