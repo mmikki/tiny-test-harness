@@ -1,0 +1,38 @@
+# The evidence pack (mmikki/dev-process, evidence/README.md; each project
+# copies it from there as .github/workflows/evidence.yml): computed for
+# each pull request at each push and edit of its description, and again
+# when CI finishes, and kept as one comment and the commit status
+# `evidence`.
+#
+# It runs on pull_request_target and workflow_run, so the workflow, the
+# pinned action and the adapter are main's, never the pull request's
+# (docs/release-process.md, principle 3). The pull request is read
+# through the API as data; nothing from it is checked out or run. Keep it
+# so: no checkout, no step that runs the pull request's code.
+name: evidence
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: [CI] # the project's CI workflow, by its name
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: evidence-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    if: github.event_name == 'pull_request_target' || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: mmikki/dev-process/evidence/compute@49b020182d48f3276b601ab14af75979dea5989f # main, 2026-12-20
