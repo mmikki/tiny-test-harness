@@ -1,0 +1,75 @@
+{
+  "may_be_hidden": [
+    "repository/allow_auto_merge",
+    "repository/allow_squash_merge",
+    "repository/allow_merge_commit",
+    "repository/allow_rebase_merge",
+    "repository/squash_merge_commit_title",
+    "repository/squash_merge_commit_message",
+    "repository/delete_branch_on_merge",
+    "rulesets/Protect main/bypass_actors"
+  ],
+  "repository": {
+    "visibility": "public",
+    "default_branch": "main",
+    "archived": false,
+    "allow_auto_merge": true,
+    "allow_squash_merge": true,
+    "allow_merge_commit": false,
+    "allow_rebase_merge": false,
+    "squash_merge_commit_title": "PR_TITLE",
+    "squash_merge_commit_message": "PR_BODY",
+    "delete_branch_on_merge": true
+  },
+  "private_vulnerability_reporting": true,
+  "collaborators": {
+    "mmikki": "admin",
+    "mmikki-agent": "write"
+  },
+  "rulesets": {
+    "Protect main": {
+      "source": "mmikki/tiny-test-harness",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "~DEFAULT_BRANCH"
+          ]
+        }
+      },
+      "bypass_actors": [],
+      "rules": {
+        "deletion": {},
+        "non_fast_forward": {},
+        "required_status_checks": {
+          "strict_required_status_checks_policy": false,
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            "Harness tests and coverage, Python 3.11 (app 15368)",
+            "Harness tests and coverage, Python 3.12 (app 15368)",
+            "Harness tests and coverage, Python 3.13 (app 15368)",
+            "Lint, format and types (app 15368)",
+            "Package builds, installs and loads (app 15368)",
+            "Sample applications, keys in file (app 15368)",
+            "Sample applications, keys in pkcs11 (app 15368)"
+          ]
+        },
+        "required_linear_history": {},
+        "pull_request": {
+          "required_approving_review_count": 1,
+          "dismiss_stale_reviews_on_push": true,
+          "required_reviewers": [],
+          "require_code_owner_review": false,
+          "require_last_push_approval": true,
+          "required_review_thread_resolution": true,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "squash"
+          ]
+        }
+      }
+    }
+  }
+}

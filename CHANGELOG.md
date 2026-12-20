@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **A watcher for the rules on GitHub:** `.github/workflows/settings.yml`
+  compares the repository's settings and rulesets with
+  `.github/settings-expected.json` every hour, and opens an issue for the
+  owner when they differ (`docs/maintaining.md`, section 3), with
+  dev-process's comparison, pinned to a commit. It changes nothing in the
+  package.
+- **`CLAUDE.md`,** the rules for the agent's sessions: the ones shared
+  with lean-c-iot-client, from dev-process, and this project's own.
+
 ## [0.10.1] - 2026-12-19
 
 The proxies no longer lose a client's last bytes.
