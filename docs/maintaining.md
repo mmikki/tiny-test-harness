@@ -104,8 +104,23 @@ by the owner after its last push, with the CI checks passing; squash merges
 only; no force push, no deletion, and no one may bypass it. Since
 2026-12-19 changes are made by an AI agent under its own account,
 mmikki-agent, and approved by the owner, so the review requirement works
-with one maintainer (the lean-c-iot-client's `docs/release-process.md`,
-evidence-based approval, holds the process).
+with one maintainer (dev-process's
+[release-process.md](https://github.com/mmikki/dev-process/blob/main/docs/release-process.md),
+evidence-based approval, holds the process, shared with
+lean-c-iot-client).
+
+**The watcher,** `.github/workflows/settings.yml`, compares the
+repository's settings and rulesets with `.github/settings-expected.json`
+every hour, and opens an issue that mentions the owner when they differ,
+or when it can't compare them; it closes the issue when they match
+again. The comparison is dev-process's action `settings/compare`, pinned
+to a commit; its
+[README](https://github.com/mmikki/dev-process/blob/main/settings/README.md)
+says what it checks and what it can't, such as a ruleset's bypass list,
+which the owner checks on GitHub after each change to a ruleset. To
+change a setting on purpose: change it on GitHub, then the file to
+match, in a pull request, which runs the comparison too.
+
 Dependabot keeps the workflows' actions up to date
 (`.github/dependabot.yml`), and alerts on vulnerable dependencies. Secret
 scanning with push protection, and private vulnerability reporting, are on.
@@ -113,7 +128,9 @@ scanning with push protection, and private vulnerability reporting, are on.
 ## 4. Making a release
 
 1. **Branch:** work on a branch, and open a pull request to `main`. Its CI
-   must pass.
+   must pass. Its description begins with `Intent:`; the agent turns on
+   auto-merge and requests the owner's review, and keeps at most three
+   pull requests open at a time.
 2. **Version:** in the pull request, set the version in `pyproject.toml`,
    and move the changelog's "Unreleased" entries under the new version and
    today's date.

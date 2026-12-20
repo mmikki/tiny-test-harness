@@ -64,8 +64,12 @@ every bug is caught as declared. It runs nightly in CI, and takes about
 
 - **Keep each pull request to one change**, with tests, and update the
   documentation it affects.
-- **Describe what changed and why.** For a behaviour change, also describe
-  how you checked it.
+- **Begin the description with `Intent:`**: one line on what the change
+  is for, and the issue or plan it comes from. Then describe what changed
+  and why, and for a behaviour change, how you checked it.
+- **The owner approves it,** after its last push. Once approved and green,
+  GitHub merges it as one squashed commit, with the pull request's title
+  and description as its message.
 - **Sign off every commit** under the
   [Developer Certificate of Origin](https://developercertificate.org/):
   `git commit -s` adds the `Signed-off-by` line. By signing off, you
