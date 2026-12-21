@@ -34,6 +34,14 @@ minor release may change the public API. Every such change is listed under
 
 ### Fixed
 
+- **A slow download's test fits a busy CI runner without missing more:**
+  other records may wait up to 0.25 s instead of 0.1 s while a large
+  response is sent (a runner took 0.111 s once), and the test's client
+  pauses 0.4 s instead of 0.2 s, so a send that held the journal while the
+  client paused would still exceed it (#48).
+- **`scripts/check.sh stability` shows the limits on processes and threads,**
+  and the most it used at once, so that a run that fails with "can't start
+  new thread" shows what ran out (#48).
 - **`SerialLog` keeps what a simulated board sends as it is connected:**
   pyserial discards what has arrived when it opens a `socket://` port, so a
   board that wrote at once, as QEMU's UART can, could lose its first lines

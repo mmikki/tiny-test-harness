@@ -79,9 +79,22 @@ step_bugs() {
 }
 
 # Clean runs only: the matrix fails a run without bugs on any failure.
+# It also shows the limits on processes and threads, and the most it used,
+# so that a run that fails with "can't start new thread" shows what ran out (#48).
 step_stability() {
-    in_container "python scripts/bug_matrix.py --check --bugs '' --runs ${STABILITY_RUNS:-5} --jobs $jobs \
-        --out /work/.bug-matrix/stability tests"
+    in_container "
+        echo \"limits: pids.max \$(cat /sys/fs/cgroup/pids.max 2>/dev/null || echo unknown),\" \
+            \"max processes \$(awk '/Max processes/ {print \$3}' /proc/self/limits), threads-max \$(cat /proc/sys/kernel/threads-max), processors \$(nproc)\"
+        (peak=0; while :; do
+            n=\$(ls -d /proc/[0-9]*/task/* 2>/dev/null | wc -l)
+            if [ \"\$n\" -gt \"\$peak\" ]; then peak=\$n; echo \"\$n at \$(date +%T)\" >/tmp/peak; fi
+            sleep 0.2
+        done) &
+        python scripts/bug_matrix.py --check --bugs '' --runs ${STABILITY_RUNS:-5} --jobs $jobs \
+            --out /work/.bug-matrix/stability tests
+        status=\$?
+        echo \"most processes and threads at once: \$(cat /tmp/peak 2>/dev/null || echo unknown)\"
+        exit \$status"
 }
 
 # Groups of steps.
