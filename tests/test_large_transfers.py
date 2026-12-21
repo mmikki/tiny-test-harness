@@ -98,7 +98,10 @@ def test_a_slow_download_takes_as_long_as_it_needs_and_holds_nothing_else(server
     probe = threading.Thread(target=other_channel)
     probe.start()
     received = {}
-    reader = threading.Thread(target=lambda: received.update(body=read_response(sock, 2 * MB, 0.2)))
+    # The reader pauses for most of the send time limit, so that a send that
+    # held the journal while the client paused would hold up other records
+    # for longer than they may wait (#48).
+    reader = threading.Thread(target=lambda: received.update(body=read_response(sock, 2 * MB, 0.4)))
     reader.start()
     started = time.monotonic()
     request.respond(200, body=body)
@@ -109,7 +112,9 @@ def test_a_slow_download_takes_as_long_as_it_needs_and_holds_nothing_else(server
     sock.close()
     assert received["body"] == body
     assert took > 3 * http_module.SEND_TIMEOUT, took  # much longer than the limit, in total
-    assert max(delays) < 0.1, max(delays)  # and no other record had to wait for it
+    # And no other record had to wait for it. 0.25 s leaves a busy CI runner
+    # its pauses (0.11 s seen), and is still well below the reader's.
+    assert max(delays) < 0.25, max(delays)
 
 
 def test_a_client_that_stops_reading_fails_the_send(server, journal, monkeypatch):
