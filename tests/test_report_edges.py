@@ -199,6 +199,12 @@ def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
     assert "{{" not in sequence.render(model)
     text = sequence.mermaid(model)
     assert "s later" in text and "--x" in text and "-->>" in text
+    # The device's log events are a group of their own, shown on request; the
+    # default Mermaid view leaves them out.
+    events = [st for st in model["steps"] if st["record"]["type"] == "log.event"]
+    assert [st["label"] for st in events] == ["started", "slow"]
+    assert all(st["group"] == "events" for st in events)
+    assert "started" not in text and "slow" not in text
 
 
 def test_the_sequence_command_line(gallery, tmp_path, monkeypatch, capsys):
@@ -246,6 +252,13 @@ def test_body_and_certificate_descriptions():
     assert sequence.describe_body(b"\xff\xfe")[0] == "2 B binary"
     assert sequence.describe_body(b"plain text") == ("", "plain text")
     assert sequence.describe_body(b"[1, 2]")[0] == ""
+    # CBOR: a map, summed up as JSON is, then the bytes as sent.
+    summary, preview = sequence.describe_body(bytes.fromhex("a2617601636d6170a1616b4101"))
+    assert summary == "CBOR, v=1"
+    assert '"map": {\n    "k": "h\'01\'"' in preview
+    assert preview.endswith("As sent, 13 B:\na2 61 76 01 63 6d 61 70 a1 61 6b 41 01")
+    assert sequence.describe_body(bytes(200) + b"\xa0")[0] == "201 B binary"  # not one CBOR item
+    assert sequence.describe_body(b"\x18\xff")[0] == "2 B binary"  # one number: likely not CBOR
     summary, preview = sequence.describe_body(json.dumps({f"k{i}": "v" * 3000 for i in range(5)}).encode())
     assert summary.count("=") == 4 and preview.endswith("…")
     assert sequence.describe_body(("x" * (sequence.MAX_PREVIEW + 10)).encode())[1].endswith("…")

@@ -67,19 +67,23 @@ The tour also makes two checks that product people asked for:
   the test made the world do, such as a server's reply or a command.
   **Red** marks something rejected or failed.
 - **Boxes on a column** are the gateway's own log events. They are the only
-  view of its internal work.
+  view of its internal work. Only those the test checked are shown at
+  first; tick "Device log events" to see them all.
 - **A green tick** means the test checked that message. Hover over it to see
   what was expected.
 - **Time** runs down the left edge, from the start of the test. Long pauses
   show as a grey band, such as "7.00 s later" while the gateway waits for
   renewal.
 - **Click any row** to see the full message: headers, body, and the
-  certificate or request inside it. On wide screens, the record appears in a
+  certificate or request inside it. A JSON body is laid out, and so is a
+  CBOR one, with the bytes as sent below it; a byte string that holds CBOR
+  itself shows its value under `<<CBOR>>`. On wide screens, the record appears in a
   panel beside the diagram. Drag the line between them, or focus it and use
   the arrow keys, to make the panel wider. Double-click the line to go back
   to the default width. Your browser remembers the width you choose.
 - **The checkboxes** at the top show what's hidden by default: the test's
-  setup and teardown, TCP and TLS connection details, and the broker's log.
+  setup and teardown, TCP and TLS connection details, the device's log
+  events that the test didn't check, and the broker's log.
 
 Below the diagram is the test's code. Lines marked "not recorded" are checks
 written as plain `assert`s. They ran, but the diagram can't show them.
