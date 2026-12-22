@@ -446,3 +446,46 @@ def test_report_database_errors(tmp_path):
         _db.find_test(db, "three")
     with pytest.raises(SystemExit, match="matches several tests"):
         _db.find_test(db, "test_")
+
+
+def test_log_events_between_two_programs_are_arrows(tmp_path):
+    """LOG-9: an event sent `to` or received `from` a peer is an arrow; a
+    message both sides log is drawn once, by its sender."""
+    path = tmp_path / "peers.db"
+    j = Journal(path)
+    j.start_test("tests/test_tls.py::test_hello")
+    a = j.append
+    a("lifecycle", "test.call_started")
+    for name in ("client", "server"):
+        a("lifecycle", "dut.started", channel=name, direction="outbound", attributes={"run": 1})
+
+    def event(channel, **fields):
+        a("message", "log.event", channel=channel, direction="inbound", attributes={"level": "info", **fields})
+
+    event("client", event="tls.sent", to="server", message="ClientHello", sni="api.example")
+    event("server", event="tls.received", **{"from": "client"}, message="ClientHello", sni="api.example")
+    event("server", event="tls.sent", to="client", message="ServerHello", alpn="hello/2")
+    event("client", event="tls.received", **{"from": "server"}, message="ServerHello")
+    event("client", event="tls.received", **{"from": "server"}, message="Finished")  # the server didn't log it
+    event("client", event="hello.sent", to="resolver")  # a peer with no records of its own
+    event("client", event="tls.state", state="connected")
+    a("lifecycle", "test.call_finished")
+    j.finish_test("passed", None)
+    j.close()
+    model = sequence.build(path, "test_hello", None, tmp_path)
+    roles = {p["id"]: p["role"] for p in model["participants"]}
+    assert roles == {"client": "device under test", "server": "device under test", "resolver": "peer"}
+    arrows = [(s["source"], s["target"], s["label"], s["detail"]) for s in model["steps"] if s["kind"] == "arrow"]
+    assert arrows == [
+        ("client", "server", "ClientHello", "sni=api.example"),
+        ("server", "client", "ServerHello", "alpn=hello/2"),
+        ("server", "client", "Finished", ""),
+        ("client", "resolver", "hello.sent", ""),
+    ]
+    received = [s for s in model["steps"] if s["label"].startswith("received ")]
+    assert [(s["source"], s["label"], s["group"]) for s in received] == [
+        ("server", "received ClientHello", "events"),
+        ("client", "received ServerHello", "events"),
+    ]
+    text = sequence.mermaid(model)
+    assert "->>p1: ClientHello" in text and "received ClientHello" not in text

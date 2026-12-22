@@ -69,6 +69,15 @@ The tour also makes two checks that product people asked for:
 - **Boxes on a column** are the gateway's own log events. They are the only
   view of its internal work. Only those the test checked are shown at
   first; tick "Device log events" to see them all.
+- **A log event that names a peer is an arrow,** not a box: one with a
+  `to` field is a message its program sent to that peer, and one with
+  `from` a message it received (LOG-9). Its `message` field, or else the
+  event's name, labels the arrow. When both programs log the same
+  message, the sender's event draws it; the receiver's, matched by
+  `message` in order, is a box beside it, among the log events. A peer
+  that has no records of its own gets a column of its own. So two
+  programs that talk to each other, such as a TLS client and server,
+  draw their conversation from their own logs.
 - **A green tick** means the test checked that message. Hover over it to see
   what was expected.
 - **Time** runs down the left edge, from the start of the test. Long pauses
