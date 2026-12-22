@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Messages between two programs, from their logs (LOG-9):** in the
+  sequence diagram, a structured log event with a `to` or `from` field
+  is an arrow between its program and that peer, labelled by its
+  `message` field or its name. A message both sides log is drawn once,
+  by the sender; the receiver's event is a note beside it, among the log
+  events. A peer with no records of its own gets a column. For
+  tls-handshake-lab's client and server, whose TLS messages are their
+  own log events.
+
 ## [0.13.0] - 2026-12-22
 
 The MQTT proxy can act as a hostile peer.

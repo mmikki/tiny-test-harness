@@ -34,6 +34,7 @@ TEMPLATE = Path(__file__).with_name("sequence.html")
 MAX_PREVIEW = 6000
 # Log event attributes that every event has, so they say nothing in a label.
 _COMMON_LOG_FIELDS = {"time", "level", "event", "device_id"}
+_PEER_FIELDS = {"to", "from", "message"}  # a message between two participants (LOG-9)
 
 
 @dataclass
@@ -207,6 +208,14 @@ def find_participants(records: list[Record]) -> tuple[dict[str, Participant], di
         else:
             role, side = "channel", "right"
         participants[channel] = Participant(channel, channel, role, side, first[channel])
+    # A peer that a log event names, and that has no records of its own.
+    for r in records:
+        if r.type != "log.event":
+            continue
+        for key in ("to", "from"):
+            peer = r.attributes.get(key)
+            if isinstance(peer, str) and peer and peer not in participants and peer not in alias:
+                participants[peer] = Participant(peer, peer, "peer", "right", r.seq)
     return participants, alias
 
 
@@ -227,6 +236,7 @@ class _Builder:
         self.steps: list[Step] = []
         self.step_of: dict[int, Step] = {}
         self.client_cert: dict[str, dict] = {}
+        self.unreceived: list[tuple[str, str, str, Step]] = []  # (sender, receiver, message, arrow)
 
     def phase(self, r: Record) -> str:
         if r.seq < self.start_seq:
@@ -343,14 +353,38 @@ class _Builder:
 
     def _log_event(self, r: Record) -> None:
         a = r.attributes
-        fields = [f"{k}={v}" for k, v in a.items() if k not in _COMMON_LOG_FIELDS
+        fields = [f"{k}={v}" for k, v in a.items() if k not in _COMMON_LOG_FIELDS | _PEER_FIELDS
                   and isinstance(v, (str, int, float, bool))]  # fmt: skip
         level = a.get("level", "info")
         style = {"warning": "warn", "error": "rejected", "critical": "rejected"}.get(level, "dut")
+        to, sender = a.get("to"), a.get("from")
+        if (isinstance(to, str) and to) or (isinstance(sender, str) and sender):
+            self._peer_message(r, to, sender, ", ".join(fields), style)
+            return
         # Shown on request: the test's messages are the story, and a test that
         # checked an event keeps it in view all the same.
         self.add(r, "note", r.channel, label=str(a.get("event", "log event")),
                  detail=", ".join(fields), style=style, group="events")  # fmt: skip
+
+    def _peer_message(self, r: Record, to: Any, sender: Any, detail: str, style: str) -> None:
+        """An event that says it is a message sent `to` a peer, or received
+        `from` one, is an arrow between the two. When both sides log the same
+        message, the sender's event draws it, and the receiver's, matched by
+        `message` (or the event's name) in order, is a note beside it, shown
+        on request."""
+        own = r.channel or ""
+        message = str(r.attributes.get("message") or r.attributes.get("event", "message"))
+        if isinstance(to, str) and to:
+            step = self.add(r, "arrow", own, target=to, label=message, detail=detail, style=style)
+            self.unreceived.append((own, to, message, step))
+            return
+        assert isinstance(sender, str)
+        match = next((u for u in self.unreceived if u[:3] == (sender, own, message)), None)
+        if match is not None:
+            self.unreceived.remove(match)
+            self.add(r, "note", own, label=f"received {message}", detail=detail, style=style, group="events")
+        else:
+            self.add(r, "arrow", sender, target=own, label=message, detail=detail, style=style)
 
     def _log_invalid(self, r: Record) -> None:
         self.add(r, "note", r.channel, label="unparseable log line", style="warn", group="logs")
