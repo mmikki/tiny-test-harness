@@ -1,15 +1,10 @@
-"""The shared page shell for multi-run reports: tokens, type, tables, tooltips."""
+"""The shared page shell for multi-run reports: tokens, type, tables, tooltips.
+A page loads nothing from elsewhere, so the fonts are the reader's own."""
 
 from __future__ import annotations
 
 from collections.abc import Collection
 from html import escape
-
-FONTS = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500'
-    '&family=IBM+Plex+Sans:wght@400;500;600&display=swap">'
-)
 
 _LIGHT = """
   --bg: #f4f6f7; --panel: #ffffff; --ink: #172026; --muted: #5a6872; --line: #d3dade; --grid: #e6eaec;
@@ -102,7 +97,7 @@ def page(title: str, eyebrow: str, heading: str, lede: str, body: str) -> str:
     return (
         f"<title>{escape(title)}</title>\n"
         '<meta name="claude:viewport-fit-sides" content="cover">\n'
-        f"{FONTS}\n<style>{CSS}</style>\n"
+        f"<style>{CSS}</style>\n"
         f'<div class="wrap">\n<header><div class="eyebrow">{escape(eyebrow)}</div>'
         f'<h1>{escape(heading)}</h1><p class="lede">{lede}</p></header>\n{body}\n</div>\n'
         f"{TOOLTIP_JS}"

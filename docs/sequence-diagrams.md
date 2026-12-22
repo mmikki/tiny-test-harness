@@ -98,7 +98,8 @@ The tour also makes two checks that product people asked for:
   itself shows its value under `<<CBOR>>`. On wide screens, the record appears in a
   panel beside the diagram. Drag the line between them, or focus it and use
   the arrow keys, to make the panel wider. Double-click the line to go back
-  to the default width. Your browser remembers the width you choose.
+  to the default width. Your browser remembers the width you choose. In a
+  narrower window, the panel is at the bottom edge and scrolls on its own.
 - **The checkboxes** at the top show what's hidden by default: the test's
   setup and teardown, TCP and TLS connection details, the device's log
   events that the test didn't check, and the broker's log.

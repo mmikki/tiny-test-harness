@@ -1,10 +1,10 @@
 <title>{{TITLE}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-/* Layout: a header band, then the diagram (scrolls sideways on its own) beside a
-   sticky record inspector on wide screens; test code and reading notes below. */
+/* Layout: a header band, then the diagram (scrolls sideways on its own) with a
+   sticky record inspector, beside it on wide screens and at the bottom edge of
+   others; test code and reading notes below. The page loads nothing, so the
+   fonts are the reader's own. */
 :root {
   --bg: #f4f6f7; --panel: #ffffff; --ink: #172026; --muted: #5a6872; --line: #d3dade; --grid: #e6eaec;
   --dut: #1d5d8a; --dut-tint: #e3eef6; --stim: #a86200; --stim-tint: #fbefdc;
@@ -67,6 +67,10 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .diagram svg { display: block; }
 .inspector { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
 @media (min-width: 1600px) { .inspector { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); max-height: calc(100vh - 24px); overflow: auto; } }
+@media (max-width: 1599px) {
+  .main { display: block; min-width: 0; }
+  .inspector { position: sticky; bottom: 0; margin-top: 16px; max-height: 45vh; overflow: auto; box-shadow: 0 -6px 16px rgb(0 0 0 / .12); }
+}
 .inspector .empty { color: var(--muted); }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
@@ -489,7 +493,8 @@ function draw() {
       if (r.checks.length > 1) txt(badge, checkX + 12, checkY - 6, "×" + r.checks.length, { "font-size": 10, style: `fill:var(${ok ? "--ok" : "--bad"})` });
       el("title", {}, badge).textContent = r.checks.map(c => (c.passed ? "✓ " : "✕ ") + c.expected).join("\n");
     }
-    const pick = () => { selected = r.seq; inspect(r); document.querySelectorAll(".row.sel").forEach(n => n.classList.remove("sel")); g.classList.add("sel"); };
+    const pick = () => { selected = r.seq; inspect(r); document.querySelectorAll(".row.sel").forEach(n => n.classList.remove("sel")); g.classList.add("sel"); uncover(g); };
+    g.addEventListener("focus", () => { if (g.matches(":focus-visible")) uncover(g); });
     g.addEventListener("click", pick);
     g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
   }
@@ -500,8 +505,16 @@ function draw() {
   }
 }
 
+// On a narrow page the inspector lies over the diagram's lower part: scroll a
+// step out from under it.
+function uncover(step) {
+  if (!matchMedia("(max-width: 1599px)").matches) return;
+  const under = step.getBoundingClientRect().bottom - document.getElementById("inspector").getBoundingClientRect().top;
+  if (under > 0) scrollBy(0, under + 8);
+}
+
 function inspect(s) {
-  const box = document.getElementById("inspector"); box.textContent = "";
+  const box = document.getElementById("inspector"); box.textContent = ""; box.scrollTop = 0;
   const add = (tag, text, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; box.appendChild(n); return n; };
   add("h2", s.label);
   if (s.detail) add("div", s.detail).style.color = "var(--muted)";

@@ -218,6 +218,7 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.14.0** | Two programs under test that talk to each other: the sequence diagram draws the messages in their own logs as arrows between them (LOG-9), for tls-handshake-lab's client and server. Released 2026-12-22. |
 | **0.15.0** | Log events that explain themselves in the sequence diagram, with links (LOG-10), for tls-handshake-lab, whose diagrams teach TLS. Released 2026-12-22. |
 | **0.16.0** | A sequence diagram that offers and explains only what its test has, in a report's own words (RUN-8), for tls-handshake-lab. Released 2026-12-22. |
+| **0.16.1** | Reports that load nothing from the internet, and a sequence diagram whose details stay in view in a narrow window. Released 2026-12-22. |
 | **0.17.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |

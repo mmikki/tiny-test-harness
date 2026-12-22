@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from tiny_test_harness.journal import Journal
 from tiny_test_harness.reports import _dataset, coverage, performance, sequence, stability, timing
@@ -46,6 +47,10 @@ def fake_journal(path, label=None):
     journal.close()
 
 
+# What makes a browser fetch something when a page opens (RUN-7).
+LOADS = re.compile(r"<(link|img|iframe|script)\b[^>]*(href|src)=|@import|url\((?!#)|\bfetch\(", re.IGNORECASE)
+
+
 def test_sequence_model_draws_arrows_and_attaches_checks(tmp_path):
     fake_journal(tmp_path / "none-0.db")
     model = sequence.build(tmp_path / "none-0.db", "t99", None, tmp_path)
@@ -58,7 +63,8 @@ def test_sequence_model_draws_arrows_and_attaches_checks(tmp_path):
     assert steps["tcp.connected"]["target"] == "broker"  # the proxy is drawn as the broker
     assert steps["broker.started"]["phase"] == "setup"
     assert steps["tcp.closed"]["phase"] == "teardown"
-    assert "{{" not in sequence.render(model)
+    page = sequence.render(model)
+    assert "{{" not in page and not LOADS.search(page)
     assert "->>" in sequence.mermaid(model)
 
 
@@ -86,6 +92,8 @@ def test_multi_run_reports_render(tmp_path):
                                      {"type": "mqtt.publish", "topic": "devices/+/status"})]  # fmt: skip
     pages = [timing.render(runs), stability.render(runs), performance.render(runs, latencies, "x.toml"),
              coverage.render(runs, ["started", "renewed"], [])]  # fmt: skip
+    for page in pages:
+        assert not LOADS.search(page)
     assert all(page.startswith("<title>") for page in pages)
     assert "renewed" in pages[3]
 

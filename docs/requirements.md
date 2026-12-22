@@ -2,7 +2,7 @@
 
 Status: reviewed. The project owner accepted every requirement on
 2026-12-06 (decision D-4 in `docs/history/productization.md`). The *Status* and
-*Evidence* columns show what the latest release, 0.16.0, meets. Since the review, the owner
+*Evidence* columns show what the latest release, 0.16.1, meets. Since the review, the owner
 changed REC-10 on 2026-12-06: bodies over 1 MiB are shortened by default.
 
 See [architecture.md](architecture.md) for how the harness is designed.
@@ -94,7 +94,7 @@ The owner accepted every requirement and priority in the review of
 2026-12-06, whatever its origin. IDs are permanent. If a requirement is
 dropped, its ID is not reused.
 
-**Status**, for release 0.16.0
+**Status**, for release 0.16.1
 
 - **done**: implemented, with the evidence given.
 - **partial**: some of it is implemented. The cell says what is missing.
@@ -298,7 +298,7 @@ much more attention to what tests can verify (EXP-2, EXP-9).
 | RUN-4 | M | P | Reports distinguish failed expectations, inconclusive results and harness or environment errors, such as a missing serial port. A failure is classified by its cause, not by when it is detected. For example, a DUT crash found while cleaning up after a test is a failure. | partial | Failures and harness errors are separate, and a DUT crash found in cleanup is a failure: `test_harness.py` (`test_plugin_stores_test_outcomes`). No inconclusive outcome yet. |
 | RUN-5 | M | P | Run on Linux. Other operating systems can be considered later. | done | CI on Linux |
 | RUN-6 | S | P | Independent harness processes can run on one computer without conflicting over ports, broker state or DUTs. | partial | The bug matrix runs 6 suites at once (`scripts/bug_matrix.py --jobs`). Mosquitto's port is chosen just before it starts, so two processes could rarely pick the same one. |
-| RUN-7 | C | R | Make reports from journals, for people: sequence diagrams of a test's traffic, timing and latency, stability across runs, and which behaviour of the DUT the tests saw. They are experimental until 1.0.0. | partial | Experimental: `test_reports.py`, `test_report_edges.py` |
+| RUN-7 | C | R | Make reports from journals, for people: sequence diagrams of a test's traffic, timing and latency, stability across runs, and which behaviour of the DUT the tests saw. They load nothing when opened, so they work offline and tell nobody. They are experimental until 1.0.0. | partial | Experimental: `test_reports.py`, `test_report_edges.py` |
 | RUN-8 | C | R | The sequence diagram offers only the checkboxes, and explains only the colours, that its test uses. A project that draws something else than a device under test can put its own words in place of the page's (`sequence.render`'s `words`). For tls-handshake-lab. | done | `test_report_edges.py` |
 
 ## 5. Quality requirements
