@@ -213,7 +213,8 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.10.0** | MQTT 5 message properties in client mode (MQTT-14): `MqttClient.publish()` sends content type, payload format, message expiry and user properties, and every message records the ones it has, for the lean-c-iot-client's forwarder (its FWD-13). Released 2026-12-12. |
 | **0.10.1** | The proxies keep a client's last bytes when a write to it fails, found by the lean-c-iot-client's system tests in CI. Released 2026-12-19. |
 | **0.11.0** | Changing the broker's access rules while it runs (MQTT-15): `Mosquitto.reload()`, for the lean-c-iot-client's authorization tests, which sent SIGHUP themselves. Released 2026-12-20. |
-| **0.12.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.12.0** | A sequence diagram that opens on the messages, with the device's log events behind a checkbox, and CBOR bodies decoded, for the lean-c-iot-client's tour; the independent gates run at the same time, and the evidence pack compares the public API. Released 2026-12-22. |
+| **0.13.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 

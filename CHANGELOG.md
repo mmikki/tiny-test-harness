@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-22
+
+The sequence diagram opens on the messages and decodes CBOR, and a release's
+gates take less time.
+
 ### Changed
 
 - **The sequence diagram opens on the messages:** the device's log events
@@ -359,7 +364,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.9.0...v0.10.0
