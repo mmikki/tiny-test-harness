@@ -43,6 +43,9 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .pill.skipped { background: var(--grid); color: var(--muted); }
 .message { font-family: var(--mono); font-size: 12px; color: var(--bad); white-space: pre-wrap; margin: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.inspector .about { margin: 0; max-width: 68ch; font-size: 14px; line-height: 1.5; }
+.inspector .about a { color: var(--dut); }
+.toolbar label[hidden] { display: none; }
 .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -484,6 +487,17 @@ function inspect(s) {
   const add = (tag, text, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; box.appendChild(n); return n; };
   add("h2", s.label);
   if (s.detail) add("div", s.detail).style.color = "var(--muted)";
+  if (s.about) {
+    for (const p of s.about.text) add("p", p, "about");
+    if (s.about.links.length) {
+      const read = add("p", "Read more: ", "about");
+      s.about.links.forEach((l, i) => {
+        if (i) read.append(" · ");
+        const a = document.createElement("a"); a.textContent = l.title; a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        read.appendChild(a);
+      });
+    }
+  }
   const rec = s.record, kv = add("dl", null, "kv");
   const rows = [["record", "#" + rec.seq], ["type", rec.type], ["channel", rec.channel], ["connection", rec.connection],
     ["direction", rec.direction], ["time", fmtT(s.t)], ["wall clock", rec.wall_time], ["related to", rec.related_to && "#" + rec.related_to],

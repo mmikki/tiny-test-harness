@@ -534,3 +534,37 @@ def test_a_message_recorded_by_its_receiver_first_is_drawn_once(tmp_path):
 def test_a_message_sent_long_after_one_received_is_another_message(tmp_path):
     steps = _peer_steps(tmp_path, [(0.0, "server", "from", "ping"), (5.0, "client", "to", "ping")])
     assert steps == [("arrow", "client", "server", "ping", "")] * 2
+
+
+def test_a_log_event_can_explain_itself(tmp_path):
+    """LOG-10: `about` is shown as text with links, not among the attributes."""
+    j = Journal(tmp_path / "about.db")
+    j.start_test("t")
+
+    def event(**attributes):
+        return j.append(
+            "message", "log.event", channel="dut", direction="inbound", attributes={"event": "e", **attributes}
+        )
+
+    records = [
+        event(about="One.\n\nTwo.", n=1),
+        event(
+            to="peer", about={"text": "Sent.", "links": {"RFC": "https://a.example/#1", "No": "javascript:alert(1)"}}
+        ),
+        event(about={"links": {"RFC": "https://a.example"}}),  # no text: an attribute like any other
+        event(about=7),
+        event(about={"text": "Odd.", "links": ["https://a.example"]}),
+    ]
+    j.finish_test("passed", None)
+    j.close()
+    steps = sequence._Builder(records).build()
+    assert [s.about for s in steps] == [
+        {"text": ["One.", "Two."], "links": []},
+        {"text": ["Sent."], "links": [{"title": "RFC", "url": "https://a.example/#1"}]},
+        None,
+        None,
+        {"text": ["Odd."], "links": []},
+    ]
+    assert ["about" in s.record["attributes"] for s in steps] == [False, False, True, True, False]
+    assert [s.detail for s in steps] == ["n=1", "", "", "", ""]
+    assert records[0].attributes["about"] == "One.\n\nTwo."  # the journal keeps it

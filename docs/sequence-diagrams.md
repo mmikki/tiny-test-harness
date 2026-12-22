@@ -79,6 +79,10 @@ The tour also makes two checks that product people asked for:
   that has no records of its own gets a column of its own. So two
   programs that talk to each other, such as a TLS client and server,
   draw their conversation from their own logs.
+- **A log event can explain itself** (LOG-10): its `about` field, a text or
+  `{"text": ..., "links": {title: address}}`, is shown at the top of the
+  panel when you click the event. A blank line starts a new paragraph, and
+  only https addresses become links.
 - **A green tick** means the test checked that message. Hover over it to see
   what was expected.
 - **Time** runs down the left edge, from the start of the test. Long pauses
