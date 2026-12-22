@@ -136,6 +136,9 @@ def gallery(tmp_path):
     packet(j, "DISCONNECT", "client", {"reason_code": 4})
     for action in ("intercepting", "held", "released", "dropped", "replaced", "answered", "injected", "other"):
         a("lifecycle", f"fault.mqtt_{action}", channel="mqtt", direction="outbound", attributes={"packet": "SUBACK"})
+    for action in ("mutating", "mutated", "paced", "stalled", "resumed"):
+        a("lifecycle", f"fault.mqtt_{action}", channel="mqtt", direction="outbound",
+          attributes={"packet": "SUBACK", "sender": "server", "mutated": "9000"})  # fmt: skip
     a("lifecycle", "fault.hold", channel="link", direction="outbound", attributes={"direction": "to_client"})
     # Files, folded by their numbers.
     for n in (1, 2, 3):
@@ -186,7 +189,9 @@ def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
                      "599", "connection refused", "CONNACK · Not authorized", "test sends SUBACK unprompted",
                      "test fault: other", "test writes r-001…003.json", "custom.thing",
                      "2 private keys in the token", "check failed: log event never",
-                     "test stops the broker", "broker stopped"):  # fmt: skip
+                     "test stops the broker", "broker stopped", "test will mutate the server's SUBACK",
+                     "test mutates SUBACK", "test trickles the server's bytes", "test stalls the server's bytes",
+                     "the server's bytes flow again"):  # fmt: skip
         assert any(expected in label for label in labels), expected
     secret = next(s for s in model["steps"] if s["label"] == "created c.json")
     assert "removed from the record: token" in secret["detail"]

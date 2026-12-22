@@ -601,11 +601,17 @@ class _Builder:
     def _fault(self, r: Record) -> None:
         if r.type.startswith("fault.mqtt_"):
             action = r.type.removeprefix("fault.mqtt_")
-            packet = r.attributes.get("packet", "")
+            packet = r.attributes.get("packet") or ""
+            sender = r.attributes.get("sender", "")
             label = {"intercepting": f"test will intercept {packet}", "held": f"test holds {packet}",
                      "released": f"test releases {packet}", "dropped": f"test drops {packet}",
                      "replaced": f"test replaces {packet}", "answered": f"test answers {packet} itself",
                      "injected": f"test sends {packet} unprompted",
+                     "mutating": f"test will mutate the {sender}'s {packet or 'packets'}",
+                     "mutated": f"test mutates {packet}" if r.attributes.get("mutated") is not None
+                     else f"test drops {packet}",
+                     "paced": f"test trickles the {sender}'s bytes", "stalled": f"test stalls the {sender}'s bytes",
+                     "resumed": f"the {sender}'s bytes flow again",
                      }.get(action, f"test fault: {action}")  # fmt: skip
             self.add(r, "action", self.channel(r), label=label, style="fault")
             return
