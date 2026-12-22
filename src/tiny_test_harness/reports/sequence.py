@@ -982,7 +982,19 @@ def title_of(test_id: str) -> tuple[str, str]:
     return f"{' '.join(words.split()[:3]).capitalize()} sequence", words.capitalize()
 
 
-def render(model: dict[str, Any]) -> str:
+# What a report can say in its own words (RUN-8): the checkboxes, the
+# legend, two facts of the header, the empty panel's text, and the notes.
+WORDS = {"setup", "connections", "events", "logs", "packets", "dut", "stimulus", "rejected", "infra", "checked",
+         "duration", "checks", "select", "notes"}  # fmt: skip
+
+
+def render(model: dict[str, Any], words: dict[str, Any] | None = None) -> str:
+    """The page. `words` replaces its own, by WORDS' names, for a report about
+    something else than a device under test. An empty one leaves that item out.
+    `notes` is a list, one text for each."""
+    if unknown := set(words or {}) - WORDS:
+        raise ValueError(f"the page has no {', '.join(sorted(unknown))}")
+    model["words"] = words or {}
     title, subtitle = title_of(model["test"]["id"])
     model["title"], model["subtitle"] = title, subtitle
     page = TEMPLATE.read_text()

@@ -45,7 +45,7 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
 .inspector .about { margin: 0; max-width: 68ch; font-size: 14px; line-height: 1.5; }
 .inspector .about a { color: var(--dut); }
-.toolbar label[hidden] { display: none; }
+[hidden] { display: none !important; }
 .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 13px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -125,17 +125,17 @@ svg .row.sel .hit { fill: var(--select); }
   </header>
 
   <div class="toolbar">
-    <label><input type="checkbox" id="opt-setup"> Setup and teardown</label>
-    <label><input type="checkbox" id="opt-connections"> Connection details</label>
-    <label><input type="checkbox" id="opt-events"> Device log events</label>
-    <label><input type="checkbox" id="opt-logs"> Broker and process logs</label>
-    <label><input type="checkbox" id="opt-packets"> All MQTT packets</label>
+    <label><input type="checkbox" id="opt-setup"> <span data-word="setup">Setup and teardown</span></label>
+    <label><input type="checkbox" id="opt-connections"> <span data-word="connections">Connection details</span></label>
+    <label><input type="checkbox" id="opt-events"> <span data-word="events">Device log events</span></label>
+    <label><input type="checkbox" id="opt-logs"> <span data-word="logs">Broker and process logs</span></label>
+    <label><input type="checkbox" id="opt-packets"> <span data-word="packets">All MQTT packets</span></label>
     <div class="legend" aria-label="Legend">
-      <span><i style="border-color:var(--dut)"></i>device behaviour</span>
-      <span><i class="dash" style="border-color:var(--stim)"></i>sent by the test</span>
-      <span><i style="border-color:var(--bad)"></i>rejected or failed</span>
-      <span><i style="border-color:var(--infra)"></i>harness setup</span>
-      <span><i class="tick">✓</i>checked by the test</span>
+      <span data-style="dut"><i style="border-color:var(--dut)"></i><span data-word="dut">device behaviour</span></span>
+      <span data-style="stimulus"><i class="dash" style="border-color:var(--stim)"></i><span data-word="stimulus">sent by the test</span></span>
+      <span data-style="rejected"><i style="border-color:var(--bad)"></i><span data-word="rejected">rejected or failed</span></span>
+      <span data-style="infra"><i style="border-color:var(--infra)"></i><span data-word="infra">harness setup</span></span>
+      <span data-style="checked"><i class="tick">✓</i><span data-word="checked">checked by the test</span></span>
     </div>
   </div>
 
@@ -144,7 +144,7 @@ svg .row.sel .hit { fill: var(--select); }
     <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" tabindex="0"
          aria-label="Width of the record panel" title="Drag to resize. Double-click for the default width."></div>
     <aside class="inspector" id="inspector" aria-live="polite">
-      <p class="empty">Select a step to see its record: attributes, body and the checks based on it.</p>
+      <p class="empty" data-word="select">Select a step to see its record: attributes, body and the checks based on it.</p>
     </aside>
   </div>
 
@@ -166,7 +166,7 @@ svg .row.sel .hit { fill: var(--select); }
     </section>
     <section class="card">
       <h2>Reading this diagram</h2>
-      <ul class="notes">
+      <ul class="notes" id="notes">
         <li>Each row is one journal record, in the order the harness stored them. The left column is the time from the start of the test function.</li>
         <li>Times are when the harness received or sent something, not when the device did.</li>
         <li>MQTT messages are drawn from the device through the broker. The journal records who received them, not who published them.</li>
@@ -187,6 +187,15 @@ const GUTTER = 96, HEAD = 70, PAD_R = 40;
 const COLORS = { dut: "--dut", stimulus: "--stim", rejected: "--bad", fault: "--bad", warn: "--warn", infra: "--infra" };
 const opts = { setup: false, connections: false, events: false, logs: false, packets: false };
 let selected = null;
+// A report's own words for the page's (sequence.render); an empty one leaves its item out.
+const words = data.words || {};
+for (const node of document.querySelectorAll("[data-word]")) {
+  const word = words[node.dataset.word];
+  if (word != null) node.textContent = word;
+  if (word === "") (node.closest("label, [data-style]") || node).hidden = true;
+}
+if (words.notes) document.getElementById("notes").replaceChildren(
+  ...words.notes.map(note => { const li = document.createElement("li"); li.textContent = note; return li; }));
 
 function el(name, attrs = {}, parent) {
   const node = document.createElementNS(NS, name);
@@ -230,8 +239,8 @@ const pill = document.createElement("span"); pill.className = "pill " + t.outcom
 meta.appendChild(pill);
 const facts = [
   ["run", t.run_id], ["started", t.started_at.replace("T", " ").slice(0, 19) + " UTC"],
-  ["test function", t.duration != null ? t.duration.toFixed(2) + " s" : "unknown"],
-  ["records", t.records], ["checks recorded", data.recorded_checks],
+  [words.duration ?? "test function", t.duration != null ? t.duration.toFixed(2) + " s" : "unknown"],
+  ["records", t.records], [words.checks ?? "checks recorded", data.recorded_checks],
 ];
 if (data.source) facts.push(["plain asserts", data.source.asserts.length]);
 const fmtB = n => n.toLocaleString("en-US") + " B";
@@ -239,6 +248,7 @@ const fmtKB = n => n < 10000 ? fmtB(n) : (n / 1000).toFixed(1) + " kB";
 const used = data.data_use.reduce((a, r) => ({ sent: a.sent + r.sent, received: a.received + r.received }), { sent: 0, received: 0 });
 if (data.data_use.length) facts.push(["data used", fmtKB(used.sent + used.received)]);
 for (const [k, v] of facts) {
+  if (!k) continue;
   const s = document.createElement("span"); s.append(k + " ");
   const b = document.createElement("b"); b.textContent = v; s.appendChild(b); meta.appendChild(s);
 }
@@ -337,7 +347,8 @@ if (data.source) {
     const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = isAssert ? "not recorded" : "";
     row.append(n, c, tag); box.appendChild(row);
   });
-  document.getElementById("assert-note").textContent =
+  const note = document.getElementById("assert-note");
+  if (note) note.textContent =
     `Plain assert statements are not recorded. This test has ${src.asserts.length}, marked in the test code; only its waits and expectations appear as checks.`;
 }
 
@@ -371,6 +382,7 @@ function draw() {
   COL = Math.max(150, Math.min(220, Math.floor(room / Math.max(parts.length, 1))));
   const x = {}; parts.forEach((p, i) => { x[p.id] = GUTTER + COL / 2 + i * COL; });
   const width = GUTTER + parts.length * COL + PAD_R;
+  let right = width;  // of the widest box, which can reach past the last column
   let y = HEAD + 8;
   const layout = rows.map(r => { const top = y; y += rowHeight(r); return { r, top }; });
   const height = y + 24;
@@ -467,6 +479,7 @@ function draw() {
       box.setAttribute("style", `fill:var(${tint});stroke:${color};stroke-width:${r.kind === "action" ? 1.5 : 1}`);
       if (r.kind === "action") box.setAttribute("stroke-dasharray", "4 3");
       checkX = cx + shift + w / 2 + 12; checkY = top + h / 2;
+      right = Math.max(right, cx + shift + w / 2 + (r.checks.length ? 32 : 8));
     }
     if (r.checks.length) {
       const ok = r.checks.every(c => c.passed);
@@ -479,6 +492,11 @@ function draw() {
     const pick = () => { selected = r.seq; inspect(r); document.querySelectorAll(".row.sel").forEach(n => n.classList.remove("sel")); g.classList.add("sel"); };
     g.addEventListener("click", pick);
     g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  }
+  if (right > width) {
+    right = Math.ceil(right);
+    svg.setAttribute("width", right); svg.setAttribute("viewBox", `0 0 ${right} ${height}`);
+    for (const hit of svg.querySelectorAll(".hit")) hit.setAttribute("width", right);
   }
 }
 
@@ -523,10 +541,16 @@ function inspect(s) {
   }
 }
 
-// Offer "All MQTT packets" and "Device log events" only when the test
-// recorded them.
-for (const name of ["packets", "events"]) {
-  if (!data.steps.some(s => s.group === name)) document.getElementById("opt-" + name).parentElement.hidden = true;
+// Offer only the checkboxes that would show something, and explain only the
+// colours and marks that the diagram has, or would have with every box ticked.
+const beside = data.steps.some(s => s.phase !== "test" && s.kind !== "marker");
+for (const name of Object.keys(opts)) {
+  if (name === "setup" ? !beside : !data.steps.some(s => s.group === name)) document.getElementById("opt-" + name).parentElement.hidden = true;
+}
+const drawn = data.steps.filter(s => s.kind !== "marker");
+for (const item of document.querySelectorAll("[data-style]")) {
+  const style = item.dataset.style;
+  if (!drawn.some(s => style === "checked" ? s.checks.length : (s.style === "fault" ? "rejected" : s.style) === style)) item.hidden = true;
 }
 for (const name of Object.keys(opts)) {
   const box = document.getElementById("opt-" + name);

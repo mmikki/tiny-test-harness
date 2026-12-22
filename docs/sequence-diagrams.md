@@ -69,6 +69,10 @@ The tour also makes two checks that product people asked for:
 - **Boxes on a column** are the gateway's own log events. They are the only
   view of its internal work. Only those the test checked are shown at
   first; tick "Device log events" to see them all.
+- **Only what the test has is offered:** a checkbox that would show nothing,
+  or a colour the diagram doesn't use, is left out (RUN-8). A project that
+  draws something else than a device can give `sequence.render` its own
+  `words` for them.
 - **A log event that names a peer is an arrow,** not a box: one with a
   `to` field is a message its program sent to that peer, and one with
   `from` a message it received (LOG-9). Its `message` field, or else the

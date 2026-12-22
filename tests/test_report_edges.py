@@ -5,6 +5,7 @@ Each report's command-line entry point runs too."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import sys
 from dataclasses import replace
@@ -568,3 +569,24 @@ def test_a_log_event_can_explain_itself(tmp_path):
     assert ["about" in s.record["attributes"] for s in steps] == [False, False, True, True, False]
     assert [s.detail for s in steps] == ["n=1", "", "", "", ""]
     assert records[0].attributes["about"] == "One.\n\nTwo."  # the journal keeps it
+
+
+def test_a_report_can_use_its_own_words():
+    """RUN-8: each word has its place in the page, and a wrong name is refused."""
+    page = sequence.TEMPLATE.read_text()
+    for name in sequence.WORDS - {"notes", "duration", "checks"}:
+        assert page.count(f'data-word="{name}"') == 1, name
+    for name in ("notes", "duration", "checks"):
+        assert f"words.{name}" in page
+    assert set(re.findall(r'data-word="(\w+)"', page)) <= sequence.WORDS
+
+    def model():
+        return {"test": {"id": "a.py::test_b"}}
+
+    given = {"events": "Inside </script>", "stimulus": "", "notes": ["One."]}
+    drawn = sequence.render(model(), given)
+    data = json.loads(re.search(r'id="seq-data">(.*?)</script>', drawn, re.DOTALL)[1])
+    assert data["words"] == given
+    assert '"words"' in sequence.render(model())
+    with pytest.raises(ValueError, match="eventz"):
+        sequence.render(model(), {"eventz": "x"})

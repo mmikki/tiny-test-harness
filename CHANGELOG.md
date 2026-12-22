@@ -8,6 +8,28 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-22
+
+The sequence diagram shows only what a test has, in a report's own words.
+
+### Added
+
+- **The sequence diagram in a report's own words (RUN-8):** `sequence.render`
+  takes `words`, in place of the page's checkbox labels, legend, notes and
+  a few others, for a report about something else than a device under test.
+  For tls-handshake-lab.
+
+### Changed
+
+- **The sequence diagram's toolbar** offers only the checkboxes that would
+  show something, and its legend explains only the colours and marks that
+  the diagram uses.
+
+### Fixed
+
+- **A wide box in the sequence diagram's last column** is no longer cut off
+  at the edge: the drawing is widened to fit it.
+
 ## [0.15.0] - 2026-12-22
 
 The steps of a sequence diagram can explain themselves.
@@ -417,7 +439,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.12.0...v0.13.0
