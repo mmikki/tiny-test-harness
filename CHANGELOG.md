@@ -8,6 +8,19 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-22
+
+Reports load nothing from the internet, and work better in a narrow window.
+
+### Fixed
+
+- **The reports no longer load fonts from Google** (`fonts.googleapis.com`).
+  Whoever opened a report told Google so, and a report opened offline looked
+  different. They now use the reader's own fonts.
+- **A step's details in the sequence diagram stay in view** in a window
+  narrower than 1600 pixels. They were below the whole diagram, so a click
+  seemed to do nothing. Now they are at the bottom edge of the window.
+
 ## [0.16.0] - 2026-12-22
 
 The sequence diagram shows only what a test has, in a report's own words.
@@ -439,7 +452,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.13.0...v0.14.0
