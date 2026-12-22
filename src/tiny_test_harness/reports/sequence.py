@@ -34,6 +34,7 @@ TEMPLATE = Path(__file__).with_name("sequence.html")
 MAX_PREVIEW = 6000
 # Log event attributes that every event has, so they say nothing in a label.
 _COMMON_LOG_FIELDS = {"time", "level", "event", "device_id"}
+_ABOUT = "about"  # an explanation of the event, for the reader (LOG-10)
 _PEER_FIELDS = {"to", "from", "message"}  # a message between two participants (LOG-9)
 # Each program's log is read by itself, so a receiver's event may be recorded
 # just before its sender's. Further apart, they are two messages.
@@ -65,9 +66,26 @@ class Step:
     group: str = ""  # "" is always shown; others are shown on request
     checks: list[dict[str, Any]] = field(default_factory=list)
     record: dict[str, Any] = field(default_factory=dict)
+    about: dict[str, Any] | None = None  # {"text": paragraphs, "links": [{"title", "url"}]}
 
 
 # --- Describing bodies ------------------------------------------------------
+
+
+def explanation(about: Any) -> dict[str, Any] | None:
+    """A log event's `about` field, for the page: a text, or an object with a
+    `text` and `links`, from title to address (LOG-10). A device under test
+    writes it, so only https addresses become links."""
+    if isinstance(about, str):
+        about = {"text": about}
+    if not isinstance(about, dict) or not isinstance(about.get("text"), str):
+        return None
+    links = about.get("links")
+    return {
+        "text": [p.strip() for p in about["text"].split("\n\n") if p.strip()],
+        "links": [{"title": str(title), "url": url} for title, url in (links if isinstance(links, dict) else {}).items()
+                  if isinstance(url, str) and url.startswith("https://")],
+    }  # fmt: skip
 
 
 def _duration(seconds: float) -> str:
@@ -256,6 +274,10 @@ class _Builder:
 
     def add(self, r: Record, kind: str, source: str | None, **fields: Any) -> Step:
         summary, preview = describe_body(r.body)
+        attributes = r.attributes
+        about = explanation(attributes.get(_ABOUT)) if r.type == "log.event" else None
+        if about is not None:
+            attributes = {k: v for k, v in attributes.items() if k != _ABOUT}  # shown as text, not twice
         step = Step(
             seq=r.seq,
             t=round(r.mono_time - self.t0, 6),
@@ -271,11 +293,12 @@ class _Builder:
                 "direction": r.direction,
                 "wall_time": _db.iso(r.wall_time),
                 "related_to": r.related_to,
-                "attributes": r.attributes,
+                "attributes": attributes,
                 "body_length": len(r.body) if r.body is not None else None,
                 "body_summary": summary,
                 "body": preview,
             },
+            about=about,
             **fields,
         )
         self.steps.append(step)
@@ -357,7 +380,7 @@ class _Builder:
 
     def _log_event(self, r: Record) -> None:
         a = r.attributes
-        fields = [f"{k}={v}" for k, v in a.items() if k not in _COMMON_LOG_FIELDS | _PEER_FIELDS
+        fields = [f"{k}={v}" for k, v in a.items() if k not in _COMMON_LOG_FIELDS | _PEER_FIELDS | {_ABOUT}
                   and isinstance(v, (str, int, float, bool))]  # fmt: skip
         level = a.get("level", "info")
         style = {"warning": "warn", "error": "rejected", "critical": "rejected"}.get(level, "dut")

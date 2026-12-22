@@ -223,6 +223,7 @@ other way.
 | LOG-7 | S | P | If logs have sequence numbers, detect gaps. If a gap could hide a matching log event, a check that the event did *not* occur is inconclusive and does not pass. | planned |  |
 | LOG-8 | S | P | Framing and decoding can be replaced independently, so that binary log formats can be supported. | partial | Decoding: a `decoder` turns each line into an event, for `DutProcess` and `SerialLog`, and a `[dut]` file can name one: `test_serial_log.py`, `test_device.py`. Framing is always by lines. |
 | LOG-9 | S | R | A structured log event can say it is a message sent to, or received from, a named peer (`to`, `from`, and optionally `message`), and the sequence diagram draws it as an arrow between the two; a message both sides log is drawn once. For two programs under test that talk to each other, such as tls-handshake-lab's client and server. | done | `test_report_edges.py` |
+| LOG-10 | S | R | A structured log event can explain itself to the reader: its `about` field, a text or an object with a `text` and `links`, is shown as text in the sequence diagram's panel. Only https addresses become links. For tls-handshake-lab, whose diagrams teach TLS. | done | `test_report_edges.py` |
 
 Only events in the contract are a stable interface for tests. Other log text
 may change at any time and is recorded for diagnosis.

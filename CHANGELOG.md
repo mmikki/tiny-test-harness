@@ -8,6 +8,18 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Log events that explain themselves (LOG-10):** in the sequence diagram,
+  a structured log event's `about` field, a text or an object with a `text`
+  and `links`, is shown as text in the panel. For tls-handshake-lab, whose
+  diagrams teach TLS.
+
+### Fixed
+
+- **The sequence diagram's checkboxes** for records that a run doesn't have,
+  such as "All MQTT packets", are hidden, as they were meant to be.
+
 ## [0.14.0] - 2026-12-22
 
 The sequence diagram draws two programs talking to each other.
