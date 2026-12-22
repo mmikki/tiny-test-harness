@@ -8,14 +8,18 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
+The sequence diagram draws two programs talking to each other.
+
 ### Added
 
 - **Messages between two programs, from their logs (LOG-9):** in the
   sequence diagram, a structured log event with a `to` or `from` field
   is an arrow between its program and that peer, labelled by its
   `message` field or its name. A message both sides log is drawn once,
-  by the sender; the receiver's event is a note beside it, among the log
-  events. A peer with no records of its own gets a column. For
+  by the sender, whichever event was recorded first; the receiver's event
+  is a note beside it, among the log events. A peer with no records of its own gets a column. For
   tls-handshake-lab's client and server, whose TLS messages are their
   own log events.
 
@@ -397,7 +401,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.10.1...v0.11.0

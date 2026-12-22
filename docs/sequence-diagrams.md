@@ -74,7 +74,8 @@ The tour also makes two checks that product people asked for:
   `from` a message it received (LOG-9). Its `message` field, or else the
   event's name, labels the arrow. When both programs log the same
   message, the sender's event draws it; the receiver's, matched by
-  `message` in order, is a box beside it, among the log events. A peer
+  `message` in order, is a box beside it, among the log events. Either
+  may be recorded first, within a second. A peer
   that has no records of its own gets a column of its own. So two
   programs that talk to each other, such as a TLS client and server,
   draw their conversation from their own logs.
