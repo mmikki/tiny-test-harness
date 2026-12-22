@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-22
+
+The steps of a sequence diagram can explain themselves.
+
 ### Added
 
 - **Log events that explain themselves (LOG-10):** in the sequence diagram,
@@ -413,7 +417,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.11.0...v0.12.0
