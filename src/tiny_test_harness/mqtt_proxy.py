@@ -33,16 +33,29 @@ Records:
 Holding a packet also holds every later packet in the same direction,
 because MQTT runs over one ordered stream. The other direction keeps
 flowing.
+
+A hostile peer (MQTT-16):
+- `mutate(mutator, sender=, type=, seed=)` changes packets as they pass,
+  with a mutator such as `flip_bits` or `any_mutation`. Each change is drawn
+  from the seed and the packet's index, so `Mutation.replay()` gives the
+  same bytes again. Each is recorded as `fault.mqtt_mutated`, with the
+  bytes before and after.
+- `pace(sender, chunk=, interval=)` passes a direction's bytes on a few at
+  a time, and `stall(sender, after=)` stops them after so many bytes,
+  holding the connection open. `fault.mqtt_paced` and `fault.mqtt_stalled`
+  record them, `fault.mqtt_resumed` their end.
 """
 
 from __future__ import annotations
 
 import collections
 import itertools
+import random
 import selectors
 import socket
 import ssl
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -50,13 +63,16 @@ from typing import Any
 from .channel import DEFAULT_TIMEOUT, Channel
 from .http_server import describe_certificate
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
-from .mqtt_codec import V311, Decoder, Packet, Session, encode
+from .mqtt_codec import MAX_REMAINING_LENGTH, V311, Decoder, Packet, Session, encode, encode_varint
 from .tls_hello import peek_client_hello
 
 HANDSHAKE_TIMEOUT = 10.0
 CHUNK = 16384
 SENDERS = {"to_server": "client", "to_client": "server"}
 DIRECTION_OF = {"client": "to_server", "server": "to_client"}
+MAX_RECORDED_BYTES = 4096  # of a mutated packet, before and after
+
+Mutator = Callable[[bytes, random.Random], "bytes | None"]
 
 
 def jsonable(value: Any) -> Any:
@@ -153,6 +169,193 @@ class Intercepted:
             self.decision = (action, data, direction)
         self.link.wake()
         return record
+
+
+# --- Mutators: functions from a packet's bytes and a random source to the
+# bytes to send instead, or None to send nothing. Each keeps the packet's
+# framing unless its name says otherwise.
+
+
+def _split(data: bytes) -> tuple[int, bytes]:
+    """The first byte and the body of one whole packet."""
+    i = 1
+    while i < len(data) and data[i] & 0x80:
+        i += 1
+    return data[0], data[i + 1 :]
+
+
+def _frame(first: int, body: bytes) -> bytes:
+    return bytes([first]) + encode_varint(len(body)) + body
+
+
+def flip_bits(data: bytes, rng: random.Random) -> bytes:
+    """Flip one to four bits of the body, or of the flags if there is none."""
+    first, body = _split(data)
+    if not body:
+        return _frame(first ^ (1 << rng.randrange(4)), body)
+    out = bytearray(body)
+    for _ in range(rng.randint(1, 4)):
+        out[rng.randrange(len(out))] ^= 1 << rng.randrange(8)
+    return _frame(first, bytes(out))
+
+
+def truncate(data: bytes, rng: random.Random) -> bytes:
+    """Cut the body short, with a remaining length that says so."""
+    first, body = _split(data)
+    return _frame(first, body[: rng.randrange(len(body))] if body else body)
+
+
+def insert_bytes(data: bytes, rng: random.Random) -> bytes:
+    """Insert one to sixteen random bytes into the body."""
+    first, body = _split(data)
+    at = rng.randint(0, len(body))
+    return _frame(first, body[:at] + rng.randbytes(rng.randint(1, 16)) + body[at:])
+
+
+def corrupt_length(data: bytes, rng: random.Random) -> bytes:
+    """Give the body a wrong remaining length, so the stream's framing
+    breaks: too long, too short, the largest MQTT allows, or five bytes long,
+    which MQTT forbids."""
+    first, body = _split(data)
+    choices = [len(body) + rng.randint(1, 64), MAX_REMAINING_LENGTH, -1]
+    if body:
+        choices.append(rng.randrange(len(body)))
+    length = rng.choice(choices)
+    header = b"\xff\xff\xff\xff\x7f" if length < 0 else encode_varint(length)
+    return bytes([first]) + header + body
+
+
+def repeat(data: bytes, rng: random.Random) -> bytes:
+    """Send the packet twice."""
+    return data + data
+
+
+def drop(data: bytes, rng: random.Random) -> None:
+    """Send nothing."""
+    return None
+
+
+def any_of(*mutators: Mutator) -> Mutator:
+    """A mutator that picks one of `mutators` for each packet."""
+
+    def mutator(data: bytes, rng: random.Random) -> bytes | None:
+        return rng.choice(mutators)(data, rng)
+
+    mutator.__name__ = "any_of(" + ", ".join(m.__name__ for m in mutators) + ")"
+    return mutator
+
+
+any_mutation = any_of(flip_bits, truncate, insert_bytes, corrupt_length, repeat)
+"""Any of the mutators that send something, chosen for each packet."""
+
+
+def _random(seed: int | str, index: int) -> random.Random:
+    return random.Random(f"{seed}:{index}")
+
+
+def _hex(data: bytes | None) -> str | None:
+    return None if data is None else data[:MAX_RECORDED_BYTES].hex()
+
+
+class Mutation:
+    """Packets to change as they pass. Returned by MqttProxy.mutate()."""
+
+    def __init__(
+        self, proxy: MqttProxy, mutator: Mutator, type: str | None, sender: str, where: Any,
+        count: int | None, rate: float, seed: int | str,
+    ):  # fmt: skip
+        self.proxy, self.mutator, self.type, self.sender, self.where = proxy, mutator, type, sender, where
+        self.remaining, self.rate, self.seed = count, rate, seed
+        self.index = 0  # how many packets have matched so far
+        self.records: list[Record] = []  # its fault.mqtt_mutated records
+
+    def matches(self, packet: Packet, direction: str) -> bool:
+        if self.remaining is not None and self.remaining <= 0:
+            return False
+        if SENDERS[direction] != self.sender or packet.type == "MALFORMED":
+            return False
+        if self.type is not None and packet.type != self.type:
+            return False
+        if callable(self.where):
+            return bool(self.where(packet))
+        return all(packet.fields.get(k) == v for k, v in (self.where or {}).items())
+
+    def replay(self, data: bytes, index: int) -> bytes | None:
+        """What this mutation sent, or would send, for the packet `data` at
+        `index`: the same bytes each time, for the same seed."""
+        rng = _random(self.seed, index)
+        if rng.random() >= self.rate:
+            return data
+        return self.mutator(data, rng)
+
+    def cancel(self) -> None:
+        self.remaining = 0
+
+    def _apply(self, link: _Link, packet: Packet, record: Record) -> bytes | None:
+        """The bytes to send for `packet`. Called with the proxy's lock held."""
+        index = self.index
+        self.index += 1
+        data = self.replay(packet.raw, index)
+        if data == packet.raw:
+            return data
+        if self.remaining is not None:
+            self.remaining -= 1
+        self.records.append(self.proxy.journal.append(
+            "lifecycle", "fault.mqtt_mutated", channel=self.proxy.name, connection_id=link.id,
+            direction="outbound", related_to=record.seq,
+            attributes={"packet": packet.type, "sender": self.sender, "mutator": self.mutator.__name__,
+                        "seed": self.seed, "index": index, "size": len(packet.raw),
+                        "mutated_size": None if data is None else len(data),
+                        "original": _hex(packet.raw), "mutated": _hex(data)},
+        ))  # fmt: skip
+        return data
+
+
+class Pacing:
+    """A direction's bytes slowed or stopped. Returned by MqttProxy.pace() and
+    MqttProxy.stall(). It holds for every connection, until cancelled."""
+
+    def __init__(self, proxy: MqttProxy, sender: str, chunk: int | None, interval: float, after: int | None):
+        if sender not in DIRECTION_OF:
+            raise ValueError("sender must be 'client' or 'server'")
+        self.proxy, self.sender, self.direction = proxy, sender, DIRECTION_OF[sender]
+        self.chunk, self.interval, self.after = chunk, interval, after
+        self.sent: dict[str, int] = {}  # bytes passed on, by connection
+        self.due: dict[str, float] = {}  # when the next chunk may go, by connection
+
+    def cancel(self) -> None:
+        """Let the bytes flow freely again."""
+        with self.proxy._lock:
+            if self.proxy._pacing.get(self.direction) is not self:
+                return
+            del self.proxy._pacing[self.direction]
+            links = list(self.proxy._links.values())
+        self.proxy.journal.append(
+            "lifecycle", "fault.mqtt_resumed", channel=self.proxy.name, direction="outbound",
+            attributes={"sender": self.sender},
+        )  # fmt: skip
+        for link in links:
+            link.wake()
+
+    def allowance(self, link: _Link) -> tuple[int, float | None]:
+        """How many bytes may go now, and if none, how long until some may
+        (None: not until cancelled)."""
+        limit = CHUNK
+        if self.after is not None:
+            limit = min(limit, max(0, self.after - self.sent.get(link.id, 0)))
+            if limit == 0:
+                return 0, None
+        if self.chunk is not None:
+            wait = self.due.get(link.id, 0.0) - time.monotonic()
+            if wait > 0:
+                return 0, wait
+            limit = min(limit, self.chunk)
+        return limit, None
+
+    def passed(self, link: _Link, sent: int) -> None:
+        self.sent[link.id] = self.sent.get(link.id, 0) + sent
+        if self.chunk is not None:
+            self.due[link.id] = time.monotonic() + self.interval
 
 
 class Rule:
@@ -253,6 +456,8 @@ class MqttProxy(Channel):
         self._lock = threading.Condition()
         self._links: dict[str, _Link] = {}
         self._rules: list[Rule] = []
+        self._mutations: list[Mutation] = []
+        self._pacing: dict[str, Pacing] = {}  # by direction
         self._ids = itertools.count(1)
         self._threads: list[threading.Thread] = []
         self._stopped = False
@@ -337,6 +542,60 @@ class MqttProxy(Channel):
             link.queues[direction].append((data, None))
         link.wake()
         return record
+
+    def mutate(
+        self, mutator: Mutator = any_mutation, *, sender: str = "server", type: str | None = None,
+        where: Any = None, count: int | None = None, rate: float = 1.0, seed: int | str = 0,
+    ) -> Mutation:  # fmt: skip
+        """Change the packets this sender sends, of this type or of any, as
+        they pass: each with probability `rate`, at most `count` of them.
+
+        `mutator` takes a packet's bytes and a random.Random, and returns the
+        bytes to send instead, or None to send nothing: one of this module's
+        mutators, or the test's own. The random source is drawn from `seed`
+        and the packet's index, so a run with the same seed and the same
+        packets sends the same bytes. A packet a test intercepts isn't
+        mutated.
+        """
+        if sender not in DIRECTION_OF:
+            raise ValueError("sender must be 'client' or 'server'")
+        if not 0.0 <= rate <= 1.0:
+            raise ValueError("rate must be between 0 and 1")
+        mutation = Mutation(self, mutator, type, sender, where, count, rate, seed)
+        with self._lock:
+            self._mutations.append(mutation)
+        self.journal.append(
+            "lifecycle", "fault.mqtt_mutating", channel=self.name, direction="outbound",
+            attributes={"packet": type, "sender": sender, "mutator": mutator.__name__, "seed": seed,
+                        "rate": rate, "count": count},
+        )  # fmt: skip
+        return mutation
+
+    def pace(self, sender: str = "server", *, chunk: int = 1, interval: float = 0.05) -> Pacing:
+        """Pass on this sender's bytes `chunk` at a time, one chunk each
+        `interval` seconds, on every connection, until cancelled."""
+        if chunk < 1 or interval < 0:
+            raise ValueError("chunk must be at least 1, and interval not negative")
+        return self._set_pacing(Pacing(self, sender, chunk, interval, None), "fault.mqtt_paced",
+                                {"chunk": chunk, "interval": interval})  # fmt: skip
+
+    def stall(self, sender: str = "server", *, after: int = 0) -> Pacing:
+        """Stop passing on this sender's bytes after `after` more of them on
+        each connection, keeping the connections open, until cancelled.
+        What the sender sends meanwhile waits in the proxy."""
+        if after < 0:
+            raise ValueError("after must not be negative")
+        return self._set_pacing(Pacing(self, sender, None, 0.0, after), "fault.mqtt_stalled", {"after": after})
+
+    def _set_pacing(self, pacing: Pacing, type: str, attributes: dict[str, Any]) -> Pacing:
+        with self._lock:
+            self._pacing[pacing.direction] = pacing  # replaces any earlier one
+            links = list(self._links.values())
+        self.journal.append("lifecycle", type, channel=self.name, direction="outbound",
+                            attributes={"sender": pacing.sender, **attributes})  # fmt: skip
+        for link in links:
+            link.wake()
+        return pacing
 
     def drop_connections(self) -> Record:
         """Close all open connections, on both sides."""
@@ -462,7 +721,12 @@ class MqttProxy(Channel):
 
     def _step(self, link: _Link, selector: selectors.BaseSelector) -> None:
         pending = [d for d in SENDERS if _pending(link.reader(d))]
-        events = selector.select(0 if pending else 0.5)
+        timeout = 0.0 if pending else 0.5
+        for direction in SENDERS:
+            if link.out[direction]:
+                _, wait = self._allowance(link, direction)
+                timeout = min(timeout, wait if wait is not None else timeout)
+        events = selector.select(timeout)
         readable = set(pending)
         for key, mask in events:
             if key.data == "wake":
@@ -480,7 +744,11 @@ class MqttProxy(Channel):
             return
         for direction in SENDERS:
             sock = link.writer(direction)
-            writing = link.out[direction] and direction not in link.write_failed
+            writing = (
+                link.out[direction]
+                and direction not in link.write_failed
+                and (link.inflight[direction] is not None or self._allowance(link, direction)[0] > 0)
+            )
             want = selectors.EVENT_READ | (selectors.EVENT_WRITE if writing else 0)
             reader_direction = "to_server" if sock is link.client else "to_client"
             selector.modify(sock, want, reader_direction)
@@ -524,7 +792,13 @@ class MqttProxy(Channel):
                           attributes={"packet": packet.type}, related_to=record.seq)  # fmt: skip
                 rule.caught.append(held)
                 self._lock.notify_all()
-        link.queues[direction].append((packet.raw, held))
+            data: bytes | None = packet.raw
+            if held is None:
+                mutation = next((m for m in self._mutations if m.matches(packet, direction)), None)
+                if mutation is not None:
+                    data = mutation._apply(link, packet, record)
+        if data is not None:
+            link.queues[direction].append((data, held))
 
     def _record_packet(
         self, link: _Link, direction: str, packet: Packet, data: bytes, injected: bool = False
@@ -573,7 +847,12 @@ class MqttProxy(Channel):
                 continue
             while out and not link.closed:
                 # After a TLS "want write", OpenSSL needs the same data again.
-                chunk = link.inflight[direction] or bytes(out[:CHUNK])
+                chunk = link.inflight[direction]
+                if chunk is None:
+                    limit, _ = self._allowance(link, direction)
+                    if limit == 0:
+                        break  # paced or stalled
+                    chunk = bytes(out[:limit])
                 try:
                     sent = sock.send(chunk)
                 except (ssl.SSLWantReadError, ssl.SSLWantWriteError, BlockingIOError):
@@ -590,6 +869,13 @@ class MqttProxy(Channel):
                     break
                 link.inflight[direction] = None
                 del out[:sent]
+                pacing = self._pacing.get(direction)
+                if pacing is not None:
+                    pacing.passed(link, sent)
+
+    def _allowance(self, link: _Link, direction: str) -> tuple[int, float | None]:
+        pacing = self._pacing.get(direction)
+        return (CHUNK, None) if pacing is None else pacing.allowance(link)
 
     def _close(self, link: _Link, closed_by: str) -> None:
         with self._lock:

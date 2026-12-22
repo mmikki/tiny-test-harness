@@ -450,6 +450,14 @@ None of them offers what a test harness needs most:
    - **Ordering:** holding a packet holds the later packets in its
      direction, as TCP would.
    - **Passwords** are never recorded.
+   - **A hostile peer** (MQTT-16): `mutate()` changes packets as they pass,
+     with mutators that flip bits, cut or lengthen a body, break the
+     remaining length, repeat or drop a packet. Each change is drawn from
+     a seed and the packet's index, so `Mutation.replay()` repeats it, and
+     the record keeps the bytes before and after. `pace()` trickles a
+     side's bytes and `stall()` stops them, for timeouts that only a slow
+     peer reaches. Both act on the send buffers, so a stalled side costs
+     no CPU.
    - **Upstream identity:** the proxy connects upstream with a certificate
      that has the DUT's common name, so Mosquitto's
      `use_identity_as_username` still sees the device.

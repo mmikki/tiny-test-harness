@@ -166,6 +166,7 @@ when to revisit it.
 | MQTT-13 | S | R | In client mode, tests can give the broker access rules, so the DUT is refused what a real server would refuse it, such as another device's topics. | done | `test_mqtt.py` |
 | MQTT-14 | S | R | In client mode, tests can send the MQTT 5 message properties content type, payload format indicator, message expiry interval and user properties, and every recorded message, sent or received, carries the ones it has. | done | `test_mqtt.py` |
 | MQTT-15 | S | R | In client mode, tests can change the broker's access rules while it runs; the new rules apply to clients already connected, from their next message on, without closing a connection. | done | `test_mqtt.py` |
+| MQTT-16 | S | R | In proxy mode, tests can act as a hostile peer: mutate either side's packets at random as they pass, reproducibly from a seed, with each change recorded; and pass a side's bytes a few at a time, or stop them partway through a packet while the connection stays open. For the lean-c-iot-client's hostile-server tests. | done | `test_proxy_hostile.py` |
 
 ### 4.4 HTTP
 

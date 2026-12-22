@@ -8,6 +8,24 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **The MQTT proxy as a hostile peer (MQTT-16):**
+  - `MqttProxy.mutate(mutator, sender=, type=, where=, count=, rate=, seed=)`
+    changes a side's packets as they pass. The mutators are `flip_bits`,
+    `truncate`, `insert_bytes`, `corrupt_length`, `repeat`, `drop`, and
+    `any_mutation`, which picks one of the first five for each packet;
+    `any_of()` makes other mixes, and a test may write its own.
+  - Each change is drawn from the seed and the packet's index, so a run
+    with the same seed sends the same bytes, and `Mutation.replay()` gives
+    them for one packet. Each is recorded as `fault.mqtt_mutated`, with the
+    bytes before and after (the first 4 KiB of each).
+  - `MqttProxy.pace(sender, chunk=, interval=)` passes a side's bytes a few
+    at a time, and `MqttProxy.stall(sender, after=)` stops them after so
+    many bytes, with the connection open, until `cancel()`. They are
+    recorded as `fault.mqtt_paced`, `fault.mqtt_stalled` and
+    `fault.mqtt_resumed`, and the sequence diagram shows all of them.
+
 ## [0.12.0] - 2026-12-22
 
 The sequence diagram opens on the messages and decodes CBOR, and a release's

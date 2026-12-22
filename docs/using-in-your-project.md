@@ -401,6 +401,7 @@ in a browser). `docs/sequence-diagrams.md` explains how to read it.
 |---|---|---|
 | Lost or delayed connections, refusals, data use | `TcpProxy` between the device and its server | T3, T7, T32 in `tests/sensor_gateway/` |
 | Single MQTT packets: lost acknowledgements, refusals, injected packets | `MqttProxy` in front of the broker | T23 to T29, T33, T34 |
+| A hostile peer: packets mutated from a seed, bytes trickled or stalled | `MqttProxy.mutate()`, `pace()`, `stall()` | `tests/test_proxy_hostile.py` |
 | HTTPS downloads, cut off and resumed, with client certificates | `HttpServer` with an `ssl_context` | T10 to T12, T35 |
 | Large firmware downloads and diagnostics uploads, 100 MB or more, also to a slow device | `HttpServer` | `tests/test_large_transfers.py` |
 | Enrollment with a CA that signs the device's requests | `tiny_test_harness.pki` | T13 to T16 |
