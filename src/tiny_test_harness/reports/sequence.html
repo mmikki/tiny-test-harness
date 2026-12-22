@@ -124,6 +124,7 @@ svg .row.sel .hit { fill: var(--select); }
   <div class="toolbar">
     <label><input type="checkbox" id="opt-setup"> Setup and teardown</label>
     <label><input type="checkbox" id="opt-connections"> Connection details</label>
+    <label><input type="checkbox" id="opt-events"> Device log events</label>
     <label><input type="checkbox" id="opt-logs"> Broker and process logs</label>
     <label><input type="checkbox" id="opt-packets"> All MQTT packets</label>
     <div class="legend" aria-label="Legend">
@@ -181,7 +182,7 @@ const NS = "http://www.w3.org/2000/svg";
 let COL = 220;  // set in draw() to fit the participants into the visible width
 const GUTTER = 96, HEAD = 70, PAD_R = 40;
 const COLORS = { dut: "--dut", stimulus: "--stim", rejected: "--bad", fault: "--bad", warn: "--warn", infra: "--infra" };
-const opts = { setup: false, connections: false, logs: false, packets: false };
+const opts = { setup: false, connections: false, events: false, logs: false, packets: false };
 let selected = null;
 
 function el(name, attrs = {}, parent) {
@@ -508,8 +509,11 @@ function inspect(s) {
   }
 }
 
-// Offer "All MQTT packets" only when the test recorded packets.
-if (!data.steps.some(s => s.group === "packets")) document.getElementById("opt-packets").parentElement.hidden = true;
+// Offer "All MQTT packets" and "Device log events" only when the test
+// recorded them.
+for (const name of ["packets", "events"]) {
+  if (!data.steps.some(s => s.group === name)) document.getElementById("opt-" + name).parentElement.hidden = true;
+}
 for (const name of Object.keys(opts)) {
   const box = document.getElementById("opt-" + name);
   box.addEventListener("change", () => { opts[name] = box.checked; draw(); });

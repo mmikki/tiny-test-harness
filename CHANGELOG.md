@@ -10,6 +10,15 @@ minor release may change the public API. Every such change is listed under
 
 ### Changed
 
+- **The sequence diagram opens on the messages:** the device's log events
+  are a group of their own, "Device log events", hidden at first like the
+  broker's log. Those a test checked stay in view, as in every group, and
+  the default Mermaid view leaves the rest out.
+- **The sequence diagram decodes CBOR bodies:** a binary body that is one
+  CBOR map or array is laid out as JSON is, summed up as "CBOR, k=v, …",
+  with the bytes as sent below it. Byte strings show as `h'…'`, or, when
+  they hold CBOR themselves, its value under `<<CBOR>>`. The decoder is the
+  harness's own (`reports/_cbor.py`), bounded, and needs no new dependency.
 - **`scripts/check.sh` runs the independent steps at the same time:** lint,
   types, package, the harness tests for each Python and the samples for each
   key store, each in its own container. CI's steps took 168 s instead of

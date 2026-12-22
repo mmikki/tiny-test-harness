@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from ..journal import Record
-from . import _db
+from . import _cbor, _db
 
 TEMPLATE = Path(__file__).with_name("sequence.html")
 MAX_PREVIEW = 6000
@@ -106,13 +106,32 @@ def describe_pem(pem: str) -> str | None:
     return None
 
 
+def _cbor_body(body: bytes) -> tuple[str, str] | None:
+    """(summary, preview) of a binary body that is one CBOR map or array,
+    or None. The preview is the value as JSON, then the bytes in hex."""
+    try:
+        value = _cbor.decode(body)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    if not isinstance(value, (dict, list)):
+        return None  # a lone number or string: likely not CBOR at all
+    parts = []
+    if isinstance(value, dict):
+        parts = [f"{k}={v}" for k, v in value.items() if isinstance(v, (str, int, float, bool))][:4]
+    preview = json.dumps(value, indent=2)
+    if len(preview) > MAX_PREVIEW:
+        preview = preview[:MAX_PREVIEW] + "\n…"
+    raw = body[:96].hex(" ") + (" …" if len(body) > 96 else "")
+    return ", ".join(["CBOR", *parts]), f"{preview}\n\nAs sent, {len(body)} B:\n{raw}"
+
+
 def describe_body(body: bytes | None) -> tuple[str, str]:
-    """(summary, preview) of a message body."""
+    """(summary, preview) of a message body: JSON and CBOR decoded."""
     if not body:
         return "", ""
     text = _db.text(body)
     if text is None:
-        return f"{len(body)} B binary", body[:96].hex(" ")
+        return _cbor_body(body) or (f"{len(body)} B binary", body[:96].hex(" "))
     preview = text if len(text) <= MAX_PREVIEW else text[:MAX_PREVIEW] + "\n…"
     if "-----BEGIN" in text and not text.lstrip().startswith("{"):
         return describe_pem(text) or "", preview
@@ -328,8 +347,10 @@ class _Builder:
                   and isinstance(v, (str, int, float, bool))]  # fmt: skip
         level = a.get("level", "info")
         style = {"warning": "warn", "error": "rejected", "critical": "rejected"}.get(level, "dut")
+        # Shown on request: the test's messages are the story, and a test that
+        # checked an event keeps it in view all the same.
         self.add(r, "note", r.channel, label=str(a.get("event", "log event")),
-                 detail=", ".join(fields), style=style)  # fmt: skip
+                 detail=", ".join(fields), style=style, group="events")  # fmt: skip
 
     def _log_invalid(self, r: Record) -> None:
         self.add(r, "note", r.channel, label="unparseable log line", style="warn", group="logs")
