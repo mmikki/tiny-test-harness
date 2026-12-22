@@ -35,6 +35,9 @@ MAX_PREVIEW = 6000
 # Log event attributes that every event has, so they say nothing in a label.
 _COMMON_LOG_FIELDS = {"time", "level", "event", "device_id"}
 _PEER_FIELDS = {"to", "from", "message"}  # a message between two participants (LOG-9)
+# Each program's log is read by itself, so a receiver's event may be recorded
+# just before its sender's. Further apart, they are two messages.
+_SWAPPED_WITHIN = 1.0  # seconds
 
 
 @dataclass
@@ -237,6 +240,7 @@ class _Builder:
         self.step_of: dict[int, Step] = {}
         self.client_cert: dict[str, dict] = {}
         self.unreceived: list[tuple[str, str, str, Step]] = []  # (sender, receiver, message, arrow)
+        self.unsent: list[tuple[str, str, str, Step]] = []  # the same, drawn by the receiver's event
 
     def phase(self, r: Record) -> str:
         if r.seq < self.start_seq:
@@ -371,12 +375,21 @@ class _Builder:
         `from` one, is an arrow between the two. When both sides log the same
         message, the sender's event draws it, and the receiver's, matched by
         `message` (or the event's name) in order, is a note beside it, shown
-        on request."""
+        on request. Either may be recorded first."""
         own = r.channel or ""
         message = str(r.attributes.get("message") or r.attributes.get("event", "message"))
         if isinstance(to, str) and to:
             step = self.add(r, "arrow", own, target=to, label=message, detail=detail, style=style)
-            self.unreceived.append((own, to, message, step))
+            early = next(
+                (u for u in self.unsent if u[:3] == (own, to, message) and step.t - u[3].t <= _SWAPPED_WITHIN), None
+            )
+            if early is None:
+                self.unreceived.append((own, to, message, step))
+                return
+            self.unsent.remove(early)
+            received = early[3]
+            received.kind, received.source, received.target = "note", to, None
+            received.label, received.group = f"received {message}", "events"
             return
         assert isinstance(sender, str)
         match = next((u for u in self.unreceived if u[:3] == (sender, own, message)), None)
@@ -384,7 +397,8 @@ class _Builder:
             self.unreceived.remove(match)
             self.add(r, "note", own, label=f"received {message}", detail=detail, style=style, group="events")
         else:
-            self.add(r, "arrow", sender, target=own, label=message, detail=detail, style=style)
+            step = self.add(r, "arrow", sender, target=own, label=message, detail=detail, style=style)
+            self.unsent.append((sender, own, message, step))
 
     def _log_invalid(self, r: Record) -> None:
         self.add(r, "note", r.channel, label="unparseable log line", style="warn", group="logs")

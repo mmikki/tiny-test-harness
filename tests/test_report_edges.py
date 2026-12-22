@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -489,3 +490,47 @@ def test_log_events_between_two_programs_are_arrows(tmp_path):
     ]
     text = sequence.mermaid(model)
     assert "->>p1: ClientHello" in text and "received ClientHello" not in text
+
+
+def _peer_steps(tmp_path, events):
+    """The steps drawn for (seconds, program, "to" or "from", message) events
+    between a client and a server."""
+    j = Journal(tmp_path / "swapped.db")
+    j.start_test("t")
+    records = []
+    for name in ("client", "server"):
+        records.append(j.append("lifecycle", "dut.started", channel=name, direction="outbound", attributes={"run": 1}))
+    start = records[0].mono_time
+    for seconds, program, way, message in events:
+        peer = "server" if program == "client" else "client"
+        attributes = {"event": "tls", way: peer, "message": message}
+        r = j.append("message", "log.event", channel=program, direction="inbound", attributes=attributes)
+        records.append(replace(r, mono_time=start + seconds))
+    j.finish_test("passed", None)
+    j.close()
+    steps = [s for s in sequence._Builder(records).build() if s.record["type"] == "log.event"]
+    return [(s.kind, s.source, s.target, s.label, s.group) for s in steps]
+
+
+def test_a_message_recorded_by_its_receiver_first_is_drawn_once(tmp_path):
+    """LOG-9: the two programs' logs are read independently, so a receiver's
+    event can come before its sender's."""
+    steps = _peer_steps(
+        tmp_path,
+        [
+            (0.001, "server", "from", "ping"),  # received, recorded first
+            (0.002, "client", "to", "ping"),
+            (0.003, "client", "to", "ping"),  # the same message again, in order
+            (0.004, "server", "from", "ping"),
+            (0.005, "server", "from", "ping"),  # and swapped again
+            (0.006, "client", "to", "ping"),
+        ],
+    )
+    arrow = ("arrow", "client", "server", "ping", "")
+    note = ("note", "server", None, "received ping", "events")
+    assert steps == [note, arrow, arrow, note, note, arrow]
+
+
+def test_a_message_sent_long_after_one_received_is_another_message(tmp_path):
+    steps = _peer_steps(tmp_path, [(0.0, "server", "from", "ping"), (5.0, "client", "to", "ping")])
+    assert steps == [("arrow", "client", "server", "ping", "")] * 2
