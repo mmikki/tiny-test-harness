@@ -115,7 +115,9 @@ class Channel:
             missed, evidence = self._missed(position, after)
             if missed:
                 self._unsettled(what, missed, evidence)
-                raise Inconclusive(f"{self.name}: can't tell whether there was {what}: {missed}")
+                raise Inconclusive(
+                    f"{self.name}: expected {what} for {duration:g} s, and saw none, but may have missed one: {missed}"
+                )
             return self._result(True, what, None)
         self._result(False, what, record)
         timeline = format_timeline(self.journal.records()[-20:])

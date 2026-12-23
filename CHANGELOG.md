@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Changed
+
+- **A clearer message** when `expect_no_log()` is inconclusive over a gap in
+  the log.
+
 ## [0.18.0] - 2026-12-23
 
 A test can say that its evidence doesn't settle the question.
