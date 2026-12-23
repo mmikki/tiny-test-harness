@@ -55,7 +55,7 @@ from typing import Any, NoReturn, Protocol, runtime_checkable
 from .channel import Channel
 from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal, Record
-from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel, close_after
+from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel, _close_after
 from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
@@ -255,7 +255,7 @@ class Dut:
         return self
 
     def __exit__(self, exc_type: type[BaseException] | None, *_: object) -> None:
-        close_after(self, exc_type)
+        _close_after(self, exc_type)
 
     @property
     def name(self) -> str:

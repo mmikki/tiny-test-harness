@@ -211,7 +211,7 @@ class ClosingPart:
 @pytest.mark.parametrize("other", [ExpectationFailed("crashed"), HarnessError("bench broke")])
 def test_a_device_reports_a_failure_before_an_inconclusive_result(journal, other):
     def device(adapter: Exception | None, serial: Exception | None) -> Dut:
-        return Dut(ClosingPart(journal, adapter), ClosingPart(journal, serial))  # type: ignore[arg-type]
+        return Dut(ClosingPart(journal, adapter), ClosingPart(journal, serial))
 
     unclear = Inconclusive("a gap")
     for problems in ((unclear, other), (other, unclear)):

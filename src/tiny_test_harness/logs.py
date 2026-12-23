@@ -77,7 +77,7 @@ def json_event(line: bytes) -> dict[str, Any] | None:
     return event if isinstance(event, dict) and isinstance(event.get("event"), str) else None
 
 
-def close_after(channel: Any, exc_type: type[BaseException] | None) -> None:
+def _close_after(channel: Any, exc_type: type[BaseException] | None) -> None:
     """Close at the end of a `with` block. What the block raised, such as a
     failure, is not replaced by an inconclusive result found while closing."""
     try:
@@ -125,7 +125,7 @@ class LogChannel(Channel):
         raise NotImplementedError
 
     def __exit__(self, exc_type: type[BaseException] | None, *_: object) -> None:
-        close_after(self, exc_type)
+        _close_after(self, exc_type)
 
     def wait_for_log(self, event: str | None = None, timeout: float = DEFAULT_TIMEOUT, **fields: Any) -> LogEvent:
         """Return the next log event with this name and these field values.
