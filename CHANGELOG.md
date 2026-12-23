@@ -15,6 +15,28 @@ minor release may change the public API. Every such change is listed under
   wrong-host, expired and not-yet-valid ones with `trustme`. The sample
   suite's T6 now covers the last two, and checks that the gateway logs the
   right reason for each.
+- **Log contracts (LOG-4, LOG-5):** a TOML file says which events a device
+  logs, and each one's level, fields, types and values. With
+  `contract="log-events.toml"`, `DutProcess` and `SerialLog` check every
+  event against it, and so does a `[dut]` file with a `contract`. An event
+  that breaks it is recorded as usual, a `log.violation` record says what is
+  wrong, and the test fails, or doesn't with `violations="record"`. A test
+  that names an event, a field or a listed value that the contract doesn't
+  have is an error at once: before, `expect_no_log()` with a mistyped name
+  passed. `docs/using-in-your-project.md`, section 5, describes it.
+- **`python -m tiny_test_harness.check_log`** checks a saved log against a
+  contract, without a test.
+- **The sample gateway's log contract,** `examples/sensor_gateway/log-events.toml`,
+  which all its tests check.
+
+### Changed
+
+- **`log_contract=False` is now `plain_lines=True`,** for `DutProcess`,
+  `SerialLog` and the `[dut]` file, because it allows lines that aren't
+  events, and says nothing of a contract. The old name works until 1.0, with
+  a `DeprecationWarning`.
+- **The failure for lines that aren't events** says so, "wrote N log lines
+  that are not events", rather than that they break the contract.
 
 ## [0.16.1] - 2026-12-22
 

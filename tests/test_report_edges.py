@@ -590,3 +590,16 @@ def test_a_report_can_use_its_own_words():
     assert '"words"' in sequence.render(model())
     with pytest.raises(ValueError, match="eventz"):
         sequence.render(model(), {"eventz": "x"})
+
+
+def test_an_event_that_breaks_its_contract_shows_a_failed_check(tmp_path):
+    db = tmp_path / "violation.db"
+    j = Journal(db)
+    j.start_test("t::test_violation")
+    broken = j.append("message", "log.event", channel="gw", direction="inbound", attributes={"event": "started"})
+    found = {"event": "started", "expected": "log contract gateway 1", "problem": "port is missing"}
+    j.append("result", "log.violation", channel="gw", related_to=broken.seq, attributes=found)
+    j.finish_test("failed")
+    j.close()
+    checks = [c for step in sequence.build(db, "violation", None, tmp_path)["steps"] for c in step["checks"]]
+    assert [(c["passed"], c["expected"]) for c in checks] == [(False, "log contract gateway 1: port is missing")]

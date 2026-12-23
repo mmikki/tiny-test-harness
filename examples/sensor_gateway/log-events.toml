@@ -1,0 +1,173 @@
+# The sensor gateway's log contract (docs/reference-app.md, section 5, "Logs").
+# tiny_test_harness.contract describes the format. Tests may rely on these
+# events and their fields. A change to an event is a change to the contract,
+# and a new version.
+
+[contract]
+name = "sensor-gateway"
+version = 1
+envelope = ["time"]
+
+[fields]
+time = "string"
+reason = "string"
+attempt = "integer"
+delay = "number"
+status = "command_status"
+device_id = "string"
+version = "string"
+bugs = "list"
+file = "string"
+files = "list"
+count = "integer"
+total = "integer"
+host = "string"
+port = "integer"
+topic = "string"
+qos = "integer"
+action = "subscription_action"
+batch_id = "string"
+readings = "integer"
+request_id = "string"
+command = "string"
+detail = "string"
+url = "string"
+target = "string"
+sha256 = "string"
+size = "integer"
+certificate_expires = "string"
+
+[values]
+command_status = ["accepted", "done", "failed"]
+subscription_action = ["reconnect"]
+
+[events.started]
+doc = "The process starts."
+level = "info"
+fields = ["device_id", "version", "bugs"]
+
+[events.stopping]
+doc = "The process stops, as asked."
+level = "info"
+
+[events.reading_rejected]
+doc = "A reading is invalid, and was moved aside."
+level = "warning"
+fields = ["file", "reason"]
+
+[events.readings_dropped]
+doc = "The spool was over its limit, and the oldest readings were deleted."
+level = "warning"
+fields = ["count", "total", "files"]
+
+[events.mqtt_connected]
+doc = "A connection attempt succeeded."
+level = "info"
+fields = ["host", "port"]
+
+[events.mqtt_connect_failed]
+doc = "A connection attempt failed. `delay` is the time before the next one."
+level = "warning"
+fields = ["reason", "attempt", "delay"]
+
+[events.mqtt_disconnected]
+doc = "An open connection was lost, or ended by the gateway. `delay` is the time before reconnecting."
+level = "warning"
+fields = ["reason", "delay"]
+
+[events.subscribed]
+doc = "The broker granted the command subscription."
+level = "info"
+fields = ["topic", "qos", "attempt"]
+
+[events.subscription_failed]
+doc = "The subscription was refused, or its SUBACK was lost. Either `delay`, before the next try, or `action`."
+level = ["warning", "error"]
+fields = ["reason", "attempt"]
+optional = ["delay", "action"]
+
+[events.batch_sent]
+doc = "A batch was handed to the MQTT client."
+level = "info"
+fields = ["batch_id", "readings", "files"]
+
+[events.batch_published]
+doc = "The broker acknowledged a batch."
+level = "info"
+fields = ["batch_id", "readings"]
+
+[events.command_received]
+doc = "A command starts."
+level = "info"
+fields = ["request_id", "command"]
+
+[events.command_finished]
+doc = "A command ended."
+level = "info"
+fields = ["request_id", "command", "status", "detail"]
+
+[events.command_repeated]
+doc = "A request ID was seen before."
+level = "info"
+fields = ["request_id", "status"]
+
+[events.command_invalid]
+doc = "A message is not a valid command."
+level = "warning"
+fields = ["reason"]
+
+[events.download_retry]
+doc = "A download failed, and is retried after `delay`."
+level = "warning"
+fields = ["url", "attempt", "reason", "delay"]
+
+[events.bundle_installed]
+doc = "A bundle was installed."
+level = "info"
+fields = ["target", "sha256", "size"]
+
+[events.enrolled]
+doc = "Enrollment succeeded."
+level = "info"
+fields = ["certificate_expires"]
+
+[events.enrollment_rejected]
+doc = "The service refused to enroll the gateway. `status` is the HTTP status."
+level = "warning"
+fields = ["reason", "status", "delay"]
+types = { status = "integer" }
+
+[events.enrollment_failed]
+doc = "Enrollment failed in another way, and is retried after `delay`."
+level = "warning"
+fields = ["reason", "attempt", "delay"]
+
+[events.renewal_started]
+doc = "A renewal attempt starts."
+level = "info"
+fields = ["attempt"]
+
+[events.renewed]
+doc = "A renewed certificate was stored."
+level = "info"
+fields = ["certificate_expires"]
+
+[events.renewal_failed]
+doc = "A renewal attempt failed, and is retried after `delay`."
+level = "warning"
+fields = ["reason", "attempt", "delay"]
+
+[events.renewal_rolled_back]
+doc = "The renewed certificate didn't work, and the previous one is used again."
+level = "warning"
+fields = ["reason", "certificate_expires"]
+
+[events.config_invalid]
+doc = "The configuration cannot be used. The gateway exits with code 2."
+level = "error"
+fields = ["reason"]
+
+[events.internal_error]
+doc = "The gateway caught an error that is a bug in itself."
+level = "error"
+fields = ["reason"]

@@ -2,12 +2,12 @@
 
 The process writes one JSON object per line to stderr. Each line becomes a
 `log.event` record. A line that is not a JSON object with an "event" field is
-recorded as `log.invalid`, and fails the test when the process is closed,
-because it breaks the log contract. Lines on stdout are recorded as
-`dut.stdout`.
+recorded as `log.invalid`, and fails the test when the process is closed. So
+does an event that breaks the `contract`, if one is given (logs.py). Lines on
+stdout are recorded as `dut.stdout`.
 
 An application that also logs plain text to stderr can be started with
-`log_contract=False`. Its JSON events are still `log.event` records, and its
+`plain_lines=True`. Its JSON events are still `log.event` records, and its
 other lines become `log.text` records, which wait_for_line() and log_lines()
 check, without failing the test. A `decoder` reads a log that isn't JSON
 (logs.py).
@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from .channel import DEFAULT_TIMEOUT
+from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import Decoder, LogChannel, LogEvent
 
@@ -96,8 +97,14 @@ class DutProcess(LogChannel):
         decoder: Decoder | None = None,
         capabilities: Iterable[str] = (),
         load: Sequence[str] = (),
+        plain_lines: bool = False,
+        contract: LogContract | str | Path | None = None,
+        violations: str = "fail",
     ):
-        super().__init__(journal, name, log_contract=log_contract, decoder=decoder)
+        super().__init__(
+            journal, name, log_contract=log_contract, decoder=decoder, plain_lines=plain_lines,
+            contract=contract, violations=violations,
+        )  # fmt: skip
         self._declared = frozenset(capabilities)
         self.command = [str(part) for part in command]
         self.load = [str(part) for part in load]
@@ -235,7 +242,7 @@ class DutProcess(LogChannel):
         return Exit(record)
 
     def close(self) -> None:
-        """Stop the process if it runs. Fail if it broke its contract."""
+        """Stop the process if it runs. Fail if it crashed, or its log broke its rules."""
         if self.running:
             self.stop()
         if self._waiter:
@@ -250,9 +257,9 @@ class DutProcess(LogChannel):
         if crashes:
             codes = ", ".join(str(r.attributes["exit_code"]) for r in crashes)
             problems.append(f"exited without being asked to, with code {codes}")
-        contract = self._contract_problem()
-        if contract:
-            problems.append(contract)
+        log = self._contract_problem()
+        if log:
+            problems.append(log)
         if problems:
             raise ExpectationFailed(f"{self.name} " + "; ".join(problems))
 

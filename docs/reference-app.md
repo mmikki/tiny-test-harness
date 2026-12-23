@@ -376,8 +376,9 @@ building stage 2, and `enrollment_failed` and `renewal_failed` in stage 3.
 Without `batch_sent`, a test cannot tell whether the gateway has tried to
 publish while the broker's acknowledgements are held back.
 
-This list is the gateway's log contract (LOG-4). Tests may rely on these events
-and their fields, but not on any other output.
+The gateway's log contract (LOG-4), `examples/sensor_gateway/log-events.toml`,
+gives each event's level and fields, and every test checks the log against it.
+Tests may rely on these events and their fields, but not on any other output.
 
 ## 6. Test scenarios
 

@@ -358,6 +358,10 @@ class _Builder:
     def _expect_failed(self, r: Record) -> None:
         self._expect_passed(r, passed=False)
 
+    def _log_violation(self, r: Record) -> None:
+        """An event that breaks the log contract: a failed check on it."""
+        self._expect_passed(r, passed=False)
+
     # The DUT process
 
     def _dut_started(self, r: Record) -> None:

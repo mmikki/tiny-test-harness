@@ -54,6 +54,8 @@ paths = [
     "src/tiny_test_harness/device.py",
     "src/tiny_test_harness/serial_log.py",
     "src/tiny_test_harness/logs.py",
+    "src/tiny_test_harness/contract.py",
+    "src/tiny_test_harness/check_log.py",
 ]
 
 [areas.plugin]
@@ -179,6 +181,7 @@ public = [
     "src/tiny_test_harness/traffic.py",
     "src/tiny_test_harness/tls_hello.py",
     "src/tiny_test_harness/logs.py",
+    "src/tiny_test_harness/contract.py",
     "src/tiny_test_harness/serial_log.py",
     "src/tiny_test_harness/device.py",
     "src/tiny_test_harness/tpm.py",

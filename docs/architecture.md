@@ -551,8 +551,25 @@ One possible event, shown here as a line of JSON:
 {"v":1,"seq":42,"ts_ms":10342,"level":"info","module":"net","event":"mqtt_connected","fields":{"attempt":2}}
 ```
 
-The log contract defines `mqtt_connected` and requires `attempt` to be an
-integer. `v` identifies the contract version, and `seq` counts log entries so
+The log contract is a TOML file (`contract.py`), kept with the DUT's source. It
+defines `mqtt_connected`, with its level, and requires `attempt` to be an
+integer. The choices behind it, decided by the owner on 2026-12-23:
+
+- **TOML, not JSON Schema:** it needs no new dependency, can be read and
+  reviewed as it is, and says what a schema can't, such as an event's meaning
+  and its number.
+- **One type for each field name,** with exceptions for single events, as
+  firmware usually has one key for each field.
+- **What the contract doesn't have is a violation,** also a new field. The
+  firmware and its contract come from the same source tree, so a difference
+  means that one of them is wrong. `violations="record"` is for the others.
+- **A violation doesn't hide the event.** It is a record of its own,
+  `log.violation`, related to the `log.event`, so waits still find the event.
+- **Lines that aren't events are a separate matter** (`plain_lines`): boards
+  print text of their own, and their events can still have a contract.
+
+Not built yet: `seq` and `v`, which the rest of this section describes (LOG-7).
+`v` identifies the contract version, and `seq` counts log entries so
 that gaps can be detected. The contract also defines how `seq` behaves after a
 reset or when it wraps around, so that neither is mistaken for lost data. The
 log's own `seq` is separate from the journal's `seq`.
@@ -641,12 +658,12 @@ work for directories on a hardware DUT, for example over SSH (FILE-4).
 A DUT that runs as a local process is started, stopped (SIGTERM) and killed
 (SIGKILL) through a process channel. Its stderr is the log source of section
 5.3, framed as lines and decoded as JSON. Each line becomes a `log.event`
-record, or `log.invalid` if it breaks the contract. Each exit is recorded after
+record, or `log.invalid` if it isn't an event. Each exit is recorded after
 the process's last log line, with its exit code and whether the test caused
 it.
 
 When the test ends, the channel fails the test if the process exited without
-being asked to, or wrote lines that break the log contract. A Python traceback
+being asked to, or its log has lines that aren't events or events that break its contract. A Python traceback
 is therefore reported as a failure with the traceback's lines.
 
 Some DUTs are meant to exit by themselves, for example when their

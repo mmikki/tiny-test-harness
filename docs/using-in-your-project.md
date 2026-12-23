@@ -262,26 +262,79 @@ like:
 
 Each line becomes a `log.event` record, which `wait_for_log()`,
 `expect_no_log()` and `log_events()` check. **Any other line on stderr
-fails the test**, as a broken log contract. Output on stdout is free-form:
+fails the test.** Output on stdout is free-form:
 it's recorded, but not checked.
 
 If your application logs plain text to stderr, start it with
-`DutProcess(..., log_contract=False)`. Lines that aren't JSON events are
+`DutProcess(..., plain_lines=True)`. Lines that aren't JSON events are
 then recorded as plain text, and don't fail the test. `wait_for_line()`
 checks them:
 
 ```python
-with DutProcess(journal, command, name="app", log_contract=False) as app:
+with DutProcess(journal, command, name="app", plain_lines=True) as app:
     app.start()
     app.wait_for_line("listening on port")
 ```
 
 JSON events in the same stream still become events, so an application can
-move to a log contract one event at a time.
+move to structured events one at a time.
 
-The events and their fields are your **log contract**: write them down, as
-`docs/reference-app.md`, section 5, does for the sample gateway. Tests
-should rely only on the events in it.
+### A log contract
+
+The events and their fields are your **log contract**. Write it as a TOML
+file, kept with the application's source, and the harness checks every
+event against it:
+
+```toml
+# log-events.toml
+[contract]
+name = "my-device"
+version = 1
+envelope = ["time"]        # fields that every event has
+others = ["app.*"]         # events outside this contract: not checked
+
+[fields]                   # one type for each field name
+time = "string"
+id = "string"
+command = "command"        # a value list, below
+
+[values]
+command = ["ping", "reboot"]
+
+[events.command_received]
+doc = "A command starts."
+level = "info"             # or a list; left out, the level isn't checked
+fields = ["id", "command"] # required; `optional` lists the others
+```
+
+```python
+with DutProcess(journal, command, contract="log-events.toml") as device:
+```
+
+- **Types** are `string`, `integer`, `number`, `boolean`, `list` and
+  `object`, or a list in `[values]`. An event's own `types` table overrides
+  `[fields]`, and its `id` notes its number in a compact log.
+- **An event that breaks the contract** is recorded, and your waits find it,
+  but the test fails when the process is closed, with what is wrong: an
+  event, a field or a value that isn't in the contract, a missing field, a
+  wrong type or a wrong level. An event with `"truncated": true` may lack
+  fields.
+- **`violations="record"`** records them, as `log.violation`, without failing
+  the test, such as for newer firmware with an older contract.
+- **A mistyped name in a test** is an error at once: `wait_for_log()`,
+  `expect_no_log()` and `log_events()` refuse an event, a field or a listed
+  value that the contract doesn't have.
+
+`SerialLog` takes the same arguments, and a `[dut]` file (section 6) the
+keys `contract`, `violations` and `plain_lines`. A saved log can be checked
+without a test:
+
+```sh
+python -m tiny_test_harness.check_log log-events.toml device.log
+```
+
+The sample gateway's contract is `examples/sensor_gateway/log-events.toml`.
+Tests should rely only on the events in the contract.
 
 ## 6. A board, or QEMU
 
@@ -355,7 +408,8 @@ serial port or the process's stderr:
 [dut]
 kind = "board"
 decoder = "tools/log_decode.py:decode"   # or "package.module:decode"
-log_contract = false                     # the board's own lines aren't events
+plain_lines = true                       # the board's own lines aren't events
+contract = "log-events.toml"             # optional: section 5
 
 [dut.serial]
 port = "/dev/ttyACM0"

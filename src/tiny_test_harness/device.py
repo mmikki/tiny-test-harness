@@ -34,7 +34,8 @@ do: `flash`, `reset` and `power` for a board with those commands, and
 A log that isn't JSON, such as a compact form that the firmware writes to
 save space, is read by a decoder that the table names, `decoder =
 "tools/log.py:decode"` or `"package.module:decode"` (LOG-8). It decodes
-whichever channel carries the log.
+whichever channel carries the log. `contract = "log-events.toml"` checks the
+events against a log contract (contract.py).
 """
 
 from __future__ import annotations
@@ -45,14 +46,16 @@ import os
 import subprocess
 import time
 import tomllib
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NoReturn, Protocol, runtime_checkable
 
 from .channel import Channel
+from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .logs import Decoder, LogChannel
+from .logs import PLAIN_LINES_RENAMED, Decoder, LogChannel
 from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
@@ -398,15 +401,24 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
 
     A process has `command` instead of `commands`, and optional `env` and
     `load` (process.py: flashing a process). With
-    `[dut.serial]`, its stderr is not read as a log. `log_contract` (default
-    true) and `decoder` (`load_decoder`) apply to whichever channel carries
-    the log.
+    `[dut.serial]`, its stderr is not read as a log. These apply to
+    whichever channel carries the log (logs.py):
+
+        decoder = "tools/log.py:decode"   # load_decoder
+        plain_lines = true                # lines that aren't events don't fail
+        contract = "log-events.toml"      # read from the table's folder
+        violations = "record"             # default: "fail"
     """
     dut_capabilities(config)  # checks the kind
     base = Path(config.get("base", "."))
     name = config.get("name", "dut")
     declared = config.get("capabilities", ())
-    contract = bool(config.get("log_contract", True))
+    plain_lines = bool(config.get("plain_lines", False))
+    if not config.get("log_contract", True):
+        warnings.warn(PLAIN_LINES_RENAMED, DeprecationWarning, stacklevel=2)
+        plain_lines = True
+    contract = LogContract.load(base / config["contract"]) if "contract" in config else None
+    violations = str(config.get("violations", "fail"))
     decoder = load_decoder(config["decoder"], base) if "decoder" in config else None
     serial_config = config.get("serial")
     env = {str(k): str(v) for k, v in config.get("env", {}).items()}
@@ -421,8 +433,9 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
             raise HarnessError("a process DUT needs a command")
         adapter = DutProcess(
             journal, config["command"], name=name, env=env, cwd=base,
-            log_contract=contract and serial_config is None, capabilities=declared, load=config.get("load", ()),
+            plain_lines=plain_lines or serial_config is not None, capabilities=declared, load=config.get("load", ()),
             decoder=decoder if serial_config is None else None,
+            contract=contract if serial_config is None else None, violations=violations,
         )  # fmt: skip
     serial = None
     if serial_config is not None:
@@ -431,7 +444,9 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
             str(serial_config["port"]),
             name=serial_config.get("name", "serial"),
             baudrate=int(serial_config.get("baudrate", 115200)),
-            log_contract=contract,
+            plain_lines=plain_lines,
+            contract=contract,
+            violations=violations,
             decoder=decoder,
         )
     dut_id = str(config["id"]) if "id" in config else None

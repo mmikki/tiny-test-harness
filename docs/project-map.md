@@ -58,6 +58,8 @@ tiny-test-harness/
 │   ├── device.py            Board and the [dut] configuration: flash, reset, power
 │   ├── serial_log.py        SerialLog: the log of a board, or QEMU, from a serial port
 │   ├── logs.py              log lines as events: what DutProcess and SerialLog share
+│   ├── contract.py          LogContract: which events a device logs, and their fields
+│   ├── check_log.py         the command that checks a saved log against a contract
 │   ├── files.py             Directory: watch and change the device's files
 │   ├── pki.py               CertificateAuthority: certificates for tests, IDevIDs
 │   ├── pkcs11.py            SoftToken: keys in a PKCS#11 token

@@ -411,7 +411,7 @@ def test_a_decoder_named_in_the_table_reads_a_boards_serial_log(journal, tmp_pat
         kind = "process"
         command = ["{PY}", "uart_dut.py", "{port}"]
         decoder = "tools/log.py:decode"
-        log_contract = false
+        plain_lines = true
 
         [dut.serial]
         port = "socket://127.0.0.1:{port}"

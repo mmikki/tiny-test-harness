@@ -102,7 +102,7 @@ def test_what_a_simulated_board_sends_as_it_is_connected_is_kept(journal, uart, 
 
 def test_every_line_ending_ends_a_line_and_empty_lines_are_skipped(journal, pty):
     master, path = pty
-    with SerialLog(journal, path, log_contract=False) as log:
+    with SerialLog(journal, path, plain_lines=True) as log:
         os.write(master, b"one\r\ntwo\rthree\n\n\r\nfo")
         log.wait_for_line("three")
         os.write(master, b"ur\n")
@@ -114,7 +114,7 @@ def test_a_line_cut_short_is_recorded_as_partial(journal, pty):
     # A device that resets in the middle of a line, or a port closed in the
     # middle of one: what arrived is still recorded (LOG-6).
     master, path = pty
-    log = SerialLog(journal, path, log_contract=False, max_line=8)
+    log = SerialLog(journal, path, plain_lines=True, max_line=8)
     log.open()
     os.write(master, b"0123456789")  # no line ending after max_line bytes
     log.wait_for_line("01234567")
@@ -133,7 +133,7 @@ def test_lines_outside_the_contract_fail_on_close(journal, pty):
     os.write(master, event("boot") + b"ets Jun  8 2016 00:22:57\n")
     log.wait_for_log("boot")
     time.sleep(0.2)
-    with pytest.raises(ExpectationFailed, match="1 log lines that break the contract"):
+    with pytest.raises(ExpectationFailed, match="1 log lines that are not events"):
         log.close()
 
 
@@ -146,7 +146,7 @@ def test_a_decoder_reads_a_log_that_isnt_json(journal, pty):
         return {"event": name, "values": [int(v) for v in values]}
 
     master, path = pty
-    with SerialLog(journal, path, decoder=compact, log_contract=False) as log:
+    with SerialLog(journal, path, decoder=compact, plain_lines=True) as log:
         os.write(master, b"E conn.state 3\nboot banner\n")
         assert log.wait_for_log("conn.state")["values"] == [3]
         assert log.wait_for_line("banner").attributes["line"] == "boot banner"
@@ -157,7 +157,7 @@ def test_a_port_that_goes_away_is_opened_again(journal, uart):
     # half line from before the loss is kept, marked partial.
     accepted = threading.Thread(target=uart.accept)
     accepted.start()
-    with SerialLog(journal, uart.url, name="board", log_contract=False) as board:
+    with SerialLog(journal, uart.url, name="board", plain_lines=True) as board:
         accepted.join()
         assert uart.connection is not None
         uart.connection.sendall(event("boot", n=1) + b"half a li")
