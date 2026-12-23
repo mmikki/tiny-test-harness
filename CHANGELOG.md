@@ -8,6 +8,14 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **How to test a device against bad server certificates (TLS-3):** the
+  guide, `docs/using-in-your-project.md`, shows how to make untrusted,
+  wrong-host, expired and not-yet-valid ones with `trustme`. The sample
+  suite's T6 now covers the last two, and checks that the gateway logs the
+  right reason for each.
+
 ## [0.16.1] - 2026-12-22
 
 Reports load nothing from the internet, and work better in a narrow window.

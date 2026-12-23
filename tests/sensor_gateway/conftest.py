@@ -27,6 +27,7 @@ import shutil
 import sqlite3
 import ssl
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +198,11 @@ def broker_cert(request, ca, other_ca):
         return other_ca.issue_cert("localhost")
     if kind == "wrong-host":
         return ca.issue_cert("broker.example")
+    now = datetime.now(UTC)
+    if kind == "expired":
+        return ca.issue_cert("localhost", not_after=now - timedelta(days=1))
+    if kind == "not-yet-valid":
+        return ca.issue_cert("localhost", not_before=now + timedelta(days=1))
     raise ValueError(kind)
 
 
@@ -215,14 +221,13 @@ def broker(journal, tmp_path, ca, device_ca, broker_cert):
 
 
 @pytest.fixture
-def cloud_context(ca, other_ca):
+def cloud_context(ca):
     """TLS settings for the cloud application, which is part of the test
-    setup. It accepts any broker certificate from either CA, because some
-    tests give the broker a bad one on purpose."""
+    setup. It accepts any broker certificate, because some tests give the
+    broker a bad one on purpose."""
     context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
-    ca.configure_trust(context)
-    other_ca.configure_trust(context)
     context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
     ca.issue_cert("cloud", common_name="cloud").configure_cert(context)
     return context
 
