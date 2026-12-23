@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-23
+
+A device's log events are checked against a log contract.
+
 ### Added
 
 - **How to test a device against bad server certificates (TLS-3):** the
@@ -482,7 +486,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.14.0...v0.15.0
