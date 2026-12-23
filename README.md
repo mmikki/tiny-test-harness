@@ -6,7 +6,7 @@ everything in one timeline, and checks the device's behaviour across all of
 them. When a test fails, the recorded timeline shows what happened. When it
 passes, the reports show what was tested.
 
-**Status:** 0.16.1. The API may still change before 1.0
+**Status:** 0.17.0. The API may still change before 1.0
 (semantic versioning, see `CHANGELOG.md`). Linux is the supported platform.
 This is a hobby project, maintained on a best-effort basis.
 
@@ -30,7 +30,7 @@ This is a hobby project, maintained on a best-effort basis.
   a software TPM, and checks that a key was generated in the token and can
   never leave it.
 - **Device processes:** start, stop and kill the device; check its
-  structured log events; detect crashes.
+  structured log events, also against a log contract; detect crashes.
 - **Directories:** watch the files that a device reads and writes, and act
   as another application.
 - **Checks:**

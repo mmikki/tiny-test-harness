@@ -3,7 +3,8 @@
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
 [Podman](https://podman.io/docs/installation). Everything it shows was run
-against release 0.10.1; 0.11.0 to 0.16.1 change nothing it uses.
+against release 0.10.1; 0.11.0 to 0.17.0 change nothing it uses. The log
+contract in section 5 is new in 0.17.0, and was run against it.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -41,7 +42,7 @@ RUN apt-get update \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 
 RUN pip install --no-cache-dir \
-    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.16.1" \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.17.0" \
     pytest paho-mqtt cryptography trustme
 
 WORKDIR /work

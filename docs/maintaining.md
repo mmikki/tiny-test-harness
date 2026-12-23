@@ -17,7 +17,7 @@ SemVer only means something once it's clear what is covered:
 | Covered | Examples | Notes |
 |---|---|---|
 | Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic`, `tls_hello`, `logs`, `contract`, `serial_log`, `device` and `tpm` | Names starting with `_` are private. |
-| Journal schema and record vocabulary | The schema version (3 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
+| Journal schema and record vocabulary | The schema version (4 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
 | pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL` and `TTH_LABEL` | |
 | Command-line tools | `python -m tiny_test_harness`, `python -m tiny_test_harness.check_log`, and the report commands' arguments | The reports are **experimental** until 1.0. Their arguments may still change in a minor release. |
 
@@ -219,7 +219,8 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.15.0** | Log events that explain themselves in the sequence diagram, with links (LOG-10), for tls-handshake-lab, whose diagrams teach TLS. Released 2026-12-22. |
 | **0.16.0** | A sequence diagram that offers and explains only what its test has, in a report's own words (RUN-8), for tls-handshake-lab. Released 2026-12-22. |
 | **0.16.1** | Reports that load nothing from the internet, and a sequence diagram whose details stay in view in a narrow window. Released 2026-12-22. |
-| **0.17.0 and later 0.x** | A machine-readable log contract (LOG-4 and LOG-5; built, not released), inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.17.0** | Log contracts (LOG-4, LOG-5): a TOML file says which events a device logs, and every event is checked against it, in a test or in a saved log. Also how to test a device against bad server certificates (TLS-3). Released 2026-12-23. |
+| **0.18.0 and later 0.x** | Inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
