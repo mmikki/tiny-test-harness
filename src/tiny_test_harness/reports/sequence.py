@@ -3,8 +3,8 @@
     python -m tiny_test_harness.reports.sequence harness.db t16 -o t16.html
 
 Each record becomes a step: an arrow between participants, a note on one
-participant, or an action the test took. Recorded checks (expect.passed and
-expect.failed) are drawn on the step they were based on.
+participant, or an action the test took. Recorded checks (expect.passed,
+expect.failed and expect.inconclusive) are drawn on the step they were based on.
 
 The diagram shows what the harness saw. Its rules are heuristics:
   - The DUT is the channel with a dut.started record.
@@ -332,6 +332,9 @@ class _Builder:
             "passed": passed,
             "expected": r.attributes.get("expected", ""),
         }
+        unsettled = r.type == "expect.inconclusive"
+        if unsettled:
+            check["inconclusive"] = True
         elapsed = (r.attributes.get("sequence") or {}).get("elapsed")
         if elapsed is not None:
             check["step_ms"] = round(elapsed * 1000, 1)
@@ -345,18 +348,24 @@ class _Builder:
             return
         # No evidence: a check that something did not happen, or a failed wait.
         # Checks without a channel, such as data budgets, are about the device.
-        verb = "checked" if passed else "check failed"
+        verb = "checked" if passed else "inconclusive" if unsettled else "check failed"
         step = self.add(
             r,
             "note",
             self.channel(r) or self.dut,
             label=f"{verb}: {check['expected']}",
-            style="infra" if passed else "rejected",
+            style="infra" if passed else "warn" if unsettled else "rejected",
         )
         step.checks.append(check)
 
     def _expect_failed(self, r: Record) -> None:
         self._expect_passed(r, passed=False)
+
+    def _expect_inconclusive(self, r: Record) -> None:
+        self._expect_passed(r, passed=False)
+
+    def _log_gap(self, r: Record) -> None:
+        self.add(r, "note", r.channel, label=f"{r.attributes.get('missing')} log lines missing", style="warn")
 
     def _log_violation(self, r: Record) -> None:
         """An event that breaks the log contract: a failed check on it."""
@@ -1036,7 +1045,9 @@ def mermaid(model: dict[str, Any]) -> str:
         if s["kind"] == "marker":
             lines.append(f"    Note over {first},{last}: {clean(s['label'])}")
             continue
-        mark = " ✓" if s["checks"] and all(c["passed"] for c in s["checks"]) else (" ✗" if s["checks"] else "")
+        failed = [c for c in s["checks"] if not c["passed"]]
+        unsettled = failed and all(c.get("inconclusive") for c in failed)
+        mark = "" if not s["checks"] else " ✓" if not failed else " ?" if unsettled else " ✗"
         text = clean(s["label"] + mark)
         source = ids.get(s["source"] or "")
         if s["kind"] == "arrow" and source and s["target"] in ids:

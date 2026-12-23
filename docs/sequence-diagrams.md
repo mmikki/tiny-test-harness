@@ -89,6 +89,8 @@ The tour also makes two checks that product people asked for:
   only https addresses become links.
 - **A green tick** means the test checked that message. Hover over it to see
   what was expected.
+- **An orange question mark** means that the check was inconclusive, such as
+  one that nothing was logged, over lines that are missing from the log.
 - **Time** runs down the left edge, from the start of the test. Long pauses
   show as a grey band, such as "7.00 s later" while the gateway waits for
   renewal.

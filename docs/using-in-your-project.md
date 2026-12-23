@@ -326,6 +326,22 @@ with DutProcess(journal, command, contract="log-events.toml") as device:
   `expect_no_log()` and `log_events()` refuse an event, a field or a listed
   value that the contract doesn't have.
 
+**If your device can lose log lines,** let it number its events, from 0 or 1 at
+each start, and name the field in the contract:
+
+```toml
+envelope = ["time", "seq"]
+sequence = "seq"           # an integer field of the envelope
+```
+
+The device must count an event before it can lose it. A jump in the numbers is
+then recorded as a gap, `log.gap`, and so is a serial port that went away for a
+while, without any numbers. An `expect_no_log()` over a gap is inconclusive
+(section 7), because the event may have been in it. This can also show only
+when the channel is closed. The harness can't do that for your own
+`assert not device.log_events(...)`, so prefer `expect_no_log()`. It looks from
+the last event that `wait_for_log()` returned, not from the start of the test.
+
 `SerialLog` takes the same arguments, and a `[dut]` file (section 6) the
 keys `contract`, `violations` and `plain_lines`. A saved log can be checked
 without a test:
@@ -333,6 +349,8 @@ without a test:
 ```sh
 python -m tiny_test_harness.check_log log-events.toml device.log
 ```
+
+With `sequence`, it also says where lines are missing, without failing for it.
 
 The sample gateway's contract is `examples/sensor_gateway/log-events.toml`.
 Tests should rely only on the events in the contract.

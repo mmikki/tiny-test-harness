@@ -15,6 +15,13 @@ minor release may change the public API. Every such change is listed under
   the stability report show it apart from failures and errors, and JUnit XML
   marks it with the property `tth_outcome`. Code that lists the journal's
   outcomes now meets one more: `inconclusive`.
+- **Gaps in a device's log** (LOG-7). A log contract can name the field that
+  numbers the events (`sequence`), and missing numbers are recorded as
+  `log.gap`. `expect_no_log()` over such a gap, or over a time when the serial
+  port was lost, is now inconclusive: until now it passed. A gap that shows
+  only later is found when the channel is closed. The message of a failed
+  `wait_for_log()` mentions a gap. `check_log` says where lines are missing.
+  Harness 0.17.0 refuses a contract with `sequence`.
 
 ### Fixed
 

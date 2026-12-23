@@ -220,7 +220,18 @@ can make a log entry arrive after a network message that the DUT sent later.
 
 Checks across channels therefore compare `mono_time` and use a stated
 tolerance. If the records are closer together than the tolerance, the result is
-inconclusive. Device timestamps can be used for diagnosis, but they are not
+inconclusive.
+
+Not built yet: `expect_sequence()` compares the order of arrival only (EXP-5).
+The design is a `tolerance` in seconds, given by the test, for neighbouring
+steps on different channels. A step that came after the one before by less than
+that, or just before it by less, is inconclusive. The whole sequence is checked
+first, and a step that fails counts before one that is unclear. There is to be
+no default: in the sensor gateway's tour, 5 ms would make 81 of 86 good runs
+inconclusive, because one step causes the next at once. The owner decided on
+2026-12-23 to wait until a project needs it.
+
+Device timestamps can be used for diagnosis, but they are not
 compared with harness time unless the clocks are known to be synchronised.
 
 For the same reason, a log event should not normally be the starting point for
@@ -568,11 +579,25 @@ integer. The choices behind it, decided by the owner on 2026-12-23:
 - **Lines that aren't events are a separate matter** (`plain_lines`): boards
   print text of their own, and their events can still have a contract.
 
-Not built yet: `seq` and `v`, which the rest of this section describes (LOG-7).
-`v` identifies the contract version, and `seq` counts log entries so
-that gaps can be detected. The contract also defines how `seq` behaves after a
-reset or when it wraps around, so that neither is mistaken for lost data. The
-log's own `seq` is separate from the journal's `seq`.
+**Gaps** (LOG-7). `seq` counts the device's log entries, so that lost ones
+show. The contract names the field (`sequence`). It is separate from the
+journal's `seq`. A `log.gap` record marks missing numbers, and a lost serial
+port is a gap too. The rules, decided by the owner on 2026-12-23:
+
+- **A gap alone changes no result.** Only a check that an event was *not*
+  logged is inconclusive, if the gap is in the time it covers.
+- **An awaited event that never came is a failure,** also with a gap, which
+  the message then mentions. A board that dies often takes its serial port with
+  it, and "inconclusive" would make a real fault look like bad luck.
+- **A gap can show late,** as a missing number is noticed only at the next
+  line. The channel therefore looks again at its passed checks when it closes.
+- **A number that isn't higher than the one before is a new start,** from 0 or
+  1: after a reset, or when the counter wraps. The first number seen is where
+  counting begins, as the harness may have started to listen late.
+- **What can't be seen:** lines lost at the end of a log or just before a
+  reset, and a test's own `assert` on `log_events()`.
+
+Not built yet: `v`, which identifies the contract version.
 
 JSON is easy to start with, but it may use too much bandwidth, memory or flash
 on small devices. The contract therefore describes the *meaning* of events and

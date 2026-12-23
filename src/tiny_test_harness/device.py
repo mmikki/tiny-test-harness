@@ -54,8 +54,8 @@ from typing import Any, NoReturn, Protocol, runtime_checkable
 
 from .channel import Channel
 from .contract import LogContract
-from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel
+from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal, Record
+from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel, close_after
 from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
@@ -254,8 +254,8 @@ class Dut:
     def __enter__(self) -> Dut:
         return self
 
-    def __exit__(self, *_: object) -> None:
-        self.close()
+    def __exit__(self, exc_type: type[BaseException] | None, *_: object) -> None:
+        close_after(self, exc_type)
 
     @property
     def name(self) -> str:
@@ -308,7 +308,8 @@ class Dut:
 
     def close(self) -> None:
         """Close the adapter, then the serial port. Raises the first problem
-        either reports, after closing both."""
+        either reports, after closing both; an inconclusive result only if
+        there is no other."""
         if self._closed:
             return
         self._closed = True
@@ -318,11 +319,11 @@ class Dut:
                 continue
             try:
                 part.close()
-            except (ExpectationFailed, HarnessError) as error:
+            except (ExpectationFailed, HarnessError, Inconclusive) as error:
                 problems.append(error)
         self._journal().set_dut(None)
         if problems:
-            raise problems[0]
+            raise min(problems, key=lambda problem: isinstance(problem, Inconclusive))
 
 
 def read_dut_config(path: str | Path) -> dict[str, Any]:

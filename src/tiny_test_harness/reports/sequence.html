@@ -78,7 +78,7 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 pre.block { margin: 0; font-family: var(--mono); font-size: 11.5px; background: var(--bg); border-radius: 4px; padding: 8px 10px; overflow: auto; max-height: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .checks { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .checks li { display: flex; gap: 6px; align-items: baseline; }
-.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; }
+.checks .ok { color: var(--ok); font-weight: 600; } .checks .no { color: var(--bad); font-weight: 600; } .checks .unsure { color: var(--warn); font-weight: 600; }
 .lower { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 1000px) { .lower { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
 section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
@@ -487,12 +487,13 @@ function draw() {
       right = Math.max(right, cx + shift + w / 2 + (r.checks.length ? 32 : 8));
     }
     if (r.checks.length) {
-      const ok = r.checks.every(c => c.passed);
+      const failed = r.checks.filter(c => !c.passed);
+      const [sign, color] = !failed.length ? ["✓", "--ok"] : failed.every(c => c.inconclusive) ? ["?", "--warn"] : ["✕", "--bad"];
       const badge = el("g", {}, g);
-      el("circle", { cx: checkX, cy: checkY, r: 9, style: `fill:var(${ok ? "--ok" : "--bad"});stroke:var(--panel)`, "stroke-width": 2 }, badge);
-      txt(badge, checkX, checkY + 4, ok ? "✓" : "✕", { "text-anchor": "middle", "font-size": 11, "font-weight": 700, style: "fill:var(--panel)" });
-      if (r.checks.length > 1) txt(badge, checkX + 12, checkY - 6, "×" + r.checks.length, { "font-size": 10, style: `fill:var(${ok ? "--ok" : "--bad"})` });
-      el("title", {}, badge).textContent = r.checks.map(c => (c.passed ? "✓ " : "✕ ") + c.expected).join("\n");
+      el("circle", { cx: checkX, cy: checkY, r: 9, style: `fill:var(${color});stroke:var(--panel)`, "stroke-width": 2 }, badge);
+      txt(badge, checkX, checkY + 4, sign, { "text-anchor": "middle", "font-size": 11, "font-weight": 700, style: "fill:var(--panel)" });
+      if (r.checks.length > 1) txt(badge, checkX + 12, checkY - 6, "×" + r.checks.length, { "font-size": 10, style: `fill:var(${color})` });
+      el("title", {}, badge).textContent = r.checks.map(c => (c.passed ? "✓ " : c.inconclusive ? "? " : "✕ ") + c.expected).join("\n");
     }
     const pick = () => { selected = r.seq; inspect(r); document.querySelectorAll(".row.sel").forEach(n => n.classList.remove("sel")); g.classList.add("sel"); uncover(g); };
     g.addEventListener("focus", () => { if (g.matches(":focus-visible")) uncover(g); });
@@ -540,7 +541,7 @@ function inspect(s) {
     const ul = add("ul", null, "checks");
     for (const c of s.checks) {
       const li = document.createElement("li");
-      const mark = document.createElement("span"); mark.className = c.passed ? "ok" : "no"; mark.textContent = c.passed ? "✓" : "✕";
+      const mark = document.createElement("span"); mark.className = c.passed ? "ok" : c.inconclusive ? "unsure" : "no"; mark.textContent = c.passed ? "✓" : c.inconclusive ? "?" : "✕";
       const took = c.step_ms != null ? `, ${c.step_ms} ms after the previous step` : "";
       li.append(mark, ` ${c.expected}${took}` + (c.after_ms != null ? ` (matched ${c.after_ms} ms after it arrived, record #${c.seq})` : ""));
       ul.appendChild(li);

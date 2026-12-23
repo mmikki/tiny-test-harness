@@ -121,9 +121,6 @@ class DutProcess(LogChannel):
     def __enter__(self) -> DutProcess:
         return self
 
-    def __exit__(self, *_: object) -> None:
-        self.close()
-
     @property
     def running(self) -> bool:
         return self._process is not None and self._process.poll() is None
@@ -242,7 +239,8 @@ class DutProcess(LogChannel):
         return Exit(record)
 
     def close(self) -> None:
-        """Stop the process if it runs. Fail if it crashed, or its log broke its rules."""
+        """Stop the process if it runs. Fail if it crashed, or its log broke its
+        rules. Inconclusive if a gap in the log puts a passed check in doubt."""
         if self.running:
             self.stop()
         if self._waiter:
@@ -262,6 +260,7 @@ class DutProcess(LogChannel):
             problems.append(log)
         if problems:
             raise ExpectationFailed(f"{self.name} " + "; ".join(problems))
+        self._look_again()
 
     def _end(self, sig: signal.Signals, type: str, timeout: float) -> Exit:
         process = self._process
