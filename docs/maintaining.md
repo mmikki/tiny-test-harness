@@ -220,7 +220,8 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.16.0** | A sequence diagram that offers and explains only what its test has, in a report's own words (RUN-8), for tls-handshake-lab. Released 2026-12-22. |
 | **0.16.1** | Reports that load nothing from the internet, and a sequence diagram whose details stay in view in a narrow window. Released 2026-12-22. |
 | **0.17.0** | Log contracts (LOG-4, LOG-5): a TOML file says which events a device logs, and every event is checked against it, in a test or in a saved log. Also how to test a device against bad server certificates (TLS-3). Released 2026-12-23. |
-| **0.18.0 and later 0.x** | Inconclusive results, arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.18.0** | Inconclusive results (RUN-4): a test can say that its evidence doesn't settle the question, and a check that nothing was logged does so over a gap in the log (LOG-7). Also a fix for proxies that connected to themselves. Released 2026-12-23. |
+| **0.19.0 and later 0.x** | arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 
