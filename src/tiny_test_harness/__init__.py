@@ -1,5 +1,6 @@
 from .channel import Channel
 from .checks import Step, expect_sequence, step
+from .contract import LogContract
 from .device import Adapter, Board, Dut, load_dut, read_dut_config
 from .files import Directory, FileChange
 from .http_server import Connection, HandshakeFailed, HttpServer, Request, UnansweredRequestWarning
@@ -24,6 +25,7 @@ __all__ = [
     "HarnessError",
     "HttpServer",
     "Journal",
+    "LogContract",
     "LogEvent",
     "Record",
     "Request",

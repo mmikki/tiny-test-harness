@@ -73,12 +73,12 @@ def test_log_lines_outside_the_contract_fail_on_close(journal):
     dut = DutProcess(journal, python(code), name="dut")
     dut.start()
     dut.wait_for_exit()
-    with pytest.raises(ExpectationFailed, match="1 log lines that break the contract"):
+    with pytest.raises(ExpectationFailed, match="1 log lines that are not events"):
         dut.close()
 
 
 def test_an_application_that_logs_plain_text_can_opt_out_of_the_contract(journal):
-    # Many applications log plain text to stderr. With log_contract=False,
+    # Many applications log plain text to stderr. With plain_lines=True,
     # those lines are recorded and can be checked, and JSON events in the
     # same stream still work.
     code = LOGGER + textwrap.dedent("""
@@ -86,7 +86,7 @@ def test_an_application_that_logs_plain_text_can_opt_out_of_the_contract(journal
         log("ready", port=8080)
         print("WARN disk 91% full", file=sys.stderr, flush=True)
     """)
-    with DutProcess(journal, python(code), name="app", log_contract=False) as app:
+    with DutProcess(journal, python(code), name="app", plain_lines=True) as app:
         app.start()
         assert app.wait_for_line("starting up").attributes["line"] == "INFO starting up, version 2.1"
         assert app.wait_for_log("ready")["port"] == 8080

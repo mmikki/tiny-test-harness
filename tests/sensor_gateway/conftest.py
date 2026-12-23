@@ -10,6 +10,9 @@ The provisioning service signs device certificates with `device_ca`, and
 accepts the factory certificate, signed by `factory_ca`, for enrollment. The
 broker trusts device certificates from both `ca` and `device_ca`.
 
+The gateway's log is checked against its contract, log-events.toml, in every
+test.
+
 After each test, the journal is checked for private keys (REC-9).
 
 Keys are files by default. With GATEWAY_KEY_STORAGE=pkcs11, every test keeps
@@ -52,6 +55,7 @@ from tiny_test_harness.pki import CertificateAuthority, Issued
 from .helpers import DEVICE_ID
 
 GATEWAY = Path(__file__).parents[2] / "examples" / "sensor_gateway" / "gateway.py"
+LOG_EVENTS = GATEWAY.with_name("log-events.toml")
 
 # Short times, so that scenarios run in seconds.
 TEST_CONFIG = {
@@ -291,7 +295,7 @@ class Gateway(DutProcess):
         self.keys = keys
         super().__init__(
             journal, [sys.executable, GATEWAY, "--config", self.config_file], name="gateway",
-            env=keys.token.env if keys.token else None,
+            env=keys.token.env if keys.token else None, contract=LOG_EVENTS,
         )  # fmt: skip
 
     def use_identity(self, issued: Issued) -> bytes:

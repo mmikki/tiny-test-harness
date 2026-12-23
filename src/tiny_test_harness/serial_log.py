@@ -9,7 +9,8 @@ UART (`-serial tcp::4321,server=on,wait=off`). pyserial is an optional
 dependency: `pip install tiny-test-harness[serial]`.
 
 Lines are classified as a DUT process's are (logs.py): `log.event`,
-`log.invalid` or `log.text`, and a `decoder` reads a log that isn't JSON.
+`log.invalid` or `log.text`, a `decoder` reads a log that isn't JSON, and a
+`contract` checks the events.
 A line is recorded when its line ending is read, and its time is that
 moment. Serial adds its own delays before then: USB serial adapters buffer
 data for a few milliseconds, and a slow baud rate takes about 1 ms per 10
@@ -33,8 +34,10 @@ records them as `serial.written`.
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import Any
 
+from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import Decoder, LogChannel
 
@@ -65,8 +68,14 @@ class SerialLog(LogChannel):
         decoder: Decoder | None = None,
         reopen: bool = True,
         max_line: int = MAX_LINE,
+        plain_lines: bool = False,
+        contract: LogContract | str | Path | None = None,
+        violations: str = "fail",
     ):
-        super().__init__(journal, name, log_contract=log_contract, decoder=decoder)
+        super().__init__(
+            journal, name, log_contract=log_contract, decoder=decoder, plain_lines=plain_lines,
+            contract=contract, violations=violations,
+        )  # fmt: skip
         self.port = port
         self.baudrate = baudrate
         self.reopen = reopen
@@ -119,7 +128,7 @@ class SerialLog(LogChannel):
         )
 
     def close(self) -> None:
-        """Stop reading and close the port. Fail if the log broke its contract."""
+        """Stop reading and close the port. Fail if the log broke its rules (logs.py)."""
         if self._reader is not None:
             self._closing.set()
             self._reader.join()
