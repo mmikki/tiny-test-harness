@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- **A proxy can no longer connect to itself.** `TcpProxy` and `MqttProxy`
+  could be given, by chance, the free port that a test meant for their
+  server, if the server wasn't running yet. A connection then went round
+  until no thread could start, and the whole run failed. They now pick another
+  port, and refuse with a `HarnessError` if a test gives them their server's
+  own address and port. This was the nightly failure of 17 December (#48).
+
 ## [0.17.0] - 2026-12-23
 
 A device's log events are checked against a log contract.
