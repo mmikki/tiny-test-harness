@@ -20,6 +20,7 @@ from tiny_test_harness import (
 )  # fmt: skip
 from tiny_test_harness.files import MAX_CONTENT_BYTES
 from tiny_test_harness.journal import Record
+from tiny_test_harness.mqtt_proxy import MqttProxy
 from tiny_test_harness.selectors import matches, topic_matches, value_of
 
 
@@ -184,10 +185,14 @@ def test_a_failing_directory_watch_fails_the_run(own, tmp_path, monkeypatch):
 # --- The TCP proxy ----------------------------------------------------------------
 
 
-def free_port() -> int:
+@pytest.fixture
+def unused_port():
+    """A port where nothing listens. It stays reserved, so that nothing else
+    gets it meanwhile: a proxy once got its own upstream's, and connected to
+    itself until no thread could start (#48)."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+        yield sock.getsockname()[1]
 
 
 @pytest.fixture
@@ -209,8 +214,8 @@ def echo_port():
     server.close()
 
 
-def test_proxy_rejects_a_bad_direction_and_records_an_unreachable_upstream(journal):
-    with TcpProxy(journal, "127.0.0.1", free_port(), name="link") as proxy:
+def test_proxy_rejects_a_bad_direction_and_records_an_unreachable_upstream(journal, unused_port):
+    with TcpProxy(journal, "127.0.0.1", unused_port, name="link") as proxy:
         with pytest.raises(ValueError, match="direction must be one of"):
             proxy.hold("sideways")
         # The proxy resets the connection; on a busy machine the reset can
@@ -224,6 +229,50 @@ def test_proxy_rejects_a_bad_direction_and_records_an_unreachable_upstream(journ
         failed = journal.wait(lambda r: r.type == "tcp.upstream_failed" and r.channel == "link",
                               after=0, timeout=5)  # fmt: skip
         assert failed.attributes["error"]
+
+
+@pytest.mark.parametrize("proxy_class", [TcpProxy, MqttProxy])
+def test_a_proxy_never_picks_its_upstreams_port(journal, monkeypatch, proxy_class):
+    """The system may give a proxy the very port that its server is to have,
+    if the server isn't running yet."""
+    create_server = socket.create_server
+    picked = []
+
+    def first_free_port(address, **options):
+        listener = create_server(address if picked else ("127.0.0.1", upstream), **options)
+        picked.append(listener.getsockname()[1])
+        return listener
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        upstream = sock.getsockname()[1]
+    monkeypatch.setattr(socket, "create_server", first_free_port)
+    with proxy_class(journal, "127.0.0.1", upstream) as proxy:
+        assert picked == [upstream, proxy.port]
+        assert proxy.port != upstream
+    create_server(("127.0.0.1", upstream)).close()  # and the server can have it
+
+
+@pytest.mark.parametrize("proxy_class", [TcpProxy, MqttProxy])
+@pytest.mark.parametrize(
+    ("upstream", "host"),
+    [("127.0.0.1", "127.0.0.1"), ("localhost", "127.0.0.1"), ("127.0.0.1", "0.0.0.0"), ("127.0.0.1", "")],
+)
+def test_a_proxy_refuses_itself_as_its_upstream(journal, unused_port, proxy_class, upstream, host):
+    with pytest.raises(HarnessError, match="can't have itself"):
+        proxy_class(journal, upstream, unused_port, host=host, port=unused_port)
+
+
+@pytest.mark.parametrize(
+    ("upstream", "host"),
+    [("127.0.0.2", "127.0.0.1"), ("192.0.2.1", "0.0.0.0"), ("no-such-host.invalid", "127.0.0.1")],
+)
+def test_a_proxy_can_have_the_same_port_as_another_hosts_server(journal, upstream, host):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    with TcpProxy(journal, upstream, port, host=host, port=port) as proxy:
+        assert proxy.port == port
 
 
 def test_dropping_a_held_connection_discards_the_held_bytes(journal, echo_port):
@@ -249,7 +298,7 @@ def test_a_failed_write_still_passes_on_what_the_other_side_sent(journal):
 
     client, proxy_client = socket.socketpair()
     server, proxy_server = socket.socketpair()
-    with TcpProxy(journal, "127.0.0.1", free_port(), name="link") as proxy, server:
+    with TcpProxy(journal, "127.0.0.1", unused_port, name="link") as proxy, server:
         link = _Link("link-last", proxy_client, proxy_server)
         client.sendall(b"DISCONNECT")
         client.close()

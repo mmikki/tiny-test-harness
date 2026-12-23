@@ -25,7 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .channel import DEFAULT_TIMEOUT, Channel
-from .journal import Journal, Record
+from .journal import HarnessError, Journal, Record
 from .tls_hello import ClientHello, HelloReader, parse_client_hello, parse_server_hello
 from .traffic import Traffic
 
@@ -61,7 +61,7 @@ class TcpProxy(Channel):
     ):
         super().__init__(journal, name)
         self.upstream = (upstream_host, upstream_port)
-        self._listener = socket.create_server((host, port))
+        self._listener = listen(host, port, self.upstream)
         self.host, self.port = self._listener.getsockname()[:2]
         self._lock = threading.Condition()
         self._refusing = False
@@ -320,6 +320,39 @@ class TcpProxy(Channel):
                 pass
             sock.close()
         self._lock.notify_all()
+
+
+def listen(host: str, port: int, upstream: tuple[str, int]) -> socket.socket:
+    """A proxy's listening socket, on `port`, or on any free one for 0. Never
+    on the proxy's own upstream: it would connect to itself, and pass each
+    connection on as a new one, until no thread could start."""
+    if port == upstream[1] and _is_here(upstream[0], host):
+        raise HarnessError(f"a proxy on {host}:{port} can't have itself, {upstream[0]}:{upstream[1]}, as its upstream")
+    listener = socket.create_server((host, port))
+    if port == 0 and listener.getsockname()[1] == upstream[1]:
+        # The upstream's port is free: its server isn't running, or not yet.
+        with listener:  # held, so the next one is another
+            return socket.create_server((host, 0))
+    return listener
+
+
+def _is_here(upstream_host: str, host: str) -> bool:
+    """Whether a socket listening on `host` gets what is sent to `upstream_host`."""
+    try:
+        upstream = {info[4][0] for info in socket.getaddrinfo(upstream_host, None)}
+        own = {info[4][0] for info in socket.getaddrinfo(host or "0.0.0.0", None)}
+    except OSError:
+        return False  # no such host: connecting to it says so
+    if not own & {"0.0.0.0", "::"}:
+        return bool(own & upstream)
+    for address in upstream:  # listening on every address: is this one of them?
+        try:
+            with socket.socket(socket.AF_INET6 if ":" in str(address) else socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.bind((address, 0))
+            return True
+        except OSError:
+            continue
+    return False
 
 
 def _reset(sock: socket.socket) -> None:
