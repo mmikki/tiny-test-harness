@@ -184,7 +184,7 @@ when to revisit it.
 |---|---|---|---|---|---|
 | TLS-1 | M | B | Support TLS 1.2 and 1.3 for MQTT and HTTP. | done | T21: TLS 1.3 servers, and a server limited to TLS 1.2 |
 | TLS-2 | M | P | Support mutual TLS, where the client also presents a certificate. | done | `test_harness.py` (`test_client_certificate_is_recorded`), `test_mqtt_proxy.py` |
-| TLS-3 | M | P | Use supplied certificates or generate test ones. Generated server certificates can be valid, expired, not yet valid, issued for the wrong host, or signed by an untrusted CA. | partial | Valid, wrong-host and untrusted-CA certificates: T6. Short-lived ones expire during a test: T15. No ready-made expired or not-yet-valid certificates. |
+| TLS-3 | M | P | Use supplied certificates or generate test ones. Generated server certificates can be valid, expired, not yet valid, issued for the wrong host, or signed by an untrusted CA. | done | Server certificates from `trustme`: valid ones throughout, and untrusted, wrong-host, expired and not-yet-valid ones in T6. Device certificates that expire during a test: T15. |
 | TLS-4 | M | P | Record the result of each handshake. On success, include the TLS version and cipher suite, plus the requested server name (SNI) and peer certificate if available. On failure, include the error seen by the harness. | done | `test_harness.py`, `test_tls_hello.py`; T21 |
 | TLS-5 | S | P | Tests can restrict the TLS versions and cipher suites on offer. | done | Tests give the servers their own TLS settings: T21 |
 | TLS-6 | C | P | Support pre-shared keys (PSK). | planned |  |

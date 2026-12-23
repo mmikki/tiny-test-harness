@@ -7,8 +7,8 @@ differently:
 - SQLite is the only database. PostgreSQL and SQLAlchemy (section 6, D-6)
   were not needed.
 - Each record is committed at once, not saved in batches (D-2).
-- Serial logs are built on pyserial (D-12). Hardware control is not built
-  yet.
+- Serial logs are built on pyserial (D-12). Hardware control runs the
+  bench's own tools, named in a `[dut]` file (DEV-4 to DEV-6).
 
 Passages marked with a date or a "Status" are snapshots of that day: sizes
 and test counts have grown since. Sections 8 to 10 are kept as the concept

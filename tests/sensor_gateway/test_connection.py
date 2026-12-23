@@ -14,13 +14,22 @@ from tiny_test_harness.tls_hello import ClientHello
 from .helpers import DEVICE_ID, name, provisioned, write_readings
 
 
-@pytest.mark.parametrize("broker_cert", ["untrusted", "wrong-host"], indirect=True)
-def test_t6_gateway_refuses_a_bad_broker_certificate(broker_cert, gateway, cloud, spool):
+@pytest.mark.parametrize(
+    ("broker_cert", "reason"),
+    [
+        pytest.param("untrusted", "unable to get local issuer certificate", id="untrusted"),
+        pytest.param("wrong-host", "Hostname mismatch", id="wrong-host"),
+        pytest.param("expired", "certificate has expired", id="expired"),
+        pytest.param("not-yet-valid", "certificate is not yet valid", id="not-yet-valid"),
+    ],
+    indirect=["broker_cert"],
+)
+def test_t6_gateway_refuses_a_bad_broker_certificate(broker_cert, reason, gateway, cloud, spool):
     gateway.start()
     write_readings(spool, range(1, 4))
 
     failure = gateway.wait_for_log("mqtt_connect_failed")
-    assert failure["reason"].startswith("certificate verification failed"), failure["reason"]
+    assert failure["reason"].startswith(f"certificate verification failed: {reason}"), failure["reason"]
     cloud.expect_no_publish(f"devices/{DEVICE_ID}/#", duration=2.0)
     assert spool.names() == [name(i) for i in range(1, 4)]
 

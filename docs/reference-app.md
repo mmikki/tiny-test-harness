@@ -388,7 +388,7 @@ and their fields, but not on any other output.
 | T3 | 1 | A batch's acknowledgement is lost with the connection, and more readings arrive while offline. Afterwards, every reading arrives, and any duplicate has the same batch ID. A second variant restarts the broker. | Files, MQTT, logs, network faults |
 | T4 | 1 | When the spool limit is exceeded, the oldest readings are dropped and counted in the status. | Files, MQTT |
 | T5 | 1 | The status is retained. The will publishes `offline` when the gateway is killed, and a clean stop publishes it too. | MQTT, DUT control |
-| T6 | 1 | With an untrusted or wrong-host broker certificate, nothing is published, and the reason is logged. | MQTT, logs |
+| T6 | 1 | With a broker certificate that is untrusted, for the wrong host, expired or not yet valid, nothing is published, and the reason is logged. | MQTT, logs |
 | T7 | 1 | Retry delays grow, stay within their limits and vary. The proxy measures the actual delays and compares them with the logged ones. | Logs, network faults |
 | T8 | 2 | `set_batch_interval` and `get_diagnostics` reply with the same request ID and take effect. | MQTT |
 | T9 | 2 | A repeated command is not run again. | MQTT, files |
