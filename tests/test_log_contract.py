@@ -330,7 +330,7 @@ def test_a_gap_makes_the_absence_of_an_event_inconclusive(journal, numbered):
         dut.start()
         dut.wait_for_log("step")
         assert journal.wait(lambda r: r.type == "log.gap", after=start, timeout=5)
-        with pytest.raises(Inconclusive, match="no log event failed: 3 log lines are missing before #"):
+        with pytest.raises(Inconclusive, match="saw none, but may have missed one: 3 log lines are missing before #"):
             dut.expect_no_log("failed", duration=0)
         # An awaited event that never came is still a failure, which mentions the gap.
         with pytest.raises(
