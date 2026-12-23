@@ -8,6 +8,14 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Inconclusive results** (RUN-4). A test whose evidence doesn't settle its
+  question raises `Inconclusive`. It doesn't pass, but pytest, the journal and
+  the stability report show it apart from failures and errors, and JUnit XML
+  marks it with the property `tth_outcome`. Code that lists the journal's
+  outcomes now meets one more: `inconclusive`.
+
 ### Fixed
 
 - **A proxy can no longer connect to itself.** `TcpProxy` and `MqttProxy`

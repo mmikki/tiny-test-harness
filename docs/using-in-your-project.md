@@ -450,6 +450,22 @@ podman run --rm -v "$PWD:/work:Z" my-device-tests \
 The second command draws the test as a sequence diagram (open `ping.html`
 in a browser). `docs/sequence-diagrams.md` explains how to read it.
 
+**When the evidence doesn't settle it**, a test can say so instead of passing
+or failing:
+
+```python
+from tiny_test_harness import Inconclusive
+
+raise Inconclusive("the broker restarted during the measurement")
+```
+
+The test doesn't pass, and the run's exit status is that of a failure, but
+pytest shows it as `INCONCLUSIVE`, with its own section and count, and the
+journal stores that outcome. If the same test also fails, or the harness has
+an error, that counts instead. JUnit XML has no such outcome: the test is a
+failure there, or an error if it was found in setup or cleanup, with the
+property `tth_outcome` = `inconclusive`.
+
 ## 8. Where next
 
 | To test | Use | See |

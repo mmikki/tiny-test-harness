@@ -13,6 +13,7 @@ also compares the results with the catalogue, and exits with 1 if:
 
 - a run without bugs has a failure;
 - a test in a bug's `caught_by` did not fail in every run;
+- a test was inconclusive, which catches nothing;
 - a test failed that is in neither `caught_by` nor `may_also_fail`.
 
 Each run's journal is kept in --out, with report.json, so failures can be
@@ -47,12 +48,20 @@ def matches(entry: str, test_id: str) -> bool:
     return name == entry or name.split("[")[0] == entry
 
 
+def failures(runs: list[dict[str, str]]) -> Counter[str]:
+    """In how many runs each test did not pass. An inconclusive test is left
+    out: it doesn't pass, but it catches nothing either."""
+    return Counter(t for outcomes in runs for t, o in outcomes.items() if o not in ("passed", "inconclusive"))
+
+
 def verdict(bug: dict | None, runs: list[dict[str, str]]) -> list[str]:
     """Problems with a bug's results, or with a clean run's for None."""
-    failed = Counter(t for outcomes in runs for t, outcome in outcomes.items() if outcome != "passed")
+    failed = failures(runs)
+    unclear = Counter(t for outcomes in runs for t, outcome in outcomes.items() if outcome == "inconclusive")
+    inconclusive = [f"{short(t)} was inconclusive ({n}/{len(runs)})" for t, n in sorted(unclear.items())]
     every = {t for outcomes in runs for t in outcomes}
     if bug is None:
-        return [f"{short(t)} failed without a bug ({n}/{len(runs)})" for t, n in sorted(failed.items())]
+        return [f"{short(t)} failed without a bug ({n}/{len(runs)})" for t, n in sorted(failed.items())] + inconclusive
     problems = []
     for entry in bug["caught_by"]:
         tests = sorted(t for t in every if matches(entry, t))
@@ -65,7 +74,7 @@ def verdict(bug: dict | None, runs: list[dict[str, str]]) -> list[str]:
     for t, n in sorted(failed.items()):
         if not any(matches(entry, t) for entry in allowed):
             problems.append(f"{short(t)} failed, but is not declared ({n}/{len(runs)})")
-    return problems
+    return problems + inconclusive
 
 
 def run(bug: str, number: int, out: Path, tests: list[str]) -> dict[str, str]:
@@ -119,13 +128,13 @@ def main() -> int:
     report, problems_total = [], 0
     for name in names:
         runs = [future.result() for future in pending[name]]
-        failures = Counter(t for outcomes in runs for t, o in outcomes.items() if o != "passed")
+        failed = failures(runs)
         bug = by_name.get(name) if name else None
         problems = verdict(bug, runs) if args.check else []
         problems_total += len(problems)
         label = f"{bug['id']} {name}" if bug else "(no bug)"
         caught = ", ".join(
-            short(t) + (f" ({n}/{args.runs})" if args.runs > 1 else "") for t, n in sorted(failures.items())
+            short(t) + (f" ({n}/{args.runs})" if args.runs > 1 else "") for t, n in sorted(failed.items())
         )
         status = "" if not args.check else ("  ok" if not problems else "  PROBLEM")
         print(f"{label:<28} {caught or '-'}{status}", flush=True)
@@ -136,7 +145,7 @@ def main() -> int:
                 "bug": name or None,
                 "id": bug["id"] if bug else None,
                 "runs": args.runs,
-                "failed": {short(t): n for t, n in sorted(failures.items())},
+                "failed": {short(t): n for t, n in sorted(failed.items())},
                 "problems": problems,
             }
         )

@@ -4,7 +4,7 @@ from .contract import LogContract
 from .device import Adapter, Board, Dut, load_dut, read_dut_config
 from .files import Directory, FileChange
 from .http_server import Connection, HandshakeFailed, HttpServer, Request, UnansweredRequestWarning
-from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
+from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal, Record, format_timeline
 from .process import DutProcess, Exit, LogEvent
 from .serial_log import SerialLog
 from .tcp_proxy import TcpProxy
@@ -24,6 +24,7 @@ __all__ = [
     "HandshakeFailed",
     "HarnessError",
     "HttpServer",
+    "Inconclusive",
     "Journal",
     "LogContract",
     "LogEvent",
