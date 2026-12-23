@@ -754,7 +754,7 @@ component contains database-specific code.
 | Table | Contents |
 |---|---|
 | `runs` | Run status, versions, configuration without secrets, and start and end times. |
-| `tests` | Each test in a run, with its outcome, start and end times, and the reason it did not pass. A test without an outcome did not finish. |
+| `tests` | Each test in a run, with its outcome, start and end times, and the reason it did not pass. A test without an outcome did not finish. The outcomes are passed, failed, inconclusive, error and skipped. If a test has several problems, an error counts first, then a failure, then an inconclusive result. |
 | `duts` | Details of each DUT used in the run, including its firmware version. |
 | `channels` | Each channel used in the run and its configuration without secrets. |
 | `connections` | Each connection or attempt, with its channel, DUT, and start and end times. |

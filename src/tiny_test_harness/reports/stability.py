@@ -20,7 +20,8 @@ from . import _dataset, _page
 from ._dataset import CLEAN, short_name, test_number
 
 _COLORS = {"passed": "--cell", "failed": "--critical", "error": "--serious",
-           "skipped": "--neutral", "unfinished": "--ink", "missing": "--bg"}  # fmt: skip
+           "inconclusive": "--s1", "skipped": "--neutral", "unfinished": "--ink", "missing": "--bg"}  # fmt: skip
+_NOT_PASSED = ("failed", "inconclusive", "error", "unfinished")
 
 
 def signature(message: str | None) -> str:
@@ -88,15 +89,16 @@ def render(runs: list[_dataset.Run]) -> str:
     tests = sorted({t for run in runs for t in run.tests}, key=test_number)
     clean = [r for r in runs if r.label == CLEAN]
     clean_results = [t for r in clean for t in r.tests.values()]
-    clean_failed = [t for t in clean_results if t.outcome in ("failed", "error", "unfinished")]
+    clean_failed = [t for t in clean_results if t.outcome in _NOT_PASSED]
     bug_labels = sorted({r.label for r in runs} - {CLEAN})
 
     caught_rows, caught = [], 0
     for label in bug_labels:
         label_runs = [r for r in runs if r.label == label]
         fails = Counter(t.test_id for r in label_runs for t in r.tests.values() if t.outcome in ("failed", "error"))
-        clean_rate = Counter(t.test_id for t in clean_failed)
-        # A catch is a failure that clean runs do not also show.
+        clean_rate = Counter(t.test_id for t in clean_failed if t.outcome != "inconclusive")
+        # A catch is a failure that clean runs do not also show. An
+        # inconclusive result catches nothing.
         real = {t: n for t, n in fails.items() if clean_rate[t] / max(len(clean), 1) < n / len(label_runs) / 2}
         if real:
             caught += 1
@@ -108,7 +110,7 @@ def render(runs: list[_dataset.Run]) -> str:
     clusters: dict[tuple[str, str], list] = defaultdict(list)
     for run in runs:
         for t in run.tests.values():
-            if t.outcome in ("failed", "error", "unfinished"):
+            if t.outcome in _NOT_PASSED:
                 clusters[(t.test_id, signature(t.message))].append((run, t))
     cluster_rows = []
     for (test_id, sig), items in sorted(clusters.items(), key=lambda kv: (-len(kv[1]), test_number(kv[0][0]))):
@@ -157,7 +159,7 @@ def render(runs: list[_dataset.Run]) -> str:
         '<div class="tiles">'
         f'<div class="tile"><span class="label">Clean runs</span><span class="value">{len(clean)}</span>'
         f'<span class="sub">{len(clean_results)} test results without injected bugs</span></div>'
-        f'<div class="tile"><span class="label">Failures in clean runs</span><span class="value">{len(clean_failed)}</span>'
+        f'<div class="tile"><span class="label">Not passed in clean runs</span><span class="value">{len(clean_failed)}</span>'
         f'<span class="sub">{flaky_tests} flaky tests</span></div>'
         f'<div class="tile"><span class="label">Injected bugs caught</span><span class="value">{caught} of {len(bug_labels)}</span>'
         f'<span class="sub">{len(runs) - len(clean)} runs with a bug</span></div>'
@@ -167,12 +169,13 @@ def render(runs: list[_dataset.Run]) -> str:
         '<div class="legend"><span><i style="background:var(--cell)"></i>passed</span>'
         '<span><i style="background:var(--critical)"></i>failed</span>'
         '<span><i style="background:var(--serious)"></i>error (harness or fixture)</span>'
+        '<span><i style="background:var(--s1)"></i>inconclusive</span>'
         '<span><i style="background:var(--neutral)"></i>skipped</span>'
         '<span><i style="background:var(--ink)"></i>did not finish</span></div>'
     )
     body = (
         tiles + '<section class="card"><h2>Every test in every run</h2>'
-        '<p class="lede">One column per run, grouped by the bug injected into the gateway. A red cell in the '
+        '<p class="lede">One column per run, grouped by the bug injected into the gateway. A coloured cell in the '
         "clean group is a flaky test; a red column under a bug shows which tests catch it.</p>"
         + legend
         + f'<div class="scroll">{grid(runs, tests)}</div></section>'
@@ -180,9 +183,9 @@ def render(runs: list[_dataset.Run]) -> str:
         '<p class="lede">Failures that clean runs also show at a similar rate are left out.</p>'
         + _page.table(["Bug", "", "Caught by (runs failed)"], caught_rows)
         + "</section>"
-        + '<section class="card"><h2>Why tests failed</h2>'
-        '<p class="lede">Failures grouped by test and by the first line of their message, with numbers '
-        "and paths replaced. The command below each draws the first failing run.</p>"
+        + '<section class="card"><h2>Why tests did not pass</h2>'
+        '<p class="lede">Grouped by test and by the first line of their message, with numbers '
+        "and paths replaced. The command below each draws the first such run.</p>"
         + _page.table(["Test", "Runs", "Labels", "Message"], cluster_rows, {1})
         + "</section>"
         + '<section class="card"><h2>What the runs tested</h2>'

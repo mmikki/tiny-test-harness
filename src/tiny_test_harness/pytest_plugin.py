@@ -8,6 +8,11 @@ The DUT is described by the `[dut]` table of the TOML file named by
 `--tth-dut` or TTH_DUT (device.py). The `dut` fixture builds it, and a test
 marked `@pytest.mark.needs("power", ...)` is skipped, with the reason, when
 the DUT lacks one of those capabilities, or when no DUT is configured.
+
+A test that raises Inconclusive does not pass, and pytest shows and counts it
+apart from failures (RUN-4). JUnit XML has no such outcome, so there it is a
+failure, or an error if found in setup or cleanup, with the property
+`tth_outcome` = `inconclusive`.
 """
 
 from __future__ import annotations
@@ -23,12 +28,12 @@ from typing import Any
 import pytest
 
 from .device import Dut, dut_capabilities, load_dut, read_dut_config
-from .journal import ExpectationFailed, HarnessError, Journal
+from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal
 
 _JOURNAL = pytest.StashKey[Journal]()
 _PHASES = pytest.StashKey[list]()
 _DUT_CONFIG = pytest.StashKey[dict | None]()
-_PRIORITY = ("error", "failed", "skipped")
+_PRIORITY = ("error", "failed", "inconclusive", "skipped")
 _MAX_MESSAGE = 10_000
 
 
@@ -156,8 +161,42 @@ def pytest_runtest_call(item: pytest.Item):
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     report = yield
     if not report.passed:
-        item.stash.setdefault(_PHASES, []).append(_phase_outcome(report, call))
+        phase = _phase_outcome(report, call)
+        item.stash.setdefault(_PHASES, []).append(phase)
+        if phase[0] == "inconclusive":
+            report.tth_inconclusive = True
+    # The last phase, whose report gives JUnit XML the test's properties.
+    if report.when == "teardown" and _summarise(item.stash.get(_PHASES, []))[0] == "inconclusive":
+        report.user_properties.append(("tth_outcome", "inconclusive"))
     return report
+
+
+def pytest_report_teststatus(report: pytest.TestReport):
+    # The report's own outcome stays "failed", so the exit status, -x and
+    # --last-failed treat it as a test that didn't pass.
+    if getattr(report, "tth_inconclusive", False):
+        return "inconclusive", "I", ("INCONCLUSIVE", {"yellow": True})
+    return None
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
+    """Show why tests were inconclusive: pytest's own sections leave out an
+    outcome that it doesn't know."""
+    reports = terminalreporter.stats.get("inconclusive", [])
+    if not reports:
+        return
+    captured = config.getoption("showcapture")
+    terminalreporter.section("INCONCLUSIVE")
+    for report in reports:
+        where = "" if report.when == "call" else f" ({report.when})"
+        terminalreporter.write_sep("_", report.nodeid + where, yellow=True)
+        if config.getoption("tbstyle") == "no":
+            continue
+        terminalreporter.write_line(report.longreprtext)
+        for title, text in report.sections:
+            if captured == "all" or captured in title:
+                terminalreporter.write_sep("-", title)
+                terminalreporter.write_line(text.rstrip())
 
 
 def _phase_outcome(report: pytest.TestReport, call: pytest.CallInfo) -> tuple[str, str]:
@@ -173,6 +212,8 @@ def _phase_outcome(report: pytest.TestReport, call: pytest.CallInfo) -> tuple[st
         return "error", message
     if excinfo and excinfo.errisinstance(ExpectationFailed):
         return "failed", message
+    if excinfo and excinfo.errisinstance(Inconclusive):
+        return "inconclusive", message
     return ("failed" if report.when == "call" else "error"), message
 
 

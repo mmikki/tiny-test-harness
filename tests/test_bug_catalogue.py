@@ -119,5 +119,13 @@ def test_the_matrix_verdict():
         "test_t9_c failed without a bug (1/2)",
         "test_tour failed without a bug (1/2)",
     ]
+    # An inconclusive test catches nothing, and is a problem with or without a bug.
+    runs = [outcomes(t1=True, wrong_host=True, t9=False), outcomes(t1=True, wrong_host=True, t9=False)]
+    runs[1][base + "test_t1_a"] = "inconclusive"
+    assert bug_matrix.verdict(caught, runs) == [
+        "test_t1_a caught it in only 1 of 2 runs",
+        "test_t1_a was inconclusive (1/2)",
+    ]
+    assert bug_matrix.verdict(None, [{base + "test_t9_c": "inconclusive"}]) == ["test_t9_c was inconclusive (1/1)"]
     assert bug_matrix.matches("test_t6_b", base + "test_t6_b[untrusted]")
     assert not bug_matrix.matches("test_t6_b[wrong-host]", base + "test_t6_b[untrusted]")

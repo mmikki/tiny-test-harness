@@ -68,7 +68,7 @@ ALTER TABLE records ADD COLUMN dut_id TEXT;
 """,
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
-OUTCOMES = ("passed", "failed", "error", "skipped")
+OUTCOMES = ("passed", "failed", "inconclusive", "error", "skipped")
 _PRIVATE_KEY = re.compile(rb"-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----.*?-----END \1PRIVATE KEY-----", re.DOTALL)
 
 
@@ -78,6 +78,13 @@ class HarnessError(Exception):
 
 class ExpectationFailed(AssertionError):
     """The DUT did not do what the test expected."""
+
+
+class Inconclusive(Exception):
+    """The evidence doesn't settle what the test asks, so it can't pass.
+
+    Not an ExpectationFailed: the DUT may have done nothing wrong. Tests can
+    raise it themselves."""
 
 
 @dataclass(frozen=True)

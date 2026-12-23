@@ -8,6 +8,7 @@ import ssl
 import struct
 import threading
 import time
+from xml.etree import ElementTree
 
 import pytest
 import trustme
@@ -321,6 +322,92 @@ def test_plugin_stores_test_outcomes(pytester, monkeypatch, tmp_path):
     assert step_test.endswith("::test_passes")
     assert db.execute("SELECT finished_at IS NOT NULL FROM runs").fetchone() == (1,)
     db.close()
+
+
+def test_an_inconclusive_test_does_not_pass_and_is_shown_apart_from_failures(pytester, monkeypatch, tmp_path):
+    db_path = tmp_path / "outcomes.db"
+    monkeypatch.setenv("TTH_JOURNAL", str(db_path))
+    pytester.makeconftest('pytest_plugins = ["tiny_test_harness.pytest_plugin"]')
+    pytester.makepyfile(
+        """
+        import pytest
+        from tiny_test_harness import ExpectationFailed, HarnessError, Inconclusive
+
+        @pytest.fixture
+        def unclear():
+            yield
+            raise Inconclusive("noticed in cleanup")
+
+        @pytest.fixture
+        def crashing_dut():
+            yield
+            raise ExpectationFailed("DUT crashed")
+
+        @pytest.fixture
+        def broken_harness():
+            yield
+            raise HarnessError("database gone")
+
+        def test_passes():
+            pass
+
+        def test_unclear():
+            print("what the test printed")
+            raise Inconclusive("3 log lines are missing")
+
+        def test_unclear_in_cleanup(unclear):
+            pass
+
+        def test_failed_then_unclear(unclear):
+            assert 1 == 2
+
+        def test_unclear_then_crash(crashing_dut):
+            raise Inconclusive("hidden by the crash")
+
+        def test_unclear_then_harness_error(broken_harness):
+            raise Inconclusive("hidden by the error")
+        """
+    )
+    result = pytester.runpytest_subprocess("--junitxml=junit.xml")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(
+        [
+            "*= INCONCLUSIVE =*",
+            "*_ *::test_unclear _*",
+            "*Inconclusive: 3 log lines are missing",
+            "*- Captured stdout call -*",
+            "what the test printed",
+            "*_ *::test_unclear_in_cleanup (teardown) _*",
+            "*Inconclusive: noticed in cleanup",
+            "*1 failed, 2 passed, 2 errors, 5 inconclusive in *",
+        ]
+    )
+
+    with sqlite3.connect(db_path) as db:
+        rows = db.execute("SELECT test_id, outcome, message FROM tests").fetchall()
+    stored = {test_id.split("::")[1]: (outcome, message) for test_id, outcome, message in rows}
+    assert {name: outcome for name, (outcome, _) in stored.items()} == {
+        "test_passes": "passed",
+        "test_unclear": "inconclusive",
+        "test_unclear_in_cleanup": "inconclusive",
+        "test_failed_then_unclear": "failed",
+        "test_unclear_then_crash": "failed",
+        "test_unclear_then_harness_error": "error",
+    }
+    assert "3 log lines are missing" in stored["test_unclear"][1]
+
+    cases = {case.get("name"): case for case in ElementTree.parse(pytester.path / "junit.xml").iter("testcase")}
+    marks = {name: [(p.get("name"), p.get("value")) for p in case.iter("property")] for name, case in cases.items()}
+    marked = {name for name, properties in marks.items() if ("tth_outcome", "inconclusive") in properties}
+    assert marked == {"test_unclear", "test_unclear_in_cleanup"}
+    assert cases["test_unclear"].find("failure") is not None
+    assert cases["test_unclear_in_cleanup"].find("error") is not None
+
+    # An inconclusive test alone fails the run too, and what is shown can be cut.
+    result = pytester.runpytest_subprocess("-v", "-k", "test_unclear and not then", "--tb=no")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    result.stdout.fnmatch_lines(["*::test_unclear INCONCLUSIVE*", "*_ *::test_unclear _*"])
+    result.stdout.no_fnmatch_line("*what the test printed*")
 
 
 def test_directory_records_actions_and_changes(own_journal, tmp_path):

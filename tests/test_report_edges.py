@@ -393,6 +393,19 @@ to = { type = "log.event", event = "nope" }
     assert coverage.catalogue([source]) == ["event_a", "event_b"]
 
 
+def test_an_inconclusive_test_is_flaky_but_catches_no_bug(tmp_path):
+    unclear = {"t::test_t1_x": ("inconclusive", "Inconclusive: 3 log lines are missing")}
+    runs = [make_run(tmp_path, "none-0", "no bug", unclear, {}), make_run(tmp_path, "bug-a-0", "bug-a", unclear, {})]
+    page = stability.render(_dataset.load(runs))
+    assert "1 flaky</text>" in page and "Inconclusive: &lt;n&gt; log lines are missing" in page
+    assert '"chip bad">missed' in page and '"chip ok">caught' not in page
+
+    # Nor does it hide one: a failure under the bug is still a catch.
+    failed = {"t::test_t1_x": ("failed", "AssertionError")}
+    runs[1] = make_run(tmp_path, "bug-b-0", "bug-b", failed, {})
+    assert '"chip ok">caught' in stability.render(_dataset.load(runs))
+
+
 def test_timing_without_usable_runs(tmp_path):
     path = tmp_path / "none-0.db"
     j = Journal(path)
