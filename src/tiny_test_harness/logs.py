@@ -32,8 +32,8 @@ from .channel import DEFAULT_TIMEOUT, Channel
 from .contract import LogContract
 from .journal import HarnessError, Journal, Record
 
-MAX_LISTED = 20  # lines or events that a failure shows
-PLAIN_LINES_RENAMED = "log_contract=False is now plain_lines=True; the old name goes in 1.0"
+_MAX_LISTED = 20  # lines or events that a failure shows
+_PLAIN_LINES_RENAMED = "log_contract=False is now plain_lines=True; the old name goes in 1.0"
 
 Decoder = Callable[[bytes], "dict[str, Any] | None"]
 """Turns one log line, without its line ending, into an event: a dict with
@@ -86,7 +86,7 @@ class LogChannel(Channel):
     ):
         super().__init__(journal, name)
         if not log_contract:
-            warnings.warn(PLAIN_LINES_RENAMED, DeprecationWarning, stacklevel=3)
+            warnings.warn(_PLAIN_LINES_RENAMED, DeprecationWarning, stacklevel=3)
         if violations not in ("fail", "record"):
             raise HarnessError(f"{name}: violations must be 'fail' or 'record', not {violations!r}")
         self.plain_lines = plain_lines or not log_contract
@@ -215,5 +215,5 @@ class LogChannel(Channel):
 
 
 def _listed(lines: list[str]) -> str:
-    more = [f"... and {len(lines) - MAX_LISTED} more"] if len(lines) > MAX_LISTED else []
-    return "\n".join(f"    {line}" for line in lines[:MAX_LISTED] + more)
+    more = [f"... and {len(lines) - _MAX_LISTED} more"] if len(lines) > _MAX_LISTED else []
+    return "\n".join(f"    {line}" for line in lines[:_MAX_LISTED] + more)

@@ -55,7 +55,7 @@ from typing import Any, NoReturn, Protocol, runtime_checkable
 from .channel import Channel
 from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .logs import PLAIN_LINES_RENAMED, Decoder, LogChannel
+from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel
 from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
 from .serial_log import SerialLog
 
@@ -415,7 +415,7 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
     declared = config.get("capabilities", ())
     plain_lines = bool(config.get("plain_lines", False))
     if not config.get("log_contract", True):
-        warnings.warn(PLAIN_LINES_RENAMED, DeprecationWarning, stacklevel=2)
+        warnings.warn(_PLAIN_LINES_RENAMED, DeprecationWarning, stacklevel=2)
         plain_lines = True
     contract = LogContract.load(base / config["contract"]) if "contract" in config else None
     violations = str(config.get("violations", "fail"))
