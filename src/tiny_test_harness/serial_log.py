@@ -89,9 +89,6 @@ class SerialLog(LogChannel):
         self.open()
         return self
 
-    def __exit__(self, *_: object) -> None:
-        self.close()
-
     @property
     def is_open(self) -> bool:
         return self._reader is not None and self._reader.is_alive()
@@ -128,7 +125,8 @@ class SerialLog(LogChannel):
         )
 
     def close(self) -> None:
-        """Stop reading and close the port. Fail if the log broke its rules (logs.py)."""
+        """Stop reading and close the port. Fail if the log broke its rules, or
+        Inconclusive if a gap in it puts a passed check in doubt (logs.py)."""
         if self._reader is not None:
             self._closing.set()
             self._reader.join()
@@ -137,6 +135,7 @@ class SerialLog(LogChannel):
         problem = self._contract_problem()
         if problem:
             raise ExpectationFailed(f"{self.name} {problem}")
+        self._look_again()
 
     def _connect(self) -> Any:
         port = _serial().serial_for_url(self.port, baudrate=self.baudrate, timeout=READ_TIMEOUT, do_not_open=True)

@@ -616,3 +616,24 @@ def test_an_event_that_breaks_its_contract_shows_a_failed_check(tmp_path):
     j.close()
     checks = [c for step in sequence.build(db, "violation", None, tmp_path)["steps"] for c in step["checks"]]
     assert [(c["passed"], c["expected"]) for c in checks] == [(False, "log contract gateway 1: port is missing")]
+
+
+def test_an_inconclusive_check_is_drawn_on_the_gap_apart_from_failures(tmp_path):
+    db = tmp_path / "gap.db"
+    j = Journal(db)
+    j.start_test("t::test_gap")
+    j.append("lifecycle", "test.call_started")
+    event = j.append("message", "log.event", channel="gw", direction="inbound", attributes={"event": "started"})
+    gap = j.append("lifecycle", "log.gap", channel="gw", related_to=event.seq, attributes={"missing": 3, "since": 1})
+    found = {"expected": "no log event failed", "problem": "3 log lines are missing"}
+    j.append("result", "expect.inconclusive", channel="gw", related_to=gap.seq, attributes=found)
+    j.append("result", "expect.inconclusive", channel="gw", attributes=found)
+    j.append("lifecycle", "test.call_finished")
+    j.finish_test("inconclusive")
+    j.close()
+    model = sequence.build(db, "gap", None, tmp_path)
+    drawn = {step["label"]: step for step in model["steps"] if step["checks"]}
+    text = "no log event failed: 3 log lines are missing"
+    assert set(drawn) == {"3 log lines missing", f"inconclusive: {text}"}
+    assert all(step["style"] == "warn" and step["checks"][0]["inconclusive"] for step in drawn.values())
+    assert "3 log lines missing ?" in sequence.mermaid(model)

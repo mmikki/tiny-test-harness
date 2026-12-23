@@ -11,7 +11,17 @@ from pathlib import Path
 
 import pytest
 
-from tiny_test_harness import DutProcess, ExpectationFailed, HarnessError, LogContract, SerialLog, check_log, load_dut
+from tiny_test_harness import (
+    DutProcess,
+    ExpectationFailed,
+    HarnessError,
+    Inconclusive,
+    LogContract,
+    SerialLog,
+    check_log,
+    load_dut,
+)
+from tiny_test_harness.contract import SequenceCheck
 
 CONTRACT = """\
 [contract]
@@ -121,6 +131,11 @@ def test_events_that_break_the_contract(contract, event, problems):
         ("[contract]\nname = 'x'\nversion = true", "needs a version"),
         ("contract = 1", "contract must be a table"),
         ("[contract]\nname = 'x'\nversion = 1\nothers = 'app.*'", "others must be a list of strings"),
+        ("[contract]\nname = 'x'\nversion = 1\nsequence = 'n'", "sequence must name an integer field of the envelope"),
+        (
+            "[contract]\nname = 'x'\nversion = 1\nsequence = 'n'\nenvelope = ['n']\n[fields]\nn = 'string'",
+            "sequence must name an integer field of the envelope",
+        ),
         ("{ok}[event.a]", "unknown keys \\['event'\\]"),
         ("{ok}[events.a]\nfeilds = []", "unknown keys \\['feilds'\\]"),
         ("{ok}[events.a]\nfields = ['n']", "n has no type"),
@@ -259,6 +274,146 @@ def test_the_old_name_of_plain_lines_still_works(journal):
         dut = load_dut(journal, {"kind": "process", "command": ["true"], "log_contract": False})
     assert dut.log.plain_lines
     dut.close()
+
+
+# --- Gaps in the log (LOG-7) ---------------------------------------------------------
+
+NUMBERED = """\
+[contract]
+name = "numbered"
+version = 1
+envelope = ["seq"]
+sequence = "seq"
+others = ["app.*"]
+[fields]
+seq = "integer"
+[events.failed]
+[events.step]
+"""
+
+
+@pytest.fixture
+def numbered(tmp_path) -> Path:
+    path = tmp_path / "numbered.toml"
+    path.write_text(NUMBERED)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("numbers", "missing"),
+    [
+        ([0, 1, 2], [0, 0, 0]),
+        ([41, 45, 46], [0, 3, 0]),  # counting begins at the first number seen
+        ([5, 0, 1], [0, 0, 0]),  # a restart, or a counter that wrapped, from 0...
+        ([5, 1, 2], [0, 0, 0]),  # ... or from 1
+        ([5, 4], [0, 3]),  # lines 1 to 3 of the new start are missing
+        ([0, 0, 0], [0, 0, 0]),  # a device that restarts at once, again and again
+        ([1, "cut", 3], [0, 0, 0]),  # an event cut short is there, without its number
+        ([1, "cut", 4], [0, 0, 1]),
+        ([1, "none", 3], [0, 0, 1]),  # an event that should have one is not counted
+        ([5, "cut", "cut", 0], [0, 0, 0, 0]),
+    ],
+)
+def test_numbers_show_where_lines_are_missing(numbers, missing):
+    events = [{"seq": n} if isinstance(n, int) else {"truncated": n == "cut"} for n in numbers]
+    check = SequenceCheck("seq")
+    assert [check.missing(event) for event in events] == missing
+
+
+def step(seq: int, event: str = "step") -> dict:
+    return {"event": event, "seq": seq}
+
+
+def test_a_gap_makes_the_absence_of_an_event_inconclusive(journal, numbered):
+    start = journal.last_seq
+    with DutProcess(journal, device(step(1), step(5, "app.ready")), contract=numbered) as dut:
+        dut.start()
+        dut.wait_for_log("step")
+        assert journal.wait(lambda r: r.type == "log.gap", after=start, timeout=5)
+        with pytest.raises(Inconclusive, match="no log event failed: 3 log lines are missing before #"):
+            dut.expect_no_log("failed", duration=0)
+        # An awaited event that never came is still a failure, which mentions the gap.
+        with pytest.raises(
+            ExpectationFailed, match="(?s)no sign of log event failed .*missed: 3 log lines are missing"
+        ):
+            dut.wait_for_log("failed", timeout=0)
+        # One that did come is found as ever, and what follows it is not in doubt.
+        dut.wait_for_log("app.ready")
+        dut.expect_no_log("failed", duration=0)
+    records = journal.records(start)
+    [gap] = [r for r in records if r.type == "log.gap"]
+    [doubt] = [r for r in records if r.type == "expect.inconclusive"]
+    first, last = [r for r in records if r.type == "log.event"]
+    assert (gap.attributes, gap.related_to) == ({"missing": 3, "since": first.seq}, last.seq)
+    assert doubt.related_to == gap.seq and doubt.attributes["expected"] == "no log event failed"
+
+
+def test_an_event_that_was_logged_fails_the_check_whatever_is_missing(journal, numbered):
+    start = journal.last_seq
+    with DutProcess(journal, device(step(1), step(5, "failed")), contract=numbered) as dut:
+        dut.start()
+        assert journal.wait(lambda r: r.type == "log.gap", after=start, timeout=5)
+        with pytest.raises(ExpectationFailed, match="expected no log event failed"):
+            dut.expect_no_log("failed", duration=0)
+
+
+def test_a_gap_alone_changes_nothing(journal, numbered):
+    with DutProcess(journal, device(step(1), step(2), step(9)), contract=numbered) as dut:
+        dut.start()
+        dut.wait_for_log("step", seq=2)
+        dut.wait_for_log("step", seq=9)
+
+
+def late(numbered: Path, *after: dict) -> list[str]:
+    """A process that logs step 1, and these events when it is asked to stop."""
+    lines = "".join(json.dumps(e) + "\\n" for e in after)
+    code = (
+        "import signal, sys; "
+        f"signal.signal(signal.SIGTERM, lambda *_: (sys.stderr.write('{lines}'), sys.exit(0))); "
+        f"print('{json.dumps(step(1))}', file=sys.stderr, flush=True); signal.pause()"
+    )
+    return [sys.executable, "-c", code]
+
+
+def test_a_gap_that_shows_after_the_check_is_found_on_close(journal, numbered):
+    start = journal.last_seq
+    dut = DutProcess(journal, late(numbered, step(4)), contract=numbered)
+    dut.start()
+    dut.wait_for_log("step")
+    dut.expect_no_log("failed", duration=0.05)
+    with pytest.raises(Inconclusive, match="(?s)can't be relied on:.*no log event failed .*2 log lines are missing"):
+        dut.close()
+    assert [r.type for r in journal.records(start) if r.type.startswith("expect.")][-1] == "expect.inconclusive"
+    dut.close()  # said once
+
+
+def test_a_doubt_found_on_close_never_replaces_a_failure(journal, numbered):
+    with (
+        pytest.raises(AssertionError, match="the test's own"),
+        DutProcess(journal, late(numbered, step(4)), contract=numbered) as dut,
+    ):
+        dut.start()
+        dut.wait_for_log("step")
+        dut.expect_no_log("failed", duration=0)
+        raise AssertionError("the test's own")
+    # Nor does it hide what else the log shows.
+    dut = DutProcess(journal, late(numbered, step(4), {"event": "unknown", "seq": 5}), contract=numbered)
+    dut.start()
+    dut.wait_for_log("step")
+    dut.expect_no_log("failed", duration=0)
+    with pytest.raises(ExpectationFailed, match="break the contract"):
+        dut.close()
+
+
+def test_a_saved_log_with_missing_lines_keeps_its_contract(monkeypatch, capsys, numbered):
+    lines = b"".join(json.dumps(step(n)).encode() + b"\n" for n in (1, 2, 5, 7))
+    code, out, _ = run(monkeypatch, capsys, numbered, stdin=lines)
+    assert code == 0
+    assert out.splitlines() == [
+        "stdin:3: 2 missing before this line",
+        "stdin:4: 1 missing before this line",
+        "numbered 1: 4 events, 0 that break the contract, 0 lines that aren't events, 3 lines missing",
+    ]
 
 
 # --- On the command line -------------------------------------------------------------

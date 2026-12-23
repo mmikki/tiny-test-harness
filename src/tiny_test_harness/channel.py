@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from .journal import ExpectationFailed, Journal, Record, format_timeline
+from .journal import ExpectationFailed, Inconclusive, Journal, Record, format_timeline
 
 DEFAULT_TIMEOUT = 5.0
 
@@ -44,7 +44,11 @@ class Channel:
         if record is None:
             self._result(False, what, None)
             timeline = format_timeline(self.journal.records()[-20:])
-            raise ExpectationFailed(f"{self.name}: no sign of {what} within {timeout:g} s\nLatest records:\n{timeline}")
+            missed, _ = self._missed(position, self._positions.get(position, self._start))
+            note = f"\nIt may have been missed: {missed}" if missed else ""
+            raise ExpectationFailed(
+                f"{self.name}: no sign of {what} within {timeout:g} s{note}\nLatest records:\n{timeline}"
+            )
         self._positions[position] = record.seq
         return record
 
@@ -93,27 +97,44 @@ class Channel:
         what: str,
         match: Callable[[Record], bool],
         duration: float,
-    ) -> None:
+    ) -> Record:
         """Fail if a matching record appears on this channel within `duration`.
 
         Records after the position of `position` waits count too, so a record
         that arrived before this call, but has not been waited for, fails it.
-        The position does not move.
+        The position does not move. Inconclusive if the channel knows that it
+        missed something in that time. Returns the result's record.
         """
+        after = self._positions.get(position, self._start)
         record = self.journal.wait(
             lambda r: r.channel == self.name and r.kind != "result" and match(r),
-            after=self._positions.get(position, self._start),
+            after=after,
             timeout=duration,
         )
         if record is None:
-            self._result(True, what, None)
-            return
+            missed, evidence = self._missed(position, after)
+            if missed:
+                self._unsettled(what, missed, evidence)
+                raise Inconclusive(f"{self.name}: can't tell whether there was {what}: {missed}")
+            return self._result(True, what, None)
         self._result(False, what, record)
         timeline = format_timeline(self.journal.records()[-20:])
         raise ExpectationFailed(
             f"{self.name}: expected {what} for {duration:g} s, but got #{record.seq} "
             f"{record.type}\nLatest records:\n{timeline}"
         )
+
+    def _missed(self, position: str, after: int, before: int | None = None) -> tuple[str, Record | None]:
+        """What this channel knows it missed between two records, for this kind
+        of wait, and the record that shows it. ("", None) if nothing is known."""
+        return "", None
+
+    def _unsettled(self, what: str, problem: str, evidence: Record | None) -> Record:
+        """Record a check that is inconclusive."""
+        return self.journal.append(
+            "result", "expect.inconclusive", channel=self.name, attributes={"expected": what, "problem": problem},
+            related_to=evidence.seq if evidence else None,
+        )  # fmt: skip
 
     def _result(self, passed: bool, what: str, evidence: Record | None) -> Record:
         return self.journal.append(

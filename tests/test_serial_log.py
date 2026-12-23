@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from tiny_test_harness import DutProcess, ExpectationFailed, HarnessError, SerialLog
+from tiny_test_harness import Dut, DutProcess, ExpectationFailed, HarnessError, Inconclusive, SerialLog
 
 
 def event(name: str, **fields: object) -> bytes:
@@ -170,6 +170,57 @@ def test_a_port_that_goes_away_is_opened_again(journal, uart):
     types = [r.type for r in journal.records() if r.channel == "board" and r.kind != "result"]
     assert types.index("log.text") < types.index("serial.lost") < types.index("serial.reopened")
     assert [(r.attributes["line"], r.attributes["partial"]) for r in board.log_lines()] == [("half a li", True)]
+
+
+def test_a_lost_port_makes_the_absence_of_an_event_inconclusive(journal, uart):
+    accepted = threading.Thread(target=uart.accept)
+    accepted.start()
+    with SerialLog(journal, uart.url, name="board") as board:
+        accepted.join()
+        assert uart.connection is not None
+        uart.connection.sendall(event("boot", n=1))
+        board.wait_for_log("boot", n=1)
+        board.expect_no_log("failed", duration=0)  # before the loss: not in doubt
+        start = journal.last_seq
+        uart.connection.close()
+        lost = journal.wait(lambda r: r.type == "serial.lost", after=start, timeout=5)
+        assert lost
+        with pytest.raises(Inconclusive, match=f"the serial port was lost at #{lost.seq}"):
+            board.expect_no_log("failed", duration=0)
+        uart.accept()
+        back = journal.wait(lambda r: r.type == "serial.reopened", after=start, timeout=5)
+        assert back
+        with pytest.raises(Inconclusive, match=f"lost at #{lost.seq}, until #{back.seq}"):
+            board.expect_no_log("failed", duration=0)
+        uart.connection.sendall(event("boot", n=2))
+        board.wait_for_log("boot", n=2)
+        board.expect_no_log("failed", duration=0)  # after it
+
+
+class ClosingPart:
+    """An adapter or a port that reports a problem when it is closed."""
+
+    def __init__(self, journal, problem: Exception | None):
+        self.journal, self.name, self.problem = journal, "part", problem
+
+    def close(self) -> None:
+        if self.problem:
+            raise self.problem
+
+
+@pytest.mark.parametrize("other", [ExpectationFailed("crashed"), HarnessError("bench broke")])
+def test_a_device_reports_a_failure_before_an_inconclusive_result(journal, other):
+    def device(adapter: Exception | None, serial: Exception | None) -> Dut:
+        return Dut(ClosingPart(journal, adapter), ClosingPart(journal, serial))
+
+    unclear = Inconclusive("a gap")
+    for problems in ((unclear, other), (other, unclear)):
+        with pytest.raises(type(other)):
+            device(*problems).close()
+    with pytest.raises(Inconclusive), device(None, unclear):
+        pass
+    with pytest.raises(ZeroDivisionError), device(None, unclear):
+        raise ZeroDivisionError
 
 
 def test_without_reopen_reading_stops_when_the_port_goes_away(journal, uart):

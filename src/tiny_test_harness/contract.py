@@ -5,11 +5,13 @@ The contract is a TOML file, kept with the device's source:
     [contract]
     name = "sensor-gateway"
     version = 1
-    envelope = ["time"]        # fields that every event has
+    envelope = ["time", "seq"] # fields that every event has
     others = ["app.*"]         # events outside this contract: not checked
+    sequence = "seq"           # the envelope's field that numbers the events
 
     [fields]                   # one type for each field name
     time = "string"
+    seq = "integer"
     attempt = "integer"
     delay = "number"
     state = "conn_state"       # a value list, below
@@ -31,6 +33,10 @@ It describes what events mean, not how they are written (D-7), so the same
 contract serves a JSON log and a compact one that a decoder reads. An event
 that a device had to cut short, and that says so with `truncated: true`, may
 lack fields.
+
+`sequence` is for a device that numbers the events it logs, one by one from 0
+or 1 at each start. It must count an event before it can lose it. SequenceCheck
+then finds the lines that are missing (LOG-7).
 
 `python -m tiny_test_harness.check_log` checks a saved log against a
 contract, without a test. logs.py checks one while a test runs (LOG-5).
@@ -86,7 +92,7 @@ class LogContract:
         self.source = source
         self._keys("the file", document, {"contract", "fields", "values", "events"})
         head = self._table(document, "contract")
-        self._keys("[contract]", head, {"name", "version", "envelope", "others"})
+        self._keys("[contract]", head, {"name", "version", "envelope", "others", "sequence"})
         self.name = head.get("name")
         self.version = head.get("version")
         if not isinstance(self.name, str) or not self.name:
@@ -102,6 +108,9 @@ class LogContract:
             self.values[name] = self._strings(document["values"], name, "[values]")
         self.fields = self._types(self._table(document, "fields"), "[fields]")
         envelope = self._strings(head, "envelope", "[contract]")
+        self.sequence: str | None = head.get("sequence")
+        if self.sequence is not None and (self.sequence not in envelope or self.fields.get(self.sequence) != "integer"):
+            self._refuse("[contract] sequence must name an integer field of the envelope")
 
         self.events: dict[str, EventRule] = {}
         ids: dict[int, str] = {}
@@ -229,3 +238,31 @@ class LogContract:
 
     def _refuse(self, problem: str) -> None:
         raise HarnessError(f"{self.source}: {problem}")
+
+
+class SequenceCheck:
+    """Finds missing lines in one log, by the numbers its events have (LOG-7).
+
+    Counting begins at the first number it sees, as reading may have begun
+    after the device did. A number that is not higher than the one before
+    means that the device started again, or that its counter did: it then
+    counts from 0 or 1. An event cut short that lost its number counts as
+    present. Lines lost at the end, or just before a start, don't show."""
+
+    def __init__(self, field: str):
+        self.field = field
+        self.last: int | None = None
+        self._unnumbered = 0
+
+    def missing(self, event: Mapping[str, Any]) -> int:
+        """How many lines are missing just before this event, the log's next."""
+        number = event.get(self.field)
+        if not isinstance(number, int) or isinstance(number, bool):
+            if event.get("truncated") is True:
+                self._unnumbered += 1
+            return 0
+        last, unnumbered = self.last, self._unnumbered
+        self.last, self._unnumbered = number, 0
+        if last is None:
+            return 0
+        return max(0, number - (last if number > last else 0) - 1 - unnumbered)
