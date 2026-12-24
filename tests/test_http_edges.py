@@ -165,6 +165,29 @@ def test_waiting_for_a_new_request_while_one_is_unanswered_warns(plain):
         client.close()
 
 
+def test_a_wait_does_not_look_through_the_answered_requests(plain, monkeypatch):
+    # Counted, not timed: with a look at each earlier request, every wait of a
+    # long test takes longer than the one before.
+    looks = []
+    pending = http_module.Request.pending.fget
+    monkeypatch.setattr(http_module.Request, "pending", property(lambda r: looks.append(r) or pending(r)))
+    unanswered_client = raw_request(plain.port, b"GET /unanswered HTTP/1.1\r\nHost: x\r\n\r\n")
+    unanswered = plain.wait_for_http_request()
+    client = http.client.HTTPConnection("127.0.0.1", plain.port, timeout=5)
+    for _ in range(50):
+        client.request("GET", "/answered")
+        with pytest.warns(UnansweredRequestWarning) as caught:
+            plain.wait_for_http_request().respond(204)
+        client.getresponse().read()
+        # The one that is still unanswered is named each time, and only that one.
+        # Python's own warnings about what earlier tests left open can come at any time.
+        (warning,) = [w for w in caught if w.category is UnansweredRequestWarning]
+        assert f"while #{unanswered.record.seq} GET /unanswered is unanswered" in str(warning.message)
+    assert len(looks) <= 2 * 50
+    client.close()
+    unanswered_client.close()
+
+
 def test_keep_alive_and_100_continue(plain):
     sock = raw_request(plain.port, b"GET /1 HTTP/1.1\r\nHost: x\r\n\r\n")
     first = plain.wait_for_http_request()

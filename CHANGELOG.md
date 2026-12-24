@@ -22,6 +22,10 @@ minor release may change the public API. Every such change is listed under
   connection took 41 ms, and now takes 1.5 ms; an MQTT message through the
   proxy, 2.1 ms and now 0.6 ms. A device may now get answers sooner than its
   tests are used to.
+- **Many HTTP requests in one test no longer slow the harness down.** Each
+  `wait_for_http_request()` looked through all the earlier requests for
+  unanswered ones, so an answer came later and later: on a laptop, by about
+  2 ms after 16,000 requests. It now looks only at those still unanswered.
 - **The reports count a run without a label as a clean one.** They took the
   journal's file name, `harness` by default, for the name of an injected bug.
   So for a project that injects none, the stability report said that a bug was

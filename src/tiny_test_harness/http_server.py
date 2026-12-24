@@ -346,7 +346,7 @@ class HttpServer(Channel):
         self._closing = False
         self._peers: list[_Peer] = []
         self.requests: dict[int, Request] = {}
-        self._returned: list[Request] = []  # by wait_for_http_request()
+        self._returned: list[Request] = []  # by wait_for_http_request(), and maybe unanswered
 
         self._listener = socket.create_server((host, port))
         self._listener.settimeout(0.1)  # so the accept loop notices close()
@@ -414,7 +414,10 @@ class HttpServer(Channel):
         its leave_unanswered() if the silence is the point of the test.
         """
         with self._lock:
+            # Only these are kept: looking through every earlier request each
+            # time would make a long test slower and slower.
             pending = [r for r in self._returned if r.pending]
+            self._returned = pending.copy()
         if pending:
             earlier = ", ".join(f"#{r.record.seq} {r.method} {r.target}" for r in pending)
             warnings.warn(
