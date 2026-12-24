@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT, Channel, Differences, compare_line, differences, similar
 from .contract import LogContract, SequenceCheck
 from .journal import HarnessError, Inconclusive, Journal, Record
 
@@ -144,6 +144,7 @@ class LogChannel(Channel):
                 and all(r.attributes.get(k) == v for k, v in fields.items())
             ),
             timeout,
+            lambda r: _compare_event(r, event, fields),
         )
         self._result(True, what, record)
         return LogEvent(record)
@@ -160,6 +161,7 @@ class LogChannel(Channel):
             what,
             lambda r: r.type == "log.text" and containing in r.attributes["line"],
             timeout,
+            compare_line(containing),
         )
         self._result(True, what, record)
         return record
@@ -286,6 +288,19 @@ class LogChannel(Channel):
         if broken and self.violations == "fail":
             problems.append(f"logged {len(broken)} events that break the contract {self.contract}:\n{_listed(broken)}")
         return "\n".join(problems) or None
+
+
+def _compare_event(r: Record, event: str | None, fields: dict[str, Any]) -> Differences | None:
+    """Close: the same event with other values, or one named much like it."""
+    if r.type != "log.event":
+        return None
+    have = r.attributes
+    if event is None:
+        # Any event would do, so one is close only if it has such a field.
+        return differences(fields, have) if any(name in have for name in fields) or not fields else None
+    if have["event"] != event and not similar(event, have["event"]):
+        return None
+    return differences({"event": event, **fields}, have)
 
 
 def _lines(count: int) -> str:

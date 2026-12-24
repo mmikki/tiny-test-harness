@@ -19,6 +19,14 @@ minor release may change the public API. Every such change is listed under
 - **The documents are tested:** their links, the files and tests they name,
   and the first suite of `docs/using-in-your-project.md`.
 
+### Changed
+
+- **A failed wait shows what came closest.** Its message names up to three
+  records that nearly matched and each field that differs, such as
+  `status: expected 200, got 503`, and says when a record did match but an
+  earlier wait had returned it or gone past it. `expect_sequence()` does the
+  same for the step that is missing.
+
 ### Fixed
 
 - **The harness no longer adds up to 40 ms to an exchange.** Its servers,
