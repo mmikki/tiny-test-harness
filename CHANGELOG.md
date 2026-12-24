@@ -8,6 +8,12 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **arm64 is tested too:** CI runs the harness's tests and the sample
+  applications on Linux arm64, for each pull request and every night. Nothing
+  in the harness had to change.
+
 ### Fixed
 
 - **The reports count a run without a label as a clean one.** They took the

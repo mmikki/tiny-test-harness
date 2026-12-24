@@ -1,11 +1,18 @@
 # The slow release gates (docs/maintaining.md, section 3): the bug matrix
-# and the stability runs. Nightly on the default branch, and on demand.
+# and the stability runs, these on arm64 too. Nightly on the default branch,
+# and on demand, when the bug matrix can run on arm64 instead:
+# gh workflow run nightly.yml --ref BRANCH -f bugs_on_arm64=true
 name: Nightly
 
 on:
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+    inputs:
+      bugs_on_arm64:
+        description: Run the bug matrix on arm64 instead of x86-64
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ permissions:
 jobs:
   bug-matrix:
     name: Every injected bug is caught as declared
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.bugs_on_arm64 && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     # About 25 minutes on GitHub's runners, which have fewer processors.
     timeout-minutes: 60
     steps:
@@ -44,5 +51,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: stability
+          path: .bug-matrix/stability/
+          retention-days: 14
+
+  stability-arm64:
+    name: The whole suite five times, with no failure, arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh stability
+        env:
+          STABILITY_RUNS: "5"
+          VERBOSE: "1"
+      - name: Keep the journals of failed runs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stability-arm64
           path: .bug-matrix/stability/
           retention-days: 14

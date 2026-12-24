@@ -7,7 +7,8 @@ them. When a test fails, the recorded timeline shows what happened. When it
 passes, the reports show what was tested.
 
 **Status:** 0.19.1. The API may still change before 1.0
-(semantic versioning, see `CHANGELOG.md`). Linux is the supported platform.
+(semantic versioning, see `CHANGELOG.md`). Linux is the supported platform,
+tested on x86-64 and arm64.
 This is a hobby project, maintained on a best-effort basis.
 
 ## What it does
