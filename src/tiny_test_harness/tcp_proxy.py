@@ -214,7 +214,7 @@ class TcpProxy(Channel):
                     )  # fmt: skip
                     continue
                 try:
-                    server = socket.create_connection(self.upstream, timeout=CONNECT_TIMEOUT)
+                    server = connect(self.upstream, timeout=CONNECT_TIMEOUT)
                     server.settimeout(None)
                 except OSError as error:
                     _reset(client)
@@ -334,6 +334,43 @@ def listen(host: str, port: int, upstream: tuple[str, int]) -> socket.socket:
         with listener:  # held, so the next one is another
             return socket.create_server((host, 0))
     return listener
+
+
+def reserve(port: int = 0) -> socket.socket:
+    """Keep a local port, any free one for 0, for a server that isn't running
+    yet, or is between two runs: until the returned socket is closed, the
+    system gives the port to nobody who asks for any. The server itself can
+    listen on it meanwhile, if it sets SO_REUSEADDR, as servers do."""
+    reserved = socket.socket()
+    try:
+        reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        reserved.bind(("127.0.0.1", port))
+    except OSError:
+        reserved.close()
+        raise
+    return reserved
+
+
+def connect(address: tuple[str, int], timeout: float) -> socket.socket:
+    """Connect to a server, and never to the socket itself (refuse_itself)."""
+    sock = socket.create_connection(address, timeout=timeout)
+    refuse_itself(sock)
+    return sock
+
+
+def refuse_itself(sock: socket.socket) -> None:
+    """Close a socket that is connected to itself, and raise
+    ConnectionRefusedError. When nothing listens on a local port, the system
+    can choose that same port for the client's end, and TCP then connects the
+    two: it looks as if the server were there, and keeps it from its port."""
+    try:
+        itself = sock.getsockname() == sock.getpeername()
+    except OSError:
+        return  # the server was there, and has already reset the connection
+    if itself:
+        port = sock.getsockname()[1]
+        _reset(sock)  # an orderly close would keep the port in TIME_WAIT
+        raise ConnectionRefusedError(f"nothing listens on port {port}: the connection reached only itself")
 
 
 def _is_here(upstream_host: str, host: str) -> bool:

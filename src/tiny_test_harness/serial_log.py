@@ -40,6 +40,7 @@ from typing import Any
 from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import Decoder, LogChannel
+from .tcp_proxy import refuse_itself
 
 READ_TIMEOUT = 0.05  # seconds; how quickly the reader notices close()
 REOPEN_INTERVAL = 0.2  # seconds between attempts to open a port that went away
@@ -146,6 +147,13 @@ class SerialLog(LogChannel):
             # flush: what waits there is from before the test.
             port.reset_input_buffer = lambda: None
         port.open()
+        sock = getattr(port, "_socket", None)
+        if sock is not None:  # a simulated board's: it may not listen yet
+            try:
+                refuse_itself(sock)
+            except ConnectionRefusedError:
+                port.is_open = False  # already closed: its close() would wait
+                raise
         return port
 
     def _read(self) -> None:

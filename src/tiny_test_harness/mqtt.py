@@ -20,6 +20,7 @@ import ssl
 import subprocess
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,6 +33,7 @@ from paho.mqtt.subscribeoptions import SubscribeOptions
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
+from .tcp_proxy import reserve
 
 START_TIMEOUT = 5.0
 SETUP_GUIDE = "docs/using-in-your-project.md, section 2"
@@ -85,7 +87,14 @@ class Mosquitto(Channel):
         super().__init__(journal, name)
         self.workdir = Path(workdir)
         self.workdir.mkdir(parents=True, exist_ok=True)
-        self.port = port or _free_port()
+        self.port = port
+        self._release_port: Callable[[], object] = lambda: None
+        if not port:
+            # Kept until close(), or until the broker object is gone: nobody
+            # else gets the port before the broker starts, or as it restarts.
+            reserved = reserve()
+            self.port = reserved.getsockname()[1]
+            self._release_port = weakref.finalize(self, reserved.close)
         self.executable = executable
         self.config_file = self.workdir / "mosquitto.conf"
         self.acl_file: Path | None = None
@@ -272,8 +281,11 @@ class Mosquitto(Channel):
         return record
 
     def close(self) -> None:
-        if self.running:
-            self.stop()
+        try:
+            if self.running:
+                self.stop()
+        finally:
+            self._release_port()
 
     def _terminate(self) -> None:
         process = self._process
@@ -570,12 +582,6 @@ def _on_topic(topic_filter: str) -> Callable[[Record], bool]:
         and r.direction == "inbound"
         and paho.topic_matches_sub(topic_filter, r.attributes["topic"])
     )
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 def _describe_revocation_lists(lists: Sequence[bytes]) -> list[dict[str, Any]]:

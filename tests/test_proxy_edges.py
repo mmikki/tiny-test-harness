@@ -14,6 +14,7 @@ import pytest
 from tiny_test_harness import ExpectationFailed, HarnessError, Journal
 from tiny_test_harness.mqtt_codec import V5, Packet, encode
 from tiny_test_harness.mqtt_proxy import MqttPacket, MqttProxy, jsonable
+from tiny_test_harness.tcp_proxy import reserve
 
 
 class Sink:
@@ -137,10 +138,8 @@ def test_an_unreadable_frame_is_recorded_and_the_rest_passed_on_unread(journal, 
 
 
 def test_failures_on_either_side_are_recorded(journal, ca, sink):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        closed_port = s.getsockname()[1]
-    with MqttProxy(journal, "127.0.0.1", closed_port, name="nowhere",
+    with reserve() as closed, \
+         MqttProxy(journal, "127.0.0.1", closed.getsockname()[1], name="nowhere",
                    upstream_context=lambda certificate: None) as proxy:  # fmt: skip
         socket.create_connection(("127.0.0.1", proxy.port), timeout=5).close()
         assert journal.wait(lambda r: r.type == "tcp.upstream_failed" and r.channel == "nowhere",

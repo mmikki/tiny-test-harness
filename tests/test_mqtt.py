@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import socket
 import ssl
 import threading
@@ -13,6 +14,7 @@ from tiny_test_harness import mqtt as mqtt_module
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
 from tiny_test_harness.mqtt_codec import Packet
 from tiny_test_harness.mqtt_proxy import MqttProxy
+from tiny_test_harness.tcp_proxy import reserve
 
 
 def client_context(ca, name: str) -> ssl.SSLContext:
@@ -222,12 +224,40 @@ def test_a_failing_broker_log_reader_fails_the_run(tmp_path, ca, monkeypatch):
     own.close()
 
 
+def test_a_brokers_port_is_kept_for_it(journal, ca, tmp_path):
+    """Nobody else gets the port before the broker starts, or while it is
+    stopped, such as another suite's server on the same machine (#48)."""
+
+    def taken_by_another(port: int) -> bool:
+        with socket.socket() as other:
+            try:
+                other.bind(("127.0.0.1", port))
+            except OSError:
+                return False
+        return True
+
+    with Mosquitto(journal, tmp_path / "broker", **broker_files(ca, tmp_path / "broker")) as broker:
+        assert not taken_by_another(broker.port)
+        broker.start()
+        broker.stop()
+        assert not taken_by_another(broker.port)
+        with pytest.raises(ConnectionRefusedError):  # kept, but nothing listens there
+            socket.create_connection(("127.0.0.1", broker.port), timeout=5)
+        broker.start()
+    assert taken_by_another(broker.port)
+    broker.close()  # a second close does nothing
+
+    # A broker that is never closed gives its port back with the object.
+    forgotten = Mosquitto(journal, tmp_path / "forgotten", **broker_files(ca, tmp_path / "forgotten"))
+    port = forgotten.port
+    del forgotten
+    gc.collect()
+    assert taken_by_another(port)
+
+
 def test_client_failures_are_harness_errors(journal, broker, ca, monkeypatch):
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        closed_port = sock.getsockname()[1]
-    with pytest.raises(HarnessError, match="could not connect"):
-        MqttClient(journal, "127.0.0.1", closed_port, name="nobody")
+    with reserve() as closed, pytest.raises(HarnessError, match="could not connect"):
+        MqttClient(journal, "127.0.0.1", closed.getsockname()[1], name="nobody")
 
     # A server that accepts, but never answers CONNECT.
     silent = socket.create_server(("127.0.0.1", 0))

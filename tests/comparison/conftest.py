@@ -29,10 +29,13 @@ COMMANDS = f"devices/{DEVICE_ID}/commands"
 RESPONSES = f"devices/{DEVICE_ID}/responses"
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def reserve_port() -> socket.socket:
+    """Keep a free port for a server until the socket is closed: nobody else
+    gets it, and the server can still listen on it (SO_REUSEADDR)."""
+    sock = socket.socket()
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("127.0.0.1", 0))
+    return sock
 
 
 def write_pem(cert: trustme.LeafCert, certfile: Path, keyfile: Path) -> None:
@@ -43,7 +46,8 @@ def write_pem(cert: trustme.LeafCert, certfile: Path, keyfile: Path) -> None:
 
 class Broker:
     def __init__(self, workdir: Path, ca: trustme.CA):
-        self.port = free_port()
+        self.reserved = reserve_port()
+        self.port = self.reserved.getsockname()[1]
         write_pem(ca.issue_cert("localhost"), workdir / "cert.pem", workdir / "key.pem")
         ca.cert_pem.write_to_path(workdir / "ca.pem")
         self.config = workdir / "mosquitto.conf"
@@ -178,6 +182,7 @@ def broker(tmp_path, comparison_ca):
     broker.start()
     yield broker
     broker.stop()
+    broker.reserved.close()
 
 
 @pytest.fixture

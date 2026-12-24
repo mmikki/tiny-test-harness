@@ -22,6 +22,7 @@ from tiny_test_harness.files import MAX_CONTENT_BYTES
 from tiny_test_harness.journal import Record
 from tiny_test_harness.mqtt_proxy import MqttProxy
 from tiny_test_harness.selectors import matches, topic_matches, value_of
+from tiny_test_harness.tcp_proxy import _reset, refuse_itself, reserve
 
 
 @pytest.fixture
@@ -229,6 +230,41 @@ def test_proxy_rejects_a_bad_direction_and_records_an_unreachable_upstream(journ
         failed = journal.wait(lambda r: r.type == "tcp.upstream_failed" and r.channel == "link",
                               after=0, timeout=5)  # fmt: skip
         assert failed.attributes["error"]
+
+
+@pytest.mark.parametrize("proxy_class", [TcpProxy, MqttProxy])
+def test_a_proxy_whose_connection_reaches_only_itself_has_no_upstream(journal, monkeypatch, proxy_class):
+    """The system may choose the port of a server that isn't running for the
+    proxy's own end of the connection. TCP then connects the two."""
+    start = journal.last_seq
+    with reserve() as reserved:
+        upstream = reserved.getsockname()
+    create_connection = socket.create_connection
+
+    def from_the_same_port(address, *args, **options):
+        if address == upstream:
+            options["source_address"] = upstream
+        return create_connection(address, *args, **options)
+
+    monkeypatch.setattr(socket, "create_connection", from_the_same_port)
+    with proxy_class(journal, *upstream, name="link") as proxy:
+        socket.create_connection(("127.0.0.1", proxy.port), timeout=5).close()
+        failed = journal.wait(lambda r: r.type == "tcp.upstream_failed" and r.channel == "link",
+                              after=start, timeout=5)  # fmt: skip
+    assert failed is not None and "reached only itself" in failed.attributes["error"]
+
+
+def test_a_server_that_resets_a_connection_at_once_was_there():
+    """Its address is gone with the connection, but it isn't a server that
+    doesn't listen."""
+    with socket.create_server(("127.0.0.1", 0)) as server, socket.create_connection(server.getsockname()) as client:
+        accepted, _ = server.accept()
+        _reset(accepted)
+        with pytest.raises(ConnectionResetError):
+            client.recv(1)
+        with pytest.raises(OSError, match="not connected"):
+            client.getpeername()
+        refuse_itself(client)
 
 
 @pytest.mark.parametrize("proxy_class", [TcpProxy, MqttProxy])
