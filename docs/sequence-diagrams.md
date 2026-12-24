@@ -63,8 +63,13 @@ The tour also makes two checks that product people asked for:
 
 - **Columns** are the parties: the gateway (highlighted), the services it
   talks to, and the directories it reads and writes.
+  In a test without a device, such as a test of a server, a column called
+  "other side" stands in its place.
 - **Blue arrows** are what the gateway did. **Orange dashed arrows** are what
   the test made the world do, such as a server's reply or a command.
+  **Orange dashed boxes** are what it did to the device or a server, such as
+  starting the gateway, or giving the broker other access rules or
+  revocation lists.
   **Red** marks something rejected or failed.
 - **Boxes on a column** are the gateway's own log events. They are the only
   view of its internal work. Only those the test checked are shown at
