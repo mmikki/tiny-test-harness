@@ -8,6 +8,13 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Changed
+
+- **The sequence diagram shows a change of the broker's rules**, made with
+  `Mosquitto.reload()`: the new access rules, and the serial numbers of the
+  certificates revoked. They explain why the broker refuses a device from then
+  on, and were only in the broker and process logs before.
+
 ### Fixed
 
 - **A broker keeps its port** (#48). `Mosquitto` chose a free port and let it

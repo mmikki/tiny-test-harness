@@ -473,7 +473,21 @@ class _Builder:
                  detail=f"port {r.attributes.get('port')}", style="infra", group="connections")  # fmt: skip
 
     def _broker_started(self, r: Record) -> None:
-        self.add(r, "note", r.channel, label="broker started", style="infra")
+        self.add(r, "note", r.channel, label="broker started", detail=revoked(r.attributes), style="infra")
+
+    def _broker_reload_requested(self, r: Record) -> None:
+        """The test changes whom the broker lets in, or what they may do, which
+        explains what the broker refuses from here on."""
+        acl, lists = r.attributes.get("acl"), r.attributes.get("revocation_lists")
+        what = [name for name, new in (("access rules", acl), ("revocation lists", lists)) if new is not None]
+        details = [", ".join(acl) or "no rules"] if acl is not None else []
+        if lists is not None:
+            details.append(revoked(r.attributes))
+        label = f"test replaces the {' and the '.join(what)}" if what else "test reloads the broker's configuration"
+        self.add(r, "action", r.channel, label=label, detail=" · ".join(details), style="stimulus")
+
+    def _broker_reloaded(self, r: Record) -> None:
+        self.add(r, "note", r.channel, label="broker reloaded", style="infra", group="connections")
 
     def _broker_stop_requested(self, r: Record) -> None:
         self.add(r, "note", r.channel, label="test stops the broker", style="infra")
@@ -718,6 +732,19 @@ _NUMBER = re.compile(r"\d+")
 
 
 MQTT_SHOWN = {"CONNECT", "CONNACK", "SUBSCRIBE", "SUBACK", "UNSUBSCRIBE", "UNSUBACK", "DISCONNECT", "AUTH"}
+
+
+def revoked(attributes: dict[str, Any]) -> str:
+    """What a broker's revocation lists revoke, or "" if it has none."""
+    lists = attributes.get("revocation_lists")
+    if lists is None:
+        return ""
+    serials = [serial if len(serial) <= 8 else f"{serial[:8]}…" for each in lists for serial in each.get("revoked", [])]
+    if not serials:
+        return "no certificate revoked"
+    named = ", ".join(serials[:3]) + (f" and {len(serials) - 3} more" if len(serials) > 3 else "")
+    many = len(serials) > 1
+    return f"{len(serials)} certificate{'s' if many else ''} revoked (serial{'s' if many else ''} {named})"
 
 
 def _refused(kind: str, f: dict[str, Any]) -> bool:
