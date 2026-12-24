@@ -2,9 +2,9 @@
 # Run the project's quality checks locally, the same way CI does
 # (docs/maintaining.md, section 3). Everything runs in the test container.
 #
-#   scripts/check.sh                 # the CI checks: lint types unit samples package
+#   scripts/check.sh                 # the CI checks: lint types unit samples package secrets
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
-#   scripts/check.sh release         # CI on 3.11 to 3.13, bug matrix, stability: about 15 min
+#   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bug matrix, stability: about 15 min
 #   scripts/check.sh lint unit       # any steps, in this order
 #   scripts/check.sh fix             # format the code and apply safe lint fixes
 #
@@ -14,6 +14,8 @@
 #   unit       the harness's own tests, with the 90% coverage gate
 #   samples    the sample applications' suites, with key files and with keys in a token
 #   package    build the package, install it into a clean environment, run a smoke test
+#   secrets    no key, token or password in the files or in any commit
+#   dependencies  no known vulnerability in the Python packages used (asks PyPI)
 #   bugs       the bug matrix: every injected bug must be caught as declared (about 8 min)
 #   stability  the whole suite several times, with no failure
 #   fix        ruff format, and ruff check --fix (not part of any group)
@@ -29,7 +31,8 @@
 #   VERBOSE=1              show every step's output, not only the output of failures;
 #                          runs the steps one at a time
 #
-# lint, types, package, unit for each Python and samples for each key store
+# lint, types, package, secrets, dependencies, unit for each Python and samples
+# for each key store
 # don't depend on each other, so they run at the same time, each in its own
 # container: every container has its own network, so the brokers' ports can't
 # clash. bugs, stability and fix run alone, in the order given, as each uses
@@ -78,6 +81,9 @@ step_bugs() {
     in_container "python scripts/bug_matrix.py --check --jobs $jobs --out /work/.bug-matrix/latest"
 }
 
+step_secrets() { scripts/scan-secrets.sh; }
+step_dependencies() { PYTHON="$python" scripts/audit-dependencies.sh; }
+
 # Clean runs only: the matrix fails a run without bugs on any failure.
 # It also shows the limits on processes and threads, and the most it used,
 # so that a run that fails with "can't start new thread" shows what ran out (#48).
@@ -101,13 +107,13 @@ step_stability() {
 steps=""
 for argument in "${@:-ci}"; do
     case "$argument" in
-        ci) steps="$steps lint types unit samples package" ;;
+        ci) steps="$steps lint types unit samples package secrets" ;;
         quick) steps="$steps lint types unit" ;;
         release)
             pythons="3.11 3.12 3.13"
-            steps="$steps lint types unit samples package bugs stability"
+            steps="$steps lint types unit samples package secrets dependencies bugs stability"
             ;;
-        lint | types | unit | samples | package | bugs | stability | fix) steps="$steps $argument" ;;
+        lint | types | unit | samples | package | secrets | dependencies | bugs | stability | fix) steps="$steps $argument" ;;
         -h | --help | help)
             sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'
             exit 0
@@ -130,7 +136,10 @@ for step in $steps; do
 done
 
 # The images are built first, one at a time, so the steps only find them.
-for version in $python $pythons; do
+# The secrets step doesn't use them.
+versions="$python $pythons"
+[ "$runs" != " secrets" ] || versions=""
+for version in $versions; do
     image_for "$version" >/dev/null || { echo "could not build the test image for Python $version" >&2; exit 1; }
 done
 
@@ -188,7 +197,7 @@ flush() {
 started=$(date +%s)
 for step in $runs; do
     case "$step" in
-        lint | types | package | unit-* | samples-*) together=1 ;;
+        lint | types | package | secrets | dependencies | unit-* | samples-*) together=1 ;;
         *) together=0 ;;
     esac
     if [ "$together" = 1 ] && [ "${PARALLEL:-1}" != 0 ] && [ "${VERBOSE:-}" != 1 ]; then

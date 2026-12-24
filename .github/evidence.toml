@@ -3,7 +3,7 @@
 # markers; what CI can't test; the gate log's rules; and the public API.
 
 [areas.process]
-paths = [".github/**", "scripts/**", "Containerfile", ".containerignore", "CLAUDE.md"]
+paths = [".github/**", "scripts/**", "Containerfile", ".containerignore", ".gitleaks.toml", "CLAUDE.md"]
 markers = ["process"]
 
 [areas.mqtt]

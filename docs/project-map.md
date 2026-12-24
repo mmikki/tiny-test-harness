@@ -112,10 +112,13 @@ tiny-test-harness/
 │   ├── sequence-diagram.sh  run one gateway test and draw it
 │   ├── check.sh             the quality checks, as in CI (see CONTRIBUTING)
 │   ├── bug_matrix.py        run the gateway tests once per injected bug
+│   ├── scan-secrets.sh      no key, token or password in the files or the history
+│   ├── audit-dependencies.sh     no known vulnerability in the Python packages
 │   └── coverage.sh, check_coverage.py, check-package.sh   used by check.sh
 │
 ├── Containerfile            the test container: Python, Mosquitto, SoftHSM2, a software TPM
 ├── pyproject.toml           the package, and the ruff, mypy and pytest settings
+├── .gitleaks.toml          what the secrets scan leaves out, and why
 ├── CLAUDE.md                the rules for the AI agent's sessions
 └── .github/
     ├── workflows/           CI on pull requests and on main, the nightly
