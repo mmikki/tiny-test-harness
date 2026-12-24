@@ -920,7 +920,8 @@ things beyond the records of section 3:
   pytest plugin stores the host, the Python and harness versions, the pytest
   arguments, the branch and commit (read from `.git`, so whether the tree had
   uncommitted changes is unknown), and `label` from the `TTH_LABEL`
-  environment variable. A conftest adds the DUT's details with
+  environment variable, which names the bug injected into the device. The
+  reports take a run without one for a clean run. A conftest adds the DUT's details with
   `run_journal.set_metadata(dut=..., dut_version=...)`. Secrets are removed
   from metadata as from records.
 - **Test phases:** `test.call_started` and `test.call_finished` records around
