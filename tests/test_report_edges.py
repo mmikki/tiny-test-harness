@@ -183,6 +183,7 @@ def gallery(tmp_path):
 
 def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
     model = sequence.build(gallery, "t42", None, tmp_path)
+    assert loose_ends(model) == [] and not [p for p in model["participants"] if p["side"] == "other"]
     roles = {p["id"]: p["role"] for p in model["participants"]}
     assert roles["broker"] == "MQTT broker" and roles["token"] == "PKCS#11 token"
     assert roles["prov"] == "HTTPS service" and roles["spool"] == "directory" and roles["gw"] == "device under test"
@@ -212,6 +213,61 @@ def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
     assert [st["label"] for st in events] == ["started", "slow"]
     assert all(st["group"] == "events" for st in events)
     assert "started" not in text and "slow" not in text
+
+
+def loose_ends(model) -> list[str]:
+    """The steps that begin or end at nobody: the page draws them past its edge."""
+    drawn = {p["id"] for p in model["participants"]}
+    return [s["label"] for s in model["steps"] if s["kind"] != "marker"
+            and (s["source"] not in drawn or (s["kind"] == "arrow" and s["target"] not in drawn))]  # fmt: skip
+
+
+def without_a_device(tmp_path, brokers: tuple[str, ...]) -> dict:
+    path = tmp_path / "nobody.db"
+    j = Journal(path)
+    j.start_test("tests/test_x.py::test_servers_only")
+    for port, broker in enumerate(brokers, 1):
+        j.append("lifecycle", "broker.started", channel=broker, attributes={"port": port})
+    j.append("lifecycle", "test.call_started")
+    j.append("lifecycle", "mqtt.connected", channel="cloud")
+    for direction in ("outbound", "inbound"):
+        j.append("message", "mqtt.publish", channel="cloud", direction=direction,
+                 attributes={"topic": direction}, body=b"x")  # fmt: skip
+    j.append("message", "http.request", channel="web", connection_id="web-1", direction="inbound",
+             attributes={"method": "GET", "target": "/"})  # fmt: skip
+    j.append("message", "http.response", channel="web", connection_id="web-1", direction="outbound",
+             attributes={"status": 200})  # fmt: skip
+    j.append("message", "file.created", channel="spool", attributes={"name": "a"}, body=b"x")
+    j.append("expectation", "expect.passed", attributes={"expected": "little data"})
+    j.append("lifecycle", "test.call_finished")
+    j.finish_test("passed")
+    j.close()
+    return sequence.build(path, "servers_only", None, tmp_path)
+
+
+def test_without_a_device_every_arrow_has_two_ends(tmp_path):
+    model = without_a_device(tmp_path, ("broker",))
+    assert loose_ends(model) == []
+    [other] = [p for p in model["participants"] if p["side"] == "other"]
+    assert (other["label"], other["role"]) == ("other side", "no device recorded")
+    other = other["id"]
+    arrows = {s["label"]: (s["source"], s["target"], s["via"]) for s in model["steps"] if s["kind"] == "arrow"}
+    assert arrows == {
+        "CONNECT": ("cloud", "broker", None),
+        "PUBLISH outbound": ("cloud", "broker", None),  # the broker is as far as it is known to go
+        "PUBLISH inbound": ("broker", "cloud", None),
+        "GET /": (other, "web", None),
+        "200 OK": ("web", other, None),
+        "created a": (other, "spool", None),
+    }
+    assert ": GET /" in sequence.mermaid(model)  # it was left out before: nobody sent it
+
+
+@pytest.mark.parametrize("brokers", [(), ("one", "two")])
+def test_a_client_whose_broker_is_not_known_connects_in_a_note(tmp_path, brokers):
+    model = without_a_device(tmp_path, brokers)
+    assert loose_ends(model) == []
+    assert [(s["kind"], s["source"]) for s in model["steps"] if s["label"] == "CONNECT"] == [("note", "cloud")]
 
 
 @pytest.mark.parametrize(

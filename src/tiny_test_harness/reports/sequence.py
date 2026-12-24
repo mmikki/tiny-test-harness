@@ -41,12 +41,17 @@ _PEER_FIELDS = {"to", "from", "message"}  # a message between two participants (
 _SWAPPED_WITHIN = 1.0  # seconds
 
 
+# Stands in the device's place in a test without one, such as a test of a
+# server: whatever connected to the servers, or wrote the files.
+OTHER_SIDE = "(other side)"
+
+
 @dataclass
 class Participant:
     id: str
     label: str
     role: str
-    side: str  # "left", "dut" or "right"
+    side: str  # "left", "dut", "other" (in the device's place) or "right"
     first_seq: int
 
 
@@ -246,7 +251,9 @@ class _Builder:
         self.by_seq = {r.seq: r for r in records}
         self.participants, self.alias = find_participants(records)
         duts = [p.id for p in self.participants.values() if p.side == "dut"]
-        self.dut = duts[0] if duts else None
+        if not duts:
+            self.participants[OTHER_SIDE] = Participant(OTHER_SIDE, "other side", "no device recorded", "other", 0)
+        self.dut = duts[0] if duts else OTHER_SIDE
         brokers = [p.id for p in self.participants.values() if p.role == "MQTT broker"]
         self.broker = brokers[0] if len(brokers) == 1 else None
         start = next((r for r in records if r.type == "test.call_started"), None)
@@ -273,6 +280,14 @@ class _Builder:
         return self.alias.get(r.channel, r.channel)
 
     def add(self, r: Record, kind: str, source: str | None, **fields: Any) -> Step:
+        if kind == "arrow":
+            if via := fields.get("via"):  # who is behind the broker isn't known: it ends there
+                if source == OTHER_SIDE:
+                    source, fields["via"] = via, None
+                elif fields["target"] == OTHER_SIDE:
+                    fields["target"], fields["via"] = via, None
+            if fields["target"] is None:  # a client's broker without records, or one of several
+                kind = "note"
         summary, preview = describe_body(r.body)
         attributes = r.attributes
         about = explanation(attributes.get(_ABOUT)) if r.type == "log.event" else None
@@ -879,7 +894,7 @@ def build(db_path: Path, pattern: str, run_id: str | None, source_root: Path) ->
     builder = _Builder(records)
     steps = fold(builder.build())
     used = {p for s in steps for p in (s.source, s.target, s.via) if p}
-    order = {"left": 0, "dut": 1, "right": 2}
+    order = {"left": 0, "dut": 1, "other": 1, "right": 2}
     participants = sorted(
         (p for p in builder.participants.values() if p.id in used),
         key=lambda p: (order[p.side], p.first_seq),

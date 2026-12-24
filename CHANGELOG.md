@@ -17,6 +17,10 @@ minor release may change the public API. Every such change is listed under
 
 ### Fixed
 
+- **The sequence diagram of a test without a device** has two ends for every
+  arrow. What the device would send or get was drawn past the diagram's left
+  edge, and left out of the Mermaid version. An "other side" now stands in the
+  device's place, and a harness client's messages end at the broker.
 - **A broker keeps its port** (#48). `Mosquitto` chose a free port and let it
   go until the broker started, and again during a restart, so another program
   on the machine could take it, and the broker failed with "Address already in
