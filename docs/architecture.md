@@ -722,7 +722,8 @@ broker.reload(revocation_lists=[idevid_ca.revocation_list([device]), server_ca.r
   connection and waits until the broker logs it: by then any error is logged.
 - **Recorded:** `broker.started` and `broker.reload_requested` show each
   list's CA, number, expiry and revoked serial numbers. The records of a
-  client's certificate have its serial number already.
+  client's certificate have its serial number already. The sequence diagram
+  shows each change, as it does a change of the access rules.
 
 **4. The HTTP server and the MQTT proxy need nothing new.** They take a
 Python `ssl.SSLContext`, which checks a list that is loaded from a file, with

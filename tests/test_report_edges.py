@@ -214,6 +214,44 @@ def test_the_sequence_model_draws_every_kind_of_record(gallery, tmp_path):
     assert "started" not in text and "slow" not in text
 
 
+@pytest.mark.parametrize(
+    ("attributes", "label", "detail"),
+    [
+        ({"acl": ["topic read a", "topic write b"]}, "test replaces the access rules", "topic read a, topic write b"),
+        ({"acl": []}, "test replaces the access rules", "no rules"),
+        ({"acl": None, "revocation_lists": [{"revoked": []}, {"revoked": []}]},
+         "test replaces the revocation lists", "no certificate revoked"),
+        ({"acl": None, "revocation_lists": [{"revoked": ["1d52868e77"]}, {"revoked": []}]},
+         "test replaces the revocation lists", "1 certificate revoked (serial 1d52868e…)"),
+        ({"acl": ["topic read a"], "revocation_lists": [{"revoked": ["a1", "a2"]}, {"revoked": ["a3", "a4", "a5"]}]},
+         "test replaces the access rules and the revocation lists",
+         "topic read a · 5 certificates revoked (serials a1, a2, a3 and 2 more)"),
+        ({"acl": None}, "test reloads the broker's configuration", ""),
+    ],
+)  # fmt: skip
+def test_a_change_of_the_brokers_rules_is_in_view(tmp_path, attributes, label, detail):
+    """What the test changed explains why the broker refuses a device from
+    then on, so it is shown without being asked for."""
+    path = tmp_path / "reload.db"
+    j = Journal(path)
+    j.start_test("tests/test_x.py::test_reload")
+    j.append("lifecycle", "broker.started", channel="broker",
+             attributes={"port": 1, "revocation_lists": [{"revoked": ["b1"]}]})  # fmt: skip
+    j.append("lifecycle", "test.call_started")
+    j.append("lifecycle", "broker.reload_requested", channel="broker", direction="outbound", attributes=attributes)
+    j.append("lifecycle", "broker.reloaded", channel="broker")
+    j.append("lifecycle", "test.call_finished")
+    j.finish_test("passed")
+    j.close()
+    model = sequence.build(path, "test_reload", None, tmp_path)
+    steps = {s["record"]["type"]: s for s in model["steps"]}
+    assert steps["broker.started"]["detail"] == "1 certificate revoked (serial b1)"
+    change = steps["broker.reload_requested"]
+    assert (change["label"], change["detail"], change["kind"], change["group"]) == (label, detail, "action", "")
+    assert steps["broker.reloaded"]["group"] == "connections"
+    assert label in sequence.mermaid(model)
+
+
 def test_the_sequence_command_line(gallery, tmp_path, monkeypatch, capsys):
     for fmt, name in (("html", "out.html"), ("mermaid", "out.mmd")):
         monkeypatch.setattr(sys, "argv", ["sequence", str(gallery), "t42", "--format", fmt,
