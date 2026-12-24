@@ -497,6 +497,7 @@ property `tth_outcome` = `inconclusive`.
 | Large firmware downloads and diagnostics uploads, 100 MB or more, also to a slow device | `HttpServer` | `tests/test_large_transfers.py` |
 | Enrollment with a CA that signs the device's requests | `tiny_test_harness.pki` | T13 to T16 |
 | A device identity from the factory: an IEEE 802.1AR IDevID, also in a token as a factory leaves it | `tiny_test_harness.pki`, `SoftToken.provision_idevid()` | `docs/device-identity.md` |
+| A device whose certificate is revoked | `CertificateAuthority.revocation_list()`, `Mosquitto(revocation_lists=...)` | `docs/device-identity.md` |
 | Files the device reads and writes | `Directory` | T1, T10 |
 | Keys in a PKCS#11 token | `tiny_test_harness.pkcs11` | T30, T31 |
 | Order and timing across channels, data budgets | `expect_sequence()`, `expect_data_at_most()` | the tour, `test_tour.py` |

@@ -61,7 +61,7 @@ tiny-test-harness/
 │   ├── contract.py          LogContract: which events a device logs, and their fields
 │   ├── check_log.py         the command that checks a saved log against a contract
 │   ├── files.py             Directory: watch and change the device's files
-│   ├── pki.py               CertificateAuthority: certificates for tests, IDevIDs
+│   ├── pki.py               CertificateAuthority: certificates for tests, IDevIDs, revocation
 │   ├── pkcs11.py            SoftToken: keys in a PKCS#11 token
 │   ├── tpm.py               TpmToken: the same, on a software TPM
 │   ├── tls_hello.py         what a device offers in its TLS handshake

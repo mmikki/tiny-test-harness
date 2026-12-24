@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Revoked certificates** (TLS-11). `CertificateAuthority.revocation_list()`
+  makes a CA's signed list of the certificates it has revoked (a CRL), and
+  `Mosquitto(revocation_lists=[...])` refuses the clients on it.
+  `reload(revocation_lists=[...])` changes the lists while the broker runs,
+  and fails if the broker can't read them, as Mosquitto then lets everyone in.
+  `CertificateAuthority.load()` takes a CA made elsewhere, such as `trustme`'s.
+
 ### Changed
 
 - **A clearer message** when `expect_no_log()` is inconclusive over a gap in

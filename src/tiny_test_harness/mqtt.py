@@ -58,6 +58,13 @@ class Mosquitto(Channel):
     `%u` is the client's user name, its certificate's common name. A
     client then may use only what the lines grant it, the harness's own
     clients too. Without `acl`, every client may use every topic.
+
+    With `revocation_lists`, the broker refuses a client whose certificate
+    is on one of them. They are PEM, such as
+    `pki.CertificateAuthority.revocation_list()` makes, one from **each** CA
+    that issues certificates to clients, though it has revoked none: without
+    its CA's list a client is refused, also the harness's own. Only the
+    client's own certificate is checked, not its CA's.
     """
 
     def __init__(
@@ -72,6 +79,7 @@ class Mosquitto(Channel):
         port: int = 0,
         persistence: bool = True,
         acl: Sequence[str] | None = None,
+        revocation_lists: Sequence[bytes] | None = None,
         executable: str = "mosquitto-test",
     ):
         super().__init__(journal, name)
@@ -84,6 +92,12 @@ class Mosquitto(Channel):
         if acl is not None:
             self.acl_file = self.workdir / "acl"
             self.acl_file.write_text("".join(f"{line}\n" for line in acl))
+        self.revocation_file: Path | None = None
+        self._revocation_lists: list[dict[str, Any]] = []
+        if revocation_lists is not None:
+            self._revocation_lists = _describe_revocation_lists(revocation_lists)
+            self.revocation_file = self.workdir / "revoked.pem"
+            self.revocation_file.write_bytes(b"\n".join(revocation_lists))
         self.config_file.write_text(
             "\n".join([
                 f"user {getpass.getuser()}",
@@ -103,6 +117,7 @@ class Mosquitto(Channel):
                 "log_timestamp false",
                 "connection_messages true",
                 *([f"acl_file {self.acl_file}"] if self.acl_file else []),
+                *([f"crlfile {self.revocation_file}"] if self.revocation_file else []),
                 "",
             ])
         )  # fmt: skip
@@ -145,7 +160,10 @@ class Mosquitto(Channel):
                 lines = [r.attributes["line"] for r in self.log_lines()][-10:]
                 hint = APPARMOR_HINT if any("Unable to open config file" in line for line in lines) else ""
                 raise HarnessError(f"{self.name} did not start:\n  " + "\n  ".join(lines) + hint)
-        return self.journal.append("lifecycle", "broker.started", channel=self.name, attributes={"port": self.port})
+        attributes: dict[str, Any] = {"port": self.port}
+        if self.revocation_file:
+            attributes["revocation_lists"] = self._revocation_lists
+        return self.journal.append("lifecycle", "broker.started", channel=self.name, attributes=attributes)
 
     def stop(self) -> Record:
         """Stop the broker cleanly, so it saves its persistent state.
@@ -170,7 +188,13 @@ class Mosquitto(Channel):
         self.stop()
         return self.start()
 
-    def reload(self, acl: Sequence[str] | None = None, timeout: float = START_TIMEOUT) -> Record:
+    def reload(
+        self,
+        acl: Sequence[str] | None = None,
+        timeout: float = START_TIMEOUT,
+        *,
+        revocation_lists: Sequence[bytes] | None = None,
+    ) -> Record:
         """Make the running broker read its configuration again, as SIGHUP
         does, and return once it has, without closing a connection.
 
@@ -178,6 +202,11 @@ class Mosquitto(Channel):
         apply from each client's next message on, as a real server's rules
         changed while devices are connected (MQTT-15). The broker must have
         been created with `acl` for that.
+
+        With `revocation_lists`, these replace all the lists, if the broker
+        was created with some. They apply to each client's next connection:
+        one that is open stays open. Mosquitto lets everyone in if it can't
+        read the lists again, so that is a HarnessError here.
         """
         process = self._process
         if process is None or process.poll() is not None:
@@ -185,17 +214,42 @@ class Mosquitto(Channel):
         if acl is not None:
             if self.acl_file is None:
                 raise RuntimeError(f"{self.name} was created without acl, so it has no access rules to change")
+        attributes: dict[str, Any] = {"acl": list(acl) if acl is not None else None}
+        if revocation_lists is not None:
+            if self.revocation_file is None:
+                raise RuntimeError(f"{self.name} was created without revocation_lists, so it has none to change")
+            attributes["revocation_lists"] = self._revocation_lists = _describe_revocation_lists(revocation_lists)
+            self.revocation_file.write_bytes(b"\n".join(revocation_lists))
+        if acl is not None and self.acl_file is not None:
             self.acl_file.write_text("".join(f"{line}\n" for line in acl))
         requested = self.journal.append_after(
             lambda: process.send_signal(signal.SIGHUP), "lifecycle", "broker.reload_requested",
             channel=self.name, direction="outbound",
-            attributes={"acl": list(acl) if acl is not None else None},
+            attributes=attributes,
         )  # fmt: skip
         reloaded = self.journal.wait(_reloaded(self.name), after=requested.seq, timeout=timeout)
         if reloaded is None:
             lines = [r.attributes["line"] for r in self.log_lines()][-10:]
             raise HarnessError(f"{self.name} did not reload in {timeout} s:\n  " + "\n  ".join(lines))
+        if self.revocation_file:
+            self._check_revocation_lists_read(reloaded, timeout)
         return self.journal.append("lifecycle", "broker.reloaded", channel=self.name, related_to=requested.seq)
+
+    def _check_revocation_lists_read(self, reloaded: Record, timeout: float) -> None:
+        """Mosquitto says that it reloads before it reads the lists, and says
+        nothing once it has. It does one thing at a time, so when it logs a
+        connection made now, any error about the lists is in its log."""
+        with socket.create_connection(("127.0.0.1", self.port), timeout) as probe:
+            line = f"New connection from 127.0.0.1:{probe.getsockname()[1]} "
+            done = self.journal.wait(
+                lambda r: r.channel == self.name and r.type == "log.text" and line in r.attributes["line"],
+                after=reloaded.seq, timeout=timeout,
+            )  # fmt: skip
+        errors = [r.attributes["line"] for r in self.log_lines("certificate revocation file") if r.seq > reloaded.seq]
+        if errors:
+            raise HarnessError(f"{self.name} can't read its revocation lists, and lets everyone in:\n  {errors[-1]}")
+        if done is None:
+            raise HarnessError(f"{self.name} did not take a connection in {timeout} s after reloading")
 
     def log_lines(self, containing: str = "") -> list[Record]:
         return [
@@ -522,6 +576,38 @@ def _free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def _describe_revocation_lists(lists: Sequence[bytes]) -> list[dict[str, Any]]:
+    """What the records say of each list. Raises ValueError for lists that
+    would make the broker refuse to start, or skip one of them."""
+    from cryptography import x509
+
+    if not lists:
+        raise ValueError("no revocation lists: give one from each CA of the clients, though it has revoked none")
+    described: list[dict[str, Any]] = []
+    seen = set()
+    for pem in lists:
+        if pem.count(b"-----BEGIN X509 CRL-----") != 1:
+            raise ValueError("a revocation list is one CRL in PEM, as CertificateAuthority.revocation_list() makes")
+        crl = x509.load_pem_x509_crl(pem)
+        issuer = crl.issuer.rfc4514_string()
+        number = key = None
+        for extension in crl.extensions:
+            if isinstance(extension.value, x509.CRLNumber):
+                number = extension.value.crl_number
+            elif isinstance(extension.value, x509.AuthorityKeyIdentifier):
+                key = extension.value.key_identifier  # two CAs may have the same name
+        if (issuer, key) in seen:
+            raise ValueError(f"two revocation lists from {issuer}: the broker would use only one of them")
+        seen.add((issuer, key))
+        described.append({
+            "issuer": issuer,
+            "number": number,
+            "expires": crl.next_update_utc.isoformat() if crl.next_update_utc else None,
+            "revoked": [f"{entry.serial_number:x}" for entry in crl],
+        })  # fmt: skip
+    return described
 
 
 def _reloaded(channel: str) -> Callable[[Record], bool]:

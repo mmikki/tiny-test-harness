@@ -6,7 +6,7 @@ it, with a lifetime that can be as short as a few seconds. Or they play the
 manufacturer, and give a device its IDevID: a certificate with the device's
 serial number, its HardwareModuleName and no expiry, for a key that may have
 been generated in the device's token. `docs/device-identity.md` explains
-IDevIDs.
+IDevIDs. A CA can also revoke what it issued, with a signed list (a CRL).
 
 A CA's own key stays in memory and is never written to a file or the
 journal.
@@ -16,12 +16,14 @@ Needs the `cryptography` package.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
@@ -54,6 +56,18 @@ def _generate_key(key_type: str) -> Any:
     if key_type == "RSA-2048":
         return rsa.generate_private_key(public_exponent=65537, key_size=2048)
     raise ValueError(f"unknown key type {key_type!r}: use one of {', '.join(KEY_TYPES)}")
+
+
+def _key_type(key: Any) -> str:
+    if isinstance(key, ec.EllipticCurvePrivateKey):
+        found = {"secp256r1": "P-256", "secp384r1": "P-384"}.get(key.curve.name, key.curve.name)
+    elif isinstance(key, rsa.RSAPrivateKey):
+        found = f"RSA-{key.key_size}"
+    else:
+        found = type(key).__name__
+    if found not in KEY_TYPES:
+        raise ValueError(f"unknown key type {found!r}: use one of {', '.join(KEY_TYPES)}")
+    return found
 
 
 def _key_usage(*, signs_certificates: bool) -> x509.KeyUsage:
@@ -147,6 +161,30 @@ class CertificateAuthority:
         self.certificate = builder.sign(signer._key, signer._hash())
         self.cert_pem = self.certificate.public_bytes(serialization.Encoding.PEM)
         self.chain_pem = self.cert_pem + (issuer.chain_pem if issuer else b"")
+        self._list_number = 0
+
+    @classmethod
+    def load(cls, cert_pem: bytes, key_pem: bytes) -> CertificateAuthority:
+        """A CA made elsewhere, from its certificate and its private key, such
+        as one of `trustme`:
+
+            CertificateAuthority.load(ca.cert_pem.bytes(), ca.private_key_pem.bytes())
+
+        `cert_pem` can go on with its issuers' certificates up to the root,
+        for `chain_pem`. The key is one of KEY_TYPES, without a password."""
+        ca = cls.__new__(cls)
+        ca.certificate = x509.load_pem_x509_certificate(cert_pem)
+        ca._key = serialization.load_pem_private_key(key_pem, password=None)
+        if ca._key.public_key() != ca.certificate.public_key():
+            raise ValueError("the private key is not the certificate's")
+        ca.key_type = _key_type(ca._key)
+        ca.name = common_name(ca.certificate.subject) or ca.certificate.subject.rfc4514_string()
+        ca.cert_pem = ca.certificate.public_bytes(serialization.Encoding.PEM)
+        ca.chain_pem = b"".join(
+            c.public_bytes(serialization.Encoding.PEM) for c in x509.load_pem_x509_certificates(cert_pem)
+        )
+        ca._list_number = 0
+        return ca
 
     def issue(self, common_name: str, *, valid_for: timedelta = timedelta(days=1), key_type: str = "P-256") -> Issued:
         """Create a key and a client certificate for it."""
@@ -207,6 +245,44 @@ class CertificateAuthority:
         the request is not a valid, correctly signed CSR."""
         csr = load_csr(csr_pem)
         return Issued(self._sign(csr.subject, csr.public_key(), self._now() + valid_for))
+
+    def revocation_list(
+        self, revoked: Iterable[Issued | x509.Certificate] = (), *, valid_for: timedelta = timedelta(days=1)
+    ) -> bytes:
+        """This CA's signed list of the certificates it has revoked (a CRL),
+        as PEM.
+
+        `revoked` names all of them, each time: the CA remembers none, so a
+        certificate left out of the next list is valid again. Without any,
+        the list is empty, which a server that checks lists needs too. A
+        negative `valid_for` makes a list that has expired.
+
+        For `Mosquitto(revocation_lists=...)`, or a Python `ssl.SSLContext`
+        (docs/device-identity.md)."""
+        now = self._now()
+        expires = now + valid_for
+        # Higher than the last one's (RFC 5280, 5.2.3), also of a CA that
+        # was loaded twice.
+        self._list_number = max(self._list_number + 1, time.time_ns() // 1000)
+        builder = (
+            x509.CertificateRevocationListBuilder()
+            .issuer_name(self.certificate.subject)
+            .last_update(min(now, expires - timedelta(hours=1)))
+            .next_update(expires)
+            .add_extension(x509.CRLNumber(self._list_number), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(self._key.public_key()), critical=False)
+        )
+        certificates = [c.certificate if isinstance(c, Issued) else c for c in revoked]
+        for certificate in dict.fromkeys(certificates):
+            try:
+                certificate.verify_directly_issued_by(self.certificate)
+            except (ValueError, InvalidSignature) as error:
+                raise ValueError(
+                    f"{certificate.subject.rfc4514_string()} was not issued by {self.name}, so it can't revoke it"
+                ) from error
+            entry = x509.RevokedCertificateBuilder().serial_number(certificate.serial_number).revocation_date(now)
+            builder = builder.add_revoked_certificate(entry.build())
+        return builder.sign(self._key, self._hash()).public_bytes(serialization.Encoding.PEM)
 
     @staticmethod
     def _now() -> datetime:

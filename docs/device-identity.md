@@ -166,3 +166,46 @@ key material.
 - Its private key was generated in its token and can't be read
   (`SoftToken.expect_protected_key()`, TLS-8).
 - It never changes or deletes its IDevID, whatever the server does.
+
+## 5. Revoking an identity
+
+When a device's key is known to be stolen, its CA puts the certificate on a
+signed list of revoked certificates (a CRL), and servers refuse it (TLS-11).
+With the CAs of section 4, and the harness's own client's certificate from
+`trustme`:
+
+```python
+idevid_ca = CertificateAuthority("Test Manufacturer IDevID CA", issuer=root)
+device = idevid_ca.issue_idevid("SN-0001")
+server_ca = CertificateAuthority.load(ca.cert_pem.bytes(), ca.private_key_pem.bytes())  # ca = trustme.CA()
+ours = server_ca.revocation_list()
+
+broker = Mosquitto(journal, files, certfile=..., keyfile=..., cafile=...,
+                   revocation_lists=[idevid_ca.revocation_list(), ours])
+broker.start()
+...
+broker.reload(revocation_lists=[idevid_ca.revocation_list([device]), ours])   # revoked
+broker.reload(revocation_lists=[idevid_ca.revocation_list(), ours])           # let in again
+```
+
+- **Every CA that issued a client's certificate needs a list,** though it has
+  revoked nobody. The broker refuses its clients otherwise, and says
+  `unknown_ca`. A root that issued only other CAs doesn't need one.
+- **Name everyone revoked each time.** The CA remembers nobody.
+- **A connection that is open stays open.** The list applies to the device's
+  next one: cut the connection, for example with `TcpProxy`.
+- **An expired list shuts out every client of its CA,** with the alert
+  `certificate_expired`. `revocation_list(valid_for=timedelta(hours=-1))`
+  makes one, to test what the devices do.
+- **With TLS 1.3 the device may see only a closed connection,** as it has
+  finished its handshake before the server checks the certificate. Check the
+  refusal on the server's side too.
+
+`HttpServer` and `MqttProxy` take an `ssl.SSLContext`, which checks a list
+from a file:
+
+```python
+(files / "revoked.pem").write_bytes(idevid_ca.revocation_list([device]))
+context.load_verify_locations(files / "revoked.pem")
+context.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
+```
