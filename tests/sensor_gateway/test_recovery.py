@@ -24,6 +24,9 @@ def test_t17_killed_while_publishing_loses_and_duplicates_nothing(gateway, cloud
     link.hold("to_server")
     write_readings(spool, range(1, 6))
     gateway.wait_for_log("batch_sent")
+    # Looked at before the kill: a gateway that deletes too early does it just
+    # after that log line, and the kill sometimes came first.
+    spool.expect_no_change(change="deleted", duration=0.5)
     gateway.kill()
     link.drop_connections()
     link.release()
