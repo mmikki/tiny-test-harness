@@ -651,6 +651,103 @@ replaced with `[removed: <label>]`, and the record's `removed` attribute lists
 the labels. Keys in binary DER form, and secrets in other encodings such as
 base64, are not recognised.
 
+#### Revoked certificates (TLS-11)
+
+Designed and built on 2026-12-24, for the lean-c-iot-client.
+
+**The need.** A server must refuse a certificate whose key is known to be
+stolen, although it hasn't expired. The CA says so in a signed list of
+revoked certificates, a CRL. The lean-c-iot-client wants to test that its
+device, once revoked, is refused by a real broker, waits its long delay, and
+connects again once the list lets it in.
+
+**What Mosquitto does,** measured with 2.0.21 and OpenSSL 3.5, with TLS 1.2
+and 1.3:
+
+| The lists that the broker has | A revoked device | Other devices |
+|---|---|---|
+| One from each CA that issued a client's certificate | Refused: `certificate_revoked` | Accepted |
+| None from the CA of some clients | | Those clients are refused, as `unknown_ca`. **The harness's own client too** |
+| One that has expired | Refused | **All of that CA's refused,** as `certificate_expired`, though no certificate has expired |
+| Two from the same CA, the second of them naming the device | **Accepted** | Accepted |
+| One signed with another key | Refused, as `unknown_ca` | All of that CA's refused, as `unknown_ca` |
+| One that revokes the intermediate CA | **Accepted:** only the device's own certificate is checked | Accepted |
+| A new one, read after SIGHUP | Refused from its next connection. **One that is open stays open** | Accepted |
+| A file that is missing or damaged at SIGHUP | **Accepted:** the broker logs an error and goes on without any list | Accepted |
+| An empty file at the start | The broker doesn't start | |
+
+The rows in bold would let a test pass, or fail, for the wrong reason. The
+design makes them hard to run into.
+
+**1. The CA makes a list,** in `pki`:
+
+```python
+crl = idevid_ca.revocation_list([device])       # Issued, or an x509.Certificate
+nobody = idevid_ca.revocation_list()            # a CA with nothing revoked needs one too
+late = idevid_ca.revocation_list(valid_for=timedelta(hours=-1))     # an expired list
+```
+
+- **The test names everyone revoked, each time.** The CA remembers nothing,
+  so the test shows the whole truth (D-8), and a certificate can be let in
+  again by leaving it out.
+- **A certificate from another CA** raises `ValueError`: its serial number
+  would mean nothing in this CA's list.
+- **Each list has a higher number** than the CA's last one, as RFC 5280 asks.
+
+**2. A CA made elsewhere** can make lists too:
+
+```python
+server_ca = CertificateAuthority.load(ca.cert_pem.bytes(), ca.private_key_pem.bytes())  # trustme's
+```
+
+It is needed at once: the harness's own MQTT client usually has a certificate
+from `trustme`, and the broker refuses it without a list from that CA.
+
+**3. The broker takes the lists:**
+
+```python
+broker = Mosquitto(journal, workdir, ..., revocation_lists=[idevid_ca.revocation_list(),
+                                                            server_ca.revocation_list()])
+broker.reload(revocation_lists=[idevid_ca.revocation_list([device]), server_ca.revocation_list()])
+```
+
+- **As with `acl`,** `reload()` can change the lists only if the broker was
+  created with some.
+- **Refused with `ValueError`:** no lists at all, two from the same CA, or
+  something that isn't a list.
+- **`reload()` fails with a `HarnessError`** if the broker's log says that it
+  couldn't read the lists. Otherwise the broker would let everyone in, and a
+  test that expects a device to be accepted would pass. Mosquitto says when
+  it starts to reload, not when it has finished, so the harness makes a
+  connection and waits until the broker logs it: by then any error is logged.
+- **Recorded:** `broker.started` and `broker.reload_requested` show each
+  list's CA, number, expiry and revoked serial numbers. The records of a
+  client's certificate have its serial number already.
+
+**4. The HTTP server and the MQTT proxy need nothing new.** They take a
+Python `ssl.SSLContext`, which checks a list that is loaded from a file, with
+`verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF`. Tried, and it refuses a revoked
+certificate. `docs/device-identity.md` has the recipe.
+
+**Not included:**
+- **Revoked intermediate CAs.** Mosquitto doesn't check them.
+- **OCSP,** where the server asks the CA about each certificate. Mosquitto
+  doesn't ask about its clients.
+- **EMQX,** which the lean-c-iot-client also tests against. It is said to
+  fetch lists over HTTP, from an address in each certificate, which isn't
+  checked yet. Then `CertificateAuthority` would need an option for the
+  address. A second step, if wanted.
+
+**A risk to know about.** With TLS 1.3 a client thinks the handshake is done
+before the server has checked its certificate. In the trials the client
+sometimes saw only a reset connection, not the alert. A test should
+therefore take the reason from the broker's side, and not require the alert
+at the device.
+
+**Tests:** `tests/test_revocation.py`, against a real Mosquitto. The rows of
+the table about a wrong key, a revoked intermediate CA and an empty file were
+tried by hand only: the harness makes no such lists.
+
 ### 5.5 Files
 
 A file channel watches one directory. Tests also use it to act as the
