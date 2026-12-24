@@ -16,6 +16,8 @@ minor release may change the public API. Every such change is listed under
 - **Security checks:** CI looks for keys, tokens and passwords in the files and
   in every commit, and the nightly looks the Python packages up in PyPI's list
   of known vulnerabilities, with the oldest h11 that the harness allows.
+- **The documents are tested:** their links, the files and tests they name,
+  and the first suite of `docs/using-in-your-project.md`.
 
 ### Fixed
 

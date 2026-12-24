@@ -33,7 +33,7 @@ jobs:
   bug-matrix:
     name: Every injected bug is caught as declared
     runs-on: ${{ inputs.bugs_on_arm64 && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    # About 25 minutes on GitHub's runners, which have fewer processors.
+    # About 12 minutes on GitHub's runners.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

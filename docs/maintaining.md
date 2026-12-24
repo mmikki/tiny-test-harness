@@ -18,7 +18,7 @@ SemVer only means something once it's clear what is covered:
 |---|---|---|
 | Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic`, `tls_hello`, `logs`, `contract`, `serial_log`, `device` and `tpm` | Names starting with `_` are private. |
 | Journal schema and record vocabulary | The schema version (4 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
-| pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL` and `TTH_LABEL` | |
+| pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL`, `TTH_LABEL` and `TTH_DUT` | |
 | Command-line tools | `python -m tiny_test_harness`, `python -m tiny_test_harness.check_log`, and the report commands' arguments | The reports are **experimental** until 1.0. Their arguments may still change in a minor release. |
 
 **Not covered:**
@@ -52,13 +52,13 @@ says how to write tests that get there without chasing numbers.
   the total or any module is below 90%. A module that can't reach the target
   for a reason in its design goes into the checker's `EXCEPTIONS` list, with
   that reason and its own floor. The list is empty.
-- **Where it stands:** 98.5% on 2026-12-06. The lowest module is
-  `mqtt_proxy.py`, at 94.7%.
+- **Where it stands:** 98.7% on 2026-12-24. The lowest modules are
+  `mqtt_proxy.py` and `serial_log.py`, at 96%.
 - **Why the gate stays at 90%:** a higher gate would push the next race or
   operating system failure towards a test that patches internals. Practice
   holds the line instead.
 
-**Left uncovered on purpose** (46 lines and 30 branches on 2026-12-06):
+**Left uncovered on purpose** (55 lines and 44 branches on 2026-12-24):
 - **Races at close time,** such as a socket closed or a request arriving
   while a server shuts down, and TLS write back-pressure in the MQTT proxy.
 - **Operating system failures,** such as a file deleted during a scan, or a
@@ -77,9 +77,9 @@ be green. The gates still to be built are planned in section 5.
 **Where they run:**
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and every
   push to `main`.
-- **The nightly workflow** (`nightly.yml`) runs the slow gates. On GitHub's
-  runners, which have fewer processors, the bug matrix takes about 25
-  minutes.
+- **The nightly workflow** (`nightly.yml`) runs the slow gates, and the
+  dependency check. On GitHub's runners the bug matrix, the slowest, takes
+  about 12 minutes.
 - **Locally,** `scripts/check.sh` runs any or all of them, under the same
   step names, in the same test container. `scripts/check.sh release` runs
   every gate, in about 15 minutes: the steps that don't depend on each
@@ -102,7 +102,7 @@ The bug matrix is now more than half of a release's time. It is kept
 whole: running only the tests declared to catch each bug would no longer
 show that no undeclared test fails, and fewer stability runs would see
 fewer flakes, so neither was adopted. For a release, the nightly workflow
-started on the release branch runs bugs and stability as two jobs at once,
+started on the release branch runs bugs and stability as jobs of their own,
 in about 13 minutes on GitHub's runners, and nobody's machine waits on it
 (section 4). The summary of `scripts/check.sh` gives each step's time, so
 a release's run shows where the time goes.
@@ -116,7 +116,7 @@ a release's run shows where the time goes.
 | Package | Build the sdist and wheel, install the wheel into a clean environment, and run a test that uses the plugin | CI: `scripts/check-package.sh` |
 | Bug matrix | Every injected bug is caught by the tests declared to catch it, no undeclared test fails, and no clean run fails | Nightly: `scripts/check.sh bugs`. The expectations are in `tests/sensor_gateway/bugs.toml`. |
 | Stability | The whole suite five times, in parallel, with no failure | Nightly: `scripts/check.sh stability` |
-| Documentation | Follow the README's quick start from a fresh clone (QUA-5: a first test within 15 minutes), and look at the reports from a run | By hand. The README's example is a test (`tests/test_readme_example.py`). |
+| Documentation | Follow the README's quick start from a fresh clone (QUA-5: a first test within 15 minutes), and look at the reports from a run | By hand. CI runs the README's example (`tests/test_readme_example.py`) and the first suite of `docs/using-in-your-project.md`, and checks the documents' links and the files and tests they name (`tests/test_documents.py`). |
 | Release notes | A changelog entry, with any breaking changes listed | By hand |
 | Platforms | Linux x86-64 and arm64 | CI: the gates above run on x86-64. On arm64, the harness tests on Python 3.13 and the sample applications with keys in a token run for each pull request, and the stability runs nightly. The bug matrix runs there on demand: `gh workflow run nightly.yml --ref BRANCH -f bugs_on_arm64=true`. |
 | Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for a later 0.x release |
@@ -235,7 +235,29 @@ their oldest versions in `pyproject.toml` aren't looked up.
 | **0.19.1** | Fixes: a broker and a software TPM keep their ports, a connection that reaches only itself is no server, and the sequence diagram shows a change of the broker's rules, and both ends of every arrow in a test without a device. Released 2026-12-24. |
 | **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2), and the security gate (built on 2026-12-24). Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
-| **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
+| **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done (the list below). |
+
+**To do before 0.20.0:**
+- Measure HTTP at QUA-1's rate too, not only MQTT (QUA-2).
+- Decide the oldest cryptography and pytest versions the harness allows. On
+  2026-12-24 the oldest ones, cryptography 44 and pytest 8, had known
+  vulnerabilities. The nightly checks only the oldest h11.
+- Decide the distribution: PyPI, and a published test container.
+
+**To do about the checks:**
+- Make the secrets job and the two arm64 jobs required for a merge, after a
+  week of passes (about 2026-12-31).
+- Close issue #48, on the nightly's stability, after the same week.
+
+**"Must" requirements that are only partly done,** on 2026-12-24
+([requirements.md](requirements.md) says what each has):
+- **CH-2:** a channel doesn't declare whether it sends, receives or both.
+- **CH-4:** no plug-ins for payload formats other than JSON.
+- **EXP-6:** a failure doesn't pick out the closest records that didn't match.
+- **REC-4:** a run doesn't store its configuration.
+- **QUA-3:** known delays are documented for serial logs only.
+- **CH-3 and LOG-6:** decide whether what is built is enough, or what is
+  missing.
 
 **Standing decisions** (2026-12-05):
 - **Platform:** Linux.
