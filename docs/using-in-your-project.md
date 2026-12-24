@@ -457,7 +457,8 @@ error: the bench failed, so the test proves nothing.
 ## 7. When a test fails
 
 The failure message names what was expected, the time limit, and the latest
-records. Each run is in `harness.db`, so you can look again without running
+records. If something came close, such as the right event with another value,
+the message shows it and what differs. Each run is in `harness.db`, so you can look again without running
 the test again:
 
 ```sh

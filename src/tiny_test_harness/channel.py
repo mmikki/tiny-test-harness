@@ -2,12 +2,96 @@
 
 from __future__ import annotations
 
+import difflib
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 
 from .journal import ExpectationFailed, Inconclusive, Journal, Record, format_timeline
 
 DEFAULT_TIMEOUT = 5.0
+
+# How a record differs from what was expected: each field that differs, with
+# the expected value and the record's own. Empty if the record matches, and
+# None if it is something else altogether.
+Differences = dict[str, tuple[Any, Any]]
+Compare = Callable[[Record], Differences | None]
+CLOSEST = 3  # how many records a failure shows as the closest
+
+
+class _Missing:
+    def __repr__(self) -> str:
+        return "no such field"
+
+
+MISSING = _Missing()
+
+
+def differences(wanted: Mapping[str, Any], have: Mapping[str, Any]) -> Differences:
+    """The wanted fields that `have` lacks, or has with another value."""
+    return {k: (want, have.get(k, MISSING)) for k, want in wanted.items() if have.get(k) != want}
+
+
+def similar(a: object, b: object) -> bool:
+    """Whether two names are so alike that one may be a mistake for the other."""
+    return difflib.SequenceMatcher(None, str(a), str(b)).ratio() >= 0.8
+
+
+def compare_line(containing: str) -> Compare:
+    """A text line is close if it has the text in other letters, big or small."""
+
+    def compare(r: Record) -> Differences | None:
+        line = r.attributes["line"] if r.type == "log.text" else ""
+        if containing in line:
+            return {} if r.type == "log.text" else None
+        return {"line": (containing, line)} if containing.lower() in line.lower() else None
+
+    return compare
+
+
+def closest(
+    journal: Journal, records: Iterable[Record], compare: Compare, *, after: int, began: float,
+    before: str, late: str | None = "it matches, but came too late",
+) -> str:  # fmt: skip
+    """The records that came closest to an expectation, as text for its
+    failure, or "" if none came close (EXP-6).
+
+    Those after `after` that differ in the fewest fields come first, and the
+    latest of those that differ alike stands for them all. A record that
+    matches, but isn't after `after`, is shown with `before`, which says why it
+    doesn't count. `began` is when the wait began.
+    """
+    near: dict[str, tuple[int, Record, list[str]]] = {}
+    earlier: Record | None = None
+    for r in records:
+        differing = compare(r) if r.kind != "result" else None
+        if differing is None:
+            continue
+        if r.seq <= after:
+            earlier = earlier if differing else r
+        elif differing or late:
+            # The journal removes secrets from records, not from what a test expects.
+            notes = [
+                f"{name}: expected {_short(journal._scrub_value(want, set()))}, got {_short(got)}"
+                for name, (want, got) in differing.items()
+            ] or [str(late)]
+            near[repr(notes)] = (len(differing), r, notes)
+    found = sorted(near.values(), key=lambda entry: (entry[0], -entry[1].seq))[:CLOSEST]
+    if earlier:
+        found.append((0, earlier, [before]))
+    if not found:
+        return ""
+    lines = []
+    for _, r, notes in found:
+        elapsed = r.mono_time - began
+        when = f"{abs(elapsed):.3f} s {'after' if elapsed >= 0 else 'before'} the wait began"
+        lines += [f"  #{r.seq} {r.type}, {when}", *(f"      {note}" for note in notes)]
+    return "\nClosest records:\n" + "\n".join(lines)
+
+
+def _short(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
 
 
 class Channel:
@@ -31,11 +115,14 @@ class Channel:
         what: str,
         match: Callable[[Record], bool],
         timeout: float,
+        compare: Compare | None = None,
     ) -> Record:
         """Wait for the next matching record on this channel.
 
-        The time limit starts at this call.
+        The time limit starts at this call. If it runs out, `compare` finds the
+        records that came closest.
         """
+        began = time.monotonic()
         record = self.journal.wait(
             lambda r: r.channel == self.name and r.kind != "result" and match(r),
             after=self._positions.get(position, self._start),
@@ -46,8 +133,9 @@ class Channel:
             timeline = format_timeline(self.journal.records()[-20:])
             missed, _ = self._missed(position, self._positions.get(position, self._start))
             note = f"\nIt may have been missed: {missed}" if missed else ""
+            near = self._closest(position, compare, began)
             raise ExpectationFailed(
-                f"{self.name}: no sign of {what} within {timeout:g} s{note}\nLatest records:\n{timeline}"
+                f"{self.name}: no sign of {what} within {timeout:g} s{note}{near}\nLatest records:\n{timeline}"
             )
         self._positions[position] = record.seq
         return record
@@ -57,13 +145,15 @@ class Channel:
         position: str,
         what: dict[str, Callable[[Record], bool]],
         timeout: float,
+        compare: Mapping[str, Compare],
     ) -> dict[str, Record]:
         """Wait until each matcher in `what` has matched a record, in any order.
 
         Each record satisfies at most one matcher. The position moves to the
         last record used, and the time limit applies to the whole wait.
         """
-        deadline = time.monotonic() + timeout
+        began = time.monotonic()
+        deadline = began + timeout
         after = self._positions.get(position, self._start)
         found: dict[str, Record] = {}
 
@@ -80,9 +170,14 @@ class Channel:
                 missing = [k for k in what if k not in found]
                 self._result(False, f"all of {missing}", None)
                 timeline = format_timeline(self.journal.records()[-20:])
+                near = "".join(
+                    text.replace("Closest records", f"Closest to {k}", 1)
+                    for k in missing
+                    if (text := self._closest(position, compare[k], began))
+                )
                 raise ExpectationFailed(
                     f"{self.name}: no sign of {', '.join(missing)} within {timeout:g} s "
-                    f"(found {len(found)} of {len(what)})\nLatest records:\n{timeline}"
+                    f"(found {len(found)} of {len(what)}){near}\nLatest records:\n{timeline}"
                 )
             key = unmatched(record)
             assert key is not None  # the wait matched only records that some matcher wants
@@ -124,6 +219,19 @@ class Channel:
         raise ExpectationFailed(
             f"{self.name}: expected {what} for {duration:g} s, but got #{record.seq} "
             f"{record.type}\nLatest records:\n{timeline}"
+        )
+
+    def _closest(self, position: str, compare: Compare | None, began: float) -> str:
+        """The records on this channel that came closest to what a wait expected."""
+        if compare is None:
+            return ""
+        return closest(
+            self.journal,
+            [r for r in self.journal.records(self._start) if r.channel == self.name],
+            compare,
+            after=self._positions.get(position, self._start),
+            began=began,
+            before="it matches, but an earlier wait returned it or went past it",
         )
 
     def _missed(self, position: str, after: int, before: int | None = None) -> tuple[str, Record | None]:

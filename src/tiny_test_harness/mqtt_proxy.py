@@ -60,7 +60,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, closest, differences
 from .http_server import describe_certificate
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .mqtt_codec import MAX_REMAINING_LENGTH, V311, Decoder, Packet, Session, encode, encode_varint
@@ -365,6 +365,7 @@ class Rule:
     def __init__(self, proxy: MqttProxy, type: str, sender: str | None, where: Any, count: int):
         self.proxy, self.type, self.sender, self.where = proxy, type, sender, where
         self.remaining = count
+        self.after = proxy.journal.last_seq
         self.caught: collections.deque[Intercepted] = collections.deque()
 
     def matches(self, packet: Packet, direction: str) -> bool:
@@ -379,11 +380,19 @@ class Rule:
     def wait(self, timeout: float = DEFAULT_TIMEOUT) -> Intercepted:
         """Return the next packet this rule caught, waiting if needed."""
         what = f"an intercepted {self.type}"
+        began = time.monotonic()
         with self.proxy._lock:
             if not self.proxy._lock.wait_for(lambda: self.caught, timeout):
                 self.proxy._result(False, what, None)
+                near = "" if callable(self.where) else closest(
+                    self.proxy.journal,
+                    [r for r in self.proxy.journal.records(self.proxy._start) if r.channel == self.proxy.name],
+                    _compare_packet(self.type, self.sender, self.where),
+                    after=self.after, began=began, before="it matches, but passed before intercept() was called",
+                    late=None,
+                )  # fmt: skip
                 raise ExpectationFailed(
-                    f"{self.proxy.name}: no {self.type} to intercept within {timeout:g} s\n"
+                    f"{self.proxy.name}: no {self.type} to intercept within {timeout:g} s{near}\n"
                     f"Latest records:\n{format_timeline(self.proxy.journal.records()[-20:])}"
                 )
             caught = self.caught.popleft()
@@ -485,7 +494,10 @@ class MqttProxy(Channel):
         """Return the next packet of this type, from "client" (the DUT) or
         "server" (the broker), whose fields match `where`."""
         what = f"MQTT {type}" + (f" from the {sender}" if sender else "")
-        record = self._next(f"packet:{type}:{sender}", what, lambda r: _is_packet(r, type, sender, where), timeout)
+        record = self._next(
+            f"packet:{type}:{sender}", what, lambda r: _is_packet(r, type, sender, where), timeout,
+            _compare_packet(type, sender, where),
+        )  # fmt: skip
         self._result(True, what, record)
         return MqttPacket(record)
 
@@ -908,6 +920,18 @@ class MqttProxy(Channel):
 def _pending(sock: socket.socket | None) -> bool:
     """Whether a TLS socket holds decrypted data that select() can't see."""
     return isinstance(sock, ssl.SSLSocket) and sock.pending() > 0
+
+
+def _compare_packet(type: str, sender: str | None, where: dict[str, Any] | None) -> Compare:
+    """Close: a packet of this type, from the other side or with other fields."""
+
+    def compare(r: Record) -> Differences | None:
+        if r.type != "mqtt.packet" or r.attributes["packet"] != type:
+            return None
+        differing = differences(where or {}, r.attributes["fields"])
+        return differing | (differences({"sender": sender}, r.attributes) if sender else {})
+
+    return compare
 
 
 def _is_packet(r: Record, type: str | None, sender: str | None, where: dict[str, Any] | None) -> bool:

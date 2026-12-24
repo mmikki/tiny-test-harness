@@ -31,7 +31,7 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 from paho.mqtt.subscribeoptions import SubscribeOptions
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, compare_line
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .tcp_proxy import reserve, send_at_once
 
@@ -277,6 +277,7 @@ class Mosquitto(Channel):
             what,
             lambda r: r.type == "log.text" and containing in r.attributes["line"],
             timeout,
+            compare_line(containing),
         )
         self._result(True, what, record)
         return record
@@ -493,7 +494,7 @@ class MqttClient(Channel):
         so a test can follow a device's status and its telemetry separately.
         """
         what = f"message on {topic}"
-        record = self._next(f"publish:{topic}", what, _on_topic(topic), timeout)
+        record = self._next(f"publish:{topic}", what, _on_topic(topic), timeout, _compare_topic(topic))
         # The latest message any wait has returned, for expect_no_publish().
         self._positions["publish"] = max(record.seq, self._positions.get("publish", self._start))
         self._result(True, what, record)
@@ -588,6 +589,23 @@ def _on_topic(topic_filter: str) -> Callable[[Record], bool]:
         and r.direction == "inbound"
         and paho.topic_matches_sub(topic_filter, r.attributes["topic"])
     )
+
+
+def _compare_topic(topic_filter: str) -> Compare:
+    """A topic is close to the filter if only one of its levels differs."""
+    wanted = topic_filter.split("/")
+
+    def compare(r: Record) -> Differences | None:
+        if r.type != "mqtt.publish" or r.direction != "inbound":
+            return None
+        topic = r.attributes["topic"]
+        if paho.topic_matches_sub(topic_filter, topic):
+            return {}
+        levels = topic.split("/")
+        differing = sum(want not in ("+", have) for want, have in zip(wanted, levels, strict=False))
+        return {"topic": (topic_filter, topic)} if len(levels) == len(wanted) and differing == 1 else None
+
+    return compare
 
 
 def _describe_revocation_lists(lists: Sequence[bytes]) -> list[dict[str, Any]]:

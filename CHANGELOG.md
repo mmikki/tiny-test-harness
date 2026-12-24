@@ -25,6 +25,11 @@ minor release may change the public API. Every such change is listed under
   9.0.3, as older ones have known vulnerabilities, and paho-mqtt 2.2, as the
   sample gateway's tests fail with 2.1. This applies to the `test` and
   `gateway` extras. Installing the harness itself doesn't ask for any of them.
+- **A failed wait shows what came closest.** Its message names up to three
+  records that nearly matched and each field that differs, such as
+  `status: expected 200, got 503`, and says when a record did match but an
+  earlier wait had returned it or gone past it. `expect_sequence()` does the
+  same for the step that is missing.
 
 ### Fixed
 
