@@ -13,6 +13,9 @@ minor release may change the public API. Every such change is listed under
 - **arm64 is tested too:** CI runs the harness's tests and the sample
   applications on Linux arm64, for each pull request and every night. Nothing
   in the harness had to change.
+- **Security checks:** CI looks for keys, tokens and passwords in the files and
+  in every commit, and the nightly looks the Python packages up in PyPI's list
+  of known vulnerabilities, with the oldest h11 that the harness allows.
 
 ### Fixed
 

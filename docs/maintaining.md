@@ -120,7 +120,7 @@ a release's run shows where the time goes.
 | Release notes | A changelog entry, with any breaking changes listed | By hand |
 | Platforms | Linux x86-64 and arm64 | CI: the gates above run on x86-64. On arm64, the harness tests on Python 3.13 and the sample applications with keys in a token run for each pull request, and the stability runs nightly. The bug matrix runs there on demand: `gh workflow run nightly.yml --ref BRANCH -f bugs_on_arm64=true`. |
 | Performance | QUA-1 and QUA-2: 500 messages of 1 KiB per second for 10 minutes, with no loss, and at most 10 ms added at p99 | Planned for a later 0.x release |
-| Security | `pip-audit` on the dependencies, and a secrets scan, besides the REC-9 tests in CI | Planned |
+| Security | No key, token or password in the files or in any commit (gitleaks); no known vulnerability in the Python packages (`pip-audit`); and the REC-9 tests, that secrets aren't recorded | Secrets and REC-9: CI. Dependencies: nightly, as a vulnerability can be published any day. |
 
 **On GitHub,** `main` is protected by a ruleset: a pull request, approved
 by the owner after its last push, with the CI checks passing; squash merges
@@ -169,6 +169,16 @@ takes effect once merged.
 Dependabot keeps the workflows' actions up to date
 (`.github/dependabot.yml`), and alerts on vulnerable dependencies. Secret
 scanning with push protection, and private vulnerability reporting, are on.
+GitHub's scanning looks for the tokens of known services. The `secrets` step
+also finds private keys, and it runs locally, before anything is pushed.
+
+**When the nightly's `dependencies` job fails,** a vulnerability was published
+for a package that the tests or the harness use. If it affects h11, the one
+package that installing the harness brings along, raise the oldest version in
+`pyproject.toml` and make a release. For the others, a rebuilt test container
+gets the fixed version, once there is one. Some of the harness's modules also
+use packages that a project installs itself, such as pytest and cryptography:
+their oldest versions in `pyproject.toml` aren't looked up.
 
 ## 4. Making a release
 
@@ -223,7 +233,7 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.18.0** | Inconclusive results (RUN-4): a test can say that its evidence doesn't settle the question, and a check that nothing was logged does so over a gap in the log (LOG-7). Also a fix for proxies that connected to themselves. Released 2026-12-23. |
 | **0.19.0** | Revoked certificates (TLS-11): a test's CA makes the list of the certificates it has revoked, and the broker refuses the devices on it, for the lean-c-iot-client's test of a revoked device. Released 2026-12-24. |
 | **0.19.1** | Fixes: a broker and a software TPM keep their ports, a connection that reaches only itself is no server, and the sequence diagram shows a change of the broker's rules, and both ends of every arrow in a test without a device. Released 2026-12-24. |
-| **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
+| **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2), and the security gate (built on 2026-12-24). Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
 

@@ -1,0 +1,16 @@
+# What scripts/scan-secrets.sh looks for: gitleaks's own rules, apart from the
+# values below, which aren't secrets. List the exact value, never a whole file
+# or rule, and say why it isn't one.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "A made-up key, for the test that private keys aren't recorded (REC-9)"
+regexTarget = "match"
+regexes = ['''^-----BEGIN EC PRIVATE KEY-----\\nMHcCAQEEIAbc\\ndef==\\n-----END EC PRIVATE KEY-----''']
+
+[[allowlists]]
+description = "The name of a key exchange, in a report's text"
+regexTarget = "secret"
+regexes = ['''^X25519MLKEM768$''']

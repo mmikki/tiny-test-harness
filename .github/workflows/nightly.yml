@@ -1,6 +1,8 @@
 # The slow release gates (docs/maintaining.md, section 3): the bug matrix
-# and the stability runs, these on arm64 too. Nightly on the default branch,
-# and on demand, when the bug matrix can run on arm64 instead:
+# and the stability runs, these on arm64 too. Also the dependencies' known
+# vulnerabilities: a new one can be published any day, without a change here.
+# Nightly on the default branch, and on demand, when the bug matrix can run on
+# arm64 instead:
 # gh workflow run nightly.yml --ref BRANCH -f bugs_on_arm64=true
 name: Nightly
 
@@ -18,6 +20,16 @@ permissions:
   contents: read
 
 jobs:
+  dependencies:
+    name: No known vulnerability in the dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/check.sh dependencies
+        env:
+          VERBOSE: "1"
+
   bug-matrix:
     name: Every injected bug is caught as declared
     runs-on: ${{ inputs.bugs_on_arm64 && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
