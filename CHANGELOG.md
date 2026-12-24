@@ -26,6 +26,11 @@ minor release may change the public API. Every such change is listed under
   `wait_for_http_request()` looked through all the earlier requests for
   unanswered ones, so an answer came later and later: on a laptop, by about
   2 ms after 16,000 requests. It now looks only at those still unanswered.
+- **The harness closes the files it opens.** It left the output pipes of a
+  program and of Mosquitto open after they had ended, and `python -m
+  tiny_test_harness` and the sequence diagram left the journal open. Python
+  closed them later, with a `ResourceWarning`, which fails a project's tests
+  if it treats warnings as errors.
 - **The reports count a run without a label as a clean one.** They took the
   journal's file name, `harness` by default, for the name of an injected bug.
   So for a project that injects none, the stability report said that a bug was

@@ -303,11 +303,12 @@ class Mosquitto(Channel):
 
     def _read(self, stream: IO[bytes]) -> None:
         try:
-            for line in stream:
-                self.journal.append(
-                    "message", "log.text", channel=self.name, direction="inbound",
-                    attributes={"line": line.decode(errors="replace").rstrip()},
-                )  # fmt: skip
+            with stream:
+                for line in stream:
+                    self.journal.append(
+                        "message", "log.text", channel=self.name, direction="inbound",
+                        attributes={"line": line.decode(errors="replace").rstrip()},
+                    )  # fmt: skip
         except Exception as error:
             self.journal.fail(error)
 

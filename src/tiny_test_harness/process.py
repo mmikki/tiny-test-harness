@@ -290,18 +290,20 @@ class DutProcess(LogChannel):
 
     def _read_log(self, stream: IO[bytes]) -> None:
         try:
-            for line in stream:
-                self._record_line(line.rstrip(b"\r\n"))
+            with stream:
+                for line in stream:
+                    self._record_line(line.rstrip(b"\r\n"))
         except Exception as error:
             self.journal.fail(error)
 
     def _read_stdout(self, stream: IO[bytes]) -> None:
         try:
-            for line in stream:
-                self.journal.append(
-                    "message", "dut.stdout", channel=self.name,
-                    direction="inbound", body=line.rstrip(b"\r\n"),
-                )  # fmt: skip
+            with stream:
+                for line in stream:
+                    self.journal.append(
+                        "message", "dut.stdout", channel=self.name,
+                        direction="inbound", body=line.rstrip(b"\r\n"),
+                    )  # fmt: skip
         except Exception as error:
             self.journal.fail(error)
 

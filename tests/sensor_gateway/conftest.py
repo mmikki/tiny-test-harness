@@ -30,6 +30,7 @@ import shutil
 import sqlite3
 import ssl
 import sys
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -179,7 +180,7 @@ def no_private_keys_recorded(journal, tmp_path):
             for match in re.finditer(rb"-----BEGIN [A-Z ]*PRIVATE KEY-----(.*?)-----END",
                                      path.read_bytes(), re.DOTALL):  # fmt: skip
                 keys.append(b"".join(match.group(1).split()))
-    with sqlite3.connect(journal.path) as db:
+    with closing(sqlite3.connect(journal.path)) as db:
         rows = db.execute(
             "SELECT seq, body, attributes FROM records WHERE run_id = ? AND test_id = ?",
             (journal.run_id, journal.test_id),

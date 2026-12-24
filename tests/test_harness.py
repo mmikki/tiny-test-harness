@@ -8,6 +8,7 @@ import ssl
 import struct
 import threading
 import time
+from contextlib import closing
 from xml.etree import ElementTree
 
 import pytest
@@ -228,7 +229,7 @@ def test_run_metadata_is_stored_and_merged(db_path):
     journal.set_metadata(label="no bug", dut_version="1.0.0")
     journal.set_metadata(dut_version="1.0.1", note="uses s3cret")
     journal.close()
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db:
         stored = json.loads(db.execute("SELECT metadata FROM runs").fetchone()[0])
     assert stored == {"label": "no bug", "dut_version": "1.0.1", "note": "uses [removed: token]"}
 
@@ -247,7 +248,7 @@ def test_records_name_the_dut_while_one_is_set(db_path):
     journal.close()
 
     assert (before.dut_id, during.dut_id, own.dut_id, after.dut_id) == (None, "SN-0001", "SN-0002", None)
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db:
         assert db.execute("SELECT type, dut_id FROM records ORDER BY seq").fetchall() == [
             ("broker.started", None), ("mqtt.publish", "SN-0001"), ("other.note", "SN-0002"), ("broker.stopped", None),
         ]  # fmt: skip
@@ -383,7 +384,7 @@ def test_an_inconclusive_test_does_not_pass_and_is_shown_apart_from_failures(pyt
         ]
     )
 
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db:
         rows = db.execute("SELECT test_id, outcome, message FROM tests").fetchall()
     stored = {test_id.split("::")[1]: (outcome, message) for test_id, outcome, message in rows}
     assert {name: outcome for name, (outcome, _) in stored.items()} == {
@@ -455,7 +456,7 @@ KEY = b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIAbc\ndef==\n-----END EC PRIVATE
 
 
 def stored(db_path):
-    with sqlite3.connect(db_path) as db:
+    with closing(sqlite3.connect(db_path)) as db:
         return db.execute("SELECT body, attributes FROM records").fetchall()
 
 
