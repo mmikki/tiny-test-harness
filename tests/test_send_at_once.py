@@ -9,10 +9,10 @@ import socket
 import ssl
 
 from tiny_test_harness import HttpServer, TcpProxy
-from tiny_test_harness.mqtt import MqttClient
+from tiny_test_harness.mqtt import Mosquitto, MqttClient
 from tiny_test_harness.mqtt_proxy import MqttProxy
 
-from .test_mqtt import broker, client_context  # noqa: F401  broker is a fixture
+from .test_mqtt import broker_files, client_context
 from .test_mqtt_proxy import server_context
 
 
@@ -43,16 +43,18 @@ def test_the_http_server_with_and_without_tls(journal, ca):
                 assert at_once(server._peers[0].sock)
 
 
-def test_the_mqtt_client_proxy_and_broker(broker, ca):  # noqa: F811
-    assert "set_tcp_nodelay true" in broker.config_file.read_text().splitlines()
-    with (
-        MqttProxy(broker.journal, "localhost", broker.port, server_context=server_context(ca),
-                  upstream_context=client_context(ca, "device")) as proxy,
-        MqttClient(broker.journal, "localhost", proxy.port, ssl_context=client_context(ca, "device")) as client,
-    ):  # fmt: skip
-        assert at_once(client._client.socket())
-        (link,) = proxy._links.values()
-        assert at_once(link.client) and at_once(link.server)
+def test_the_mqtt_client_proxy_and_broker(journal, ca, tmp_path):
+    with Mosquitto(journal, tmp_path / "broker", **broker_files(ca, tmp_path / "broker")) as broker:
+        broker.start()
+        assert "set_tcp_nodelay true" in broker.config_file.read_text().splitlines()
+        with (
+            MqttProxy(journal, "localhost", broker.port, server_context=server_context(ca),
+                      upstream_context=client_context(ca, "device")) as proxy,
+            MqttClient(journal, "localhost", proxy.port, ssl_context=client_context(ca, "device")) as client,
+        ):  # fmt: skip
+            assert at_once(client._client.socket())
+            (link,) = proxy._links.values()
+            assert at_once(link.client) and at_once(link.server)
 
 
 def _server_context(ca) -> ssl.SSLContext:
