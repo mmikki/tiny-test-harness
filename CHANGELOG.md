@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-24
+
+Fixes for two rare port problems, and clearer sequence diagrams.
+
 ### Changed
 
 - **The sequence diagram shows a change of the broker's rules**, made with
@@ -558,7 +562,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.1...v0.17.0

@@ -222,6 +222,7 @@ scanning with push protection, and private vulnerability reporting, are on.
 | **0.17.0** | Log contracts (LOG-4, LOG-5): a TOML file says which events a device logs, and every event is checked against it, in a test or in a saved log. Also how to test a device against bad server certificates (TLS-3). Released 2026-12-23. |
 | **0.18.0** | Inconclusive results (RUN-4): a test can say that its evidence doesn't settle the question, and a check that nothing was logged does so over a gap in the log (LOG-7). Also a fix for proxies that connected to themselves. Released 2026-12-23. |
 | **0.19.0** | Revoked certificates (TLS-11): a test's CA makes the list of the certificates it has revoked, and the broker refuses the devices on it, for the lean-c-iot-client's test of a revoked device. Released 2026-12-24. |
+| **0.19.1** | Fixes: a broker and a software TPM keep their ports, a connection that reaches only itself is no server, and the sequence diagram shows a change of the broker's rules, and both ends of every arrow in a test without a device. Released 2026-12-24. |
 | **0.20.0 and later 0.x** | arm64, performance measurements (QUA-1, QUA-2), and the security gate. Distribution is decided here: PyPI, and a published test container. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
