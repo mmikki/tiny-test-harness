@@ -15,12 +15,16 @@ minor release may change the public API. Every such change is listed under
   in the harness had to change.
 - **Security checks:** CI looks for keys, tokens and passwords in the files and
   in every commit, and the nightly looks the Python packages up in PyPI's list
-  of known vulnerabilities, with the oldest h11 that the harness allows.
+  of known vulnerabilities, in the newest versions and the oldest allowed.
 - **The documents are tested:** their links, the files and tests they name,
   and the first suite of `docs/using-in-your-project.md`.
 
 ### Changed
 
+- **The optional packages' oldest versions** are cryptography 50 and pytest
+  9.0.3, as older ones have known vulnerabilities, and paho-mqtt 2.2, as the
+  sample gateway's tests fail with 2.1. This applies to the `test` and
+  `gateway` extras. Installing the harness itself doesn't ask for any of them.
 - **A failed wait shows what came closest.** Its message names up to three
   records that nearly matched and each field that differs, such as
   `status: expected 200, got 503`, and says when a record did match but an
