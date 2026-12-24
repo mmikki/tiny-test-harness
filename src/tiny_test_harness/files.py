@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, differences, similar
 from .journal import ExpectationFailed, Journal, Record
 
 CHANGES = ("created", "modified", "deleted")
@@ -142,6 +142,7 @@ class Directory(Channel):
             "change",
             {f"file {n} {change}": _changed(n, change) for n in names},
             timeout,
+            {f"file {n} {change}": _compare_change(n, change) for n in names},
         )
         changes = [FileChange(found[f"file {n} {change}"]) for n in names]
         for c in changes:
@@ -169,6 +170,7 @@ class Directory(Channel):
             what,
             lambda r: r.type in types and name in (None, r.attributes["name"]),
             timeout,
+            _compare_change(name, change),
         )
         self._result(True, what, record)
         return FileChange(record)
@@ -313,6 +315,21 @@ class Directory(Channel):
             attributes=attributes,
             body=content,
         )
+
+
+def _compare_change(name: str | None, change: str | None) -> Compare:
+    """Close: another change to the file, or this change to one named much like it."""
+    wanted = {k: v for k, v in (("name", name), ("change", change)) if v is not None}
+
+    def compare(r: Record) -> Differences | None:
+        observed = r.type.removeprefix("file.")
+        if observed not in CHANGES:
+            return None
+        differing = differences(wanted, {"name": r.attributes["name"], "change": observed})
+        other_file = "name" in differing and ("change" in differing or not similar(name, r.attributes["name"]))
+        return None if other_file else differing
+
+    return compare
 
 
 def _changed(name: str, change: str) -> Callable[[Record], bool]:

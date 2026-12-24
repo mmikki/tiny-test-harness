@@ -172,6 +172,12 @@ channel's position for that kind of wait, then moves the position to it.
   `wait_for_handshake_failure()`. If a test had to catch a failed wait instead,
   the journal would show a failed expectation in a test that passed.
 - Each wait records its result, linked to the record it returned.
+- A wait that runs out shows up to three records that came closest, and each
+  field that differs, with both values (EXP-6). Close means nearly right: the
+  same event with another value, a name or topic that is almost the same,
+  another change to the same file. It also points out a record that matches but
+  that an earlier wait returned or went past. If nothing came close, it says
+  nothing about it.
 
 ```python
 spool.write("001.json", SAMPLE)       # recorded once the file is in place

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import selectors
-from .channel import DEFAULT_TIMEOUT
+from .channel import DEFAULT_TIMEOUT, Differences, closest
 from .journal import ExpectationFailed, Journal, Record, format_timeline
 
 
@@ -76,6 +76,10 @@ def expect_sequence(
         def wanted(r: Record, selector: dict[str, Any] = s.selector) -> bool:
             return r.kind != "result" and selectors.matches(r, selector)
 
+        def compared(r: Record, selector: dict[str, Any] = s.selector) -> Differences | None:
+            return selectors._compare(r, selector)
+
+        began = time.monotonic()
         record = journal.wait(
             wanted,
             after=after,
@@ -90,10 +94,15 @@ def expect_sequence(
             else:
                 problem = (f"came {record.mono_time - previous:.3f} s after "
                            f"{_after(found, steps)}, but the limit is {limit_text} (#{record.seq})")  # fmt: skip
+            near = "" if record else closest(
+                journal, journal.records(origin.seq if origin else 0),
+                compared,
+                after=after, began=began, before=f"it matches, but came before {_after(found, steps)}",
+            )  # fmt: skip
             _record(journal, False, name, index, steps, problem, record, previous, s)
             raise ExpectationFailed(
                 f"{name}: step {index} of {len(steps)}, {s.label!r}, {problem}\n"
-                f"{_progress(found, steps, start_time)}\n"
+                f"{_progress(found, steps, start_time)}{near}\n"
                 f"Latest records:\n{format_timeline(journal.records()[-20:])}"
             )
         _record(journal, True, name, index, steps, None, record, previous, s)
