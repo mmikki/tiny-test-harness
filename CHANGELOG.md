@@ -8,6 +8,10 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-24
+
+A test can revoke a device's certificate.
+
 ### Added
 
 - **Revoked certificates** (TLS-11). `CertificateAuthority.revocation_list()`
@@ -528,7 +532,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.16.0...v0.16.1
