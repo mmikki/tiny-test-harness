@@ -180,7 +180,8 @@ def test_a_wait_does_not_look_through_the_answered_requests(plain, monkeypatch):
             plain.wait_for_http_request().respond(204)
         client.getresponse().read()
         # The one that is still unanswered is named each time, and only that one.
-        (warning,) = caught
+        # Python's own warnings about what earlier tests left open can come at any time.
+        (warning,) = [w for w in caught if w.category is UnansweredRequestWarning]
         assert f"while #{unanswered.record.seq} GET /unanswered is unanswered" in str(warning.message)
     assert len(looks) <= 2 * 50
     client.close()
