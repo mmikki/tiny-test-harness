@@ -458,8 +458,8 @@ error: the bench failed, so the test proves nothing.
 
 The failure message names what was expected, the time limit, and the latest
 records. If something came close, such as the right event with another value,
-the message shows it and what differs. Each run is in `harness.db`, so you can look again without running
-the test again:
+the message shows it and what differs. Each run is in `harness.db`, so you can
+look again without running the test again:
 
 ```sh
 podman run --rm -v "$PWD:/work:Z" my-device-tests python -m tiny_test_harness
@@ -469,6 +469,10 @@ podman run --rm -v "$PWD:/work:Z" my-device-tests \
 
 The second command draws the test as a sequence diagram (open `ping.html`
 in a browser). `docs/sequence-diagrams.md` explains how to read it.
+
+**If a time limit is tight,** note that a record's time is when the harness saw
+the data, a little after the device sent it: usually less than 2 ms, but about
+10 ms for files. `docs/architecture.md`, section 3, has a table for each channel.
 
 **When the evidence doesn't settle it**, a test can say so instead of passing
 or failing:

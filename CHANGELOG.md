@@ -18,6 +18,8 @@ minor release may change the public API. Every such change is listed under
   of known vulnerabilities, with the oldest h11 that the harness allows.
 - **The documents are tested:** their links, the files and tests they name,
   and the first suite of `docs/using-in-your-project.md`.
+- **How late a record's time can be** is documented for every channel, with
+  measured delays: `docs/architecture.md`, section 3.
 
 ### Changed
 
