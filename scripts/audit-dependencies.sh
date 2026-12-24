@@ -3,8 +3,8 @@
 # vulnerabilities, with pip-audit (docs/maintaining.md, section 3):
 #
 #   - the versions in the test container, the newest that pip chose;
-#   - the oldest versions of what the package itself requires, as pyproject.toml
-#     allows a project to have them.
+#   - the oldest versions that pyproject.toml allows, of what the package itself
+#     requires and of its optional packages.
 #
 # It runs in the test container and sends the packages' names and versions to
 # PyPI. The test container's Debian packages aren't looked up.
@@ -19,7 +19,8 @@ podman run --rm --init --volume "$PWD:/work:ro,Z" "$image" sh -euc '
     /tmp/audit/bin/pip install --quiet pip-audit==2.10.1
     python - >/tmp/oldest.txt <<END
 import re, tomllib
-for requirement in tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]:
+project = tomllib.load(open("pyproject.toml", "rb"))["project"]
+for requirement in sorted({*project["dependencies"], *sum(project["optional-dependencies"].values(), [])}):
     name, oldest = re.fullmatch(r"([\w.-]+)>=([\w.]+)", requirement).groups()
     print(f"{name}=={oldest}")
 END
