@@ -4,7 +4,6 @@ and the pytest plugin's `needs` marker and `dut` fixture."""
 
 from __future__ import annotations
 
-import socket
 import sys
 import textwrap
 import time
@@ -23,6 +22,7 @@ from tiny_test_harness import (
     read_dut_config,
 )
 from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities, load_decoder
+from tiny_test_harness.tcp_proxy import reserve
 
 PY = sys.executable
 
@@ -295,17 +295,17 @@ def test_an_adapter_without_a_journal_is_refused():
         Dut(Bare())  # type: ignore[arg-type]
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+@pytest.fixture
+def port():
+    """A port for a simulated board's UART, kept for it until the test ends."""
+    with reserve() as reserved:
+        yield reserved.getsockname()[1]
 
 
-def test_a_simulated_board_logs_on_its_serial_port(journal, start, tmp_path):
+def test_a_simulated_board_logs_on_its_serial_port(journal, start, tmp_path, port):
     """The same test steps as on a board, with a process that serves its UART
     on a TCP port, as QEMU does."""
     (tmp_path / "uart_dut.py").write_text(UART_DUT)
-    port = free_port()
     path = write_config(
         tmp_path,
         f"""
@@ -330,7 +330,7 @@ def test_a_simulated_board_logs_on_its_serial_port(journal, start, tmp_path):
     assert "serial.opened" in types(journal, "uart", start)
 
 
-def test_a_simulated_board_whose_port_never_appears(journal, tmp_path):
+def test_a_simulated_board_whose_port_never_appears(journal, tmp_path, port):
     path = write_config(
         tmp_path,
         f"""
@@ -340,7 +340,7 @@ def test_a_simulated_board_whose_port_never_appears(journal, tmp_path):
         open_timeout = 0.3
 
         [dut.serial]
-        port = "socket://127.0.0.1:{free_port()}"
+        port = "socket://127.0.0.1:{port}"
         """,
     )
     with load_dut(journal, read_dut_config(path)) as dut, pytest.raises(HarnessError, match="could not open"):
@@ -397,13 +397,12 @@ connection.recv(1)
 """
 
 
-def test_a_decoder_named_in_the_table_reads_a_boards_serial_log(journal, tmp_path):
+def test_a_decoder_named_in_the_table_reads_a_boards_serial_log(journal, tmp_path, port):
     """A board's compact log, decoded on its serial port: the decoder's file
     is read from the table's folder."""
     (tmp_path / "tools").mkdir()
     (tmp_path / "tools" / "log.py").write_text(COMPACT)
     (tmp_path / "uart_dut.py").write_text(COMPACT_UART)
-    port = free_port()
     path = write_config(
         tmp_path,
         f"""

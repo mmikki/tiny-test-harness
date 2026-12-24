@@ -8,6 +8,21 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- **A broker keeps its port** (#48). `Mosquitto` chose a free port and let it
+  go until the broker started, and again during a restart, so another program
+  on the machine could take it, and the broker failed with "Address already in
+  use". The port is now kept until `close()`. `TpmToken` keeps its TPM's two
+  ports the same way. A test that itself listens on a stopped broker's port
+  needs `SO_REUSEADDR`, which `socket.create_server()` sets.
+- **A connection that reaches only itself** no longer counts as the server.
+  When nothing listens on a local port, Linux can choose that same port for the
+  client's end, and connects the two. `SerialLog` then took a simulated board
+  that wasn't listening yet for a running one, and `TcpProxy` and `MqttProxy` an
+  upstream that was down for one that was up. Rare, and only for a port
+  in the system's range for clients, 32768 to 60999 by default.
+
 ## [0.19.0] - 2026-12-24
 
 A test can revoke a device's certificate.

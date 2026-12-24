@@ -49,6 +49,7 @@ from typing import Any
 from .channel import Channel
 from .journal import HarnessError, Journal, Record
 from .pkcs11 import HELPER_TIMEOUT, SoftToken
+from .tcp_proxy import reserve
 
 TPM2_PKCS11_MODULES = (
     "/usr/lib/x86_64-linux-gnu/pkcs11/libtpm2_pkcs11.so",
@@ -68,21 +69,15 @@ def find_tpm2_pkcs11() -> str:
     raise HarnessError("tpm2-pkcs11 is not installed (libtpm2_pkcs11.so not found)")
 
 
-def _free_port_pair() -> int:
-    """A TCP port whose next port is free too: swtpm takes its control
-    channel on port + 1."""
+def _reserve_port_pair() -> tuple[socket.socket, socket.socket]:
+    """Two TCP ports in a row, kept for swtpm (tcp_proxy.reserve): it takes
+    its control channel on port + 1."""
     for _ in range(100):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            port = probe.getsockname()[1]
-        if port >= 65535:  # pragma: no cover - the system rarely chooses the last port
-            continue
-        with socket.socket() as other:
-            try:
-                other.bind(("127.0.0.1", port + 1))
-            except OSError:  # pragma: no cover - the next port is rarely taken
-                continue
-        return port
+        first = reserve()
+        try:
+            return first, reserve(first.getsockname()[1] + 1)
+        except (OSError, OverflowError):  # pragma: no cover - the next port is rarely taken, or past the last
+            first.close()
     raise HarnessError("no free pair of TCP ports for swtpm")  # pragma: no cover
 
 
@@ -104,6 +99,7 @@ class TpmToken(SoftToken):
         self.module = module or find_tpm2_pkcs11()
         self.label = label
         self._processes: list[subprocess.Popen[bytes]] = []
+        self._ports: tuple[socket.socket, ...] = ()
         state, self.store = self.workdir / "tpm-state", self.workdir / "store"
         state.mkdir(parents=True, exist_ok=True)
         self.store.mkdir(exist_ok=True)
@@ -111,7 +107,8 @@ class TpmToken(SoftToken):
         self.tcti = ""
         so_pin = self._make_pins()
         try:
-            port = _free_port_pair()
+            self._ports = _reserve_port_pair()
+            port = self._ports[0].getsockname()[1]
             self._spawn(
                 ["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}",
                  "--server", f"type=tcp,port={port},bindaddr=127.0.0.1",
@@ -205,6 +202,9 @@ class TpmToken(SoftToken):
                     process.kill()
                     process.wait()
         self._processes.clear()
+        for reserved in self._ports:
+            reserved.close()
+        self._ports = ()
 
     def _spawn(self, command: list[str], env: dict[str, str] | None = None) -> None:
         """Start a helper. Its output goes to a log file in `workdir`."""

@@ -13,6 +13,7 @@ import time
 import pytest
 
 from tiny_test_harness import Dut, DutProcess, ExpectationFailed, HarnessError, Inconclusive, SerialLog
+from tiny_test_harness.tcp_proxy import reserve
 
 
 def event(name: str, **fields: object) -> bytes:
@@ -150,6 +151,31 @@ def test_a_decoder_reads_a_log_that_isnt_json(journal, pty):
         os.write(master, b"E conn.state 3\nboot banner\n")
         assert log.wait_for_log("conn.state")["values"] == [3]
         assert log.wait_for_line("banner").attributes["line"] == "boot banner"
+
+
+def test_a_port_connected_to_itself_is_not_the_board(journal, monkeypatch):
+    """While a simulated board isn't listening yet, the system may choose its
+    port for the harness's own end, and TCP connects the two. That is no
+    board, and the board can have its port at once."""
+    with reserve() as reserved:
+        address = reserved.getsockname()
+    create_connection = socket.create_connection
+    monkeypatch.setattr(
+        socket, "create_connection", lambda to, **options: create_connection(to, source_address=address, **options)
+    )
+    log = SerialLog(journal, f"socket://127.0.0.1:{address[1]}", name="qemu")
+    with pytest.raises(HarnessError, match="reached only itself"):
+        log.open()
+    monkeypatch.undo()
+    with socket.socket() as board:
+        board.bind(address)  # without SO_REUSEADDR: nothing is left of the connection
+        board.listen()
+        with log:
+            connection, _ = board.accept()
+            with connection:
+                connection.sendall(event("boot"))
+                log.wait_for_log("boot")
+                log.close()
 
 
 def test_a_port_that_goes_away_is_opened_again(journal, uart):

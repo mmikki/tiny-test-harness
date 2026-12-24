@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from tiny_test_harness import HarnessError, tpm
+from tiny_test_harness.tcp_proxy import reserve
 from tiny_test_harness.tpm import TpmToken
 
 
@@ -22,7 +23,10 @@ def test_a_token_runs_its_own_tpm_and_stops_it(journal, tmp_path):
         assert set(token.env) == {"TPM2_PKCS11_STORE", "TPM2_PKCS11_TCTI", "TPM2TOOLS_TCTI", "DBUS_SESSION_BUS_ADDRESS"}
         # tpm2-tools reach the TPM through the token's resource manager.
         subprocess.run(["tpm2_getrandom", "8"], env=token.env, check=True, capture_output=True)
+        ports = [reserved.getsockname()[1] for reserved in token._ports]
+        assert ports == [ports[0], ports[0] + 1]
     assert all(p.poll() is not None for p in processes)
+    assert token._ports == ()  # its ports are free again
     [created] = [r for r in journal.records(start) if r.type == "token.created"]
     assert created.attributes == {"label": "device", "module": "libtpm2_pkcs11.so", "tpm": "swtpm"}
     token.close()  # a second close does nothing
@@ -51,7 +55,7 @@ def test_a_tpm_that_cannot_start_is_a_harness_error_and_leaves_nothing_running(j
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
-        monkeypatch.setattr(tpm, "_free_port_pair", lambda: taken.getsockname()[1])
+        monkeypatch.setattr(tpm, "_reserve_port_pair", lambda: (taken, reserve()))
         started: list[subprocess.Popen] = []
         spawn = TpmToken._spawn
 
