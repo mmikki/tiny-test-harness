@@ -2,7 +2,7 @@
 
     python -m tiny_test_harness.reports.stability JOURNALS... -o stability.html
 
-Runs are grouped by label (see _dataset.py). Failures are grouped by their
+Runs are grouped by label, the bug injected into the device (see _dataset.py). Failures are grouped by their
 message's first line, with numbers and hex strings replaced, so the same
 failure in different runs falls into one group.
 """
@@ -30,6 +30,12 @@ def signature(message: str | None) -> str:
     line = re.sub(r"\b(0x)?[0-9a-f]{8,}\b", "<hex>", line)
     line = re.sub(r"\d+(\.\d+)?", "<n>", line)
     return line[:220]
+
+
+def label_source(runs: list[_dataset.Run]) -> str:
+    if not any(r.metadata for r in runs):
+        return "file name"
+    return "metadata" if any(r.metadata.get("label") or r.metadata.get("bugs") for r in runs) else "none given"
 
 
 def grid(runs: list[_dataset.Run], tests: list[str]) -> str:
@@ -152,7 +158,7 @@ def render(runs: list[_dataset.Run]) -> str:
             return escape(", ".join(found)) if found else "–"
 
         run_rows.append([escape(label), str(len(label_runs)), values("dut_version"), values("commit"),
-                         values("host"), "metadata" if any(r.metadata for r in label_runs) else "file name"])  # fmt: skip
+                         values("host"), label_source(label_runs)])  # fmt: skip
 
     flaky_tests = len({t.test_id for t in clean_failed})
     tiles = (
@@ -161,9 +167,13 @@ def render(runs: list[_dataset.Run]) -> str:
         f'<span class="sub">{len(clean_results)} test results without injected bugs</span></div>'
         f'<div class="tile"><span class="label">Not passed in clean runs</span><span class="value">{len(clean_failed)}</span>'
         f'<span class="sub">{flaky_tests} flaky tests</span></div>'
-        f'<div class="tile"><span class="label">Injected bugs caught</span><span class="value">{caught} of {len(bug_labels)}</span>'
-        f'<span class="sub">{len(runs) - len(clean)} runs with a bug</span></div>'
-        "</div>"
+        + (
+            f'<div class="tile"><span class="label">Injected bugs caught</span><span class="value">{caught} of {len(bug_labels)}</span>'
+            f'<span class="sub">{len(runs) - len(clean)} runs with a bug</span></div>'
+            if bug_labels
+            else ""
+        )
+        + "</div>"
     )
     legend = (
         '<div class="legend"><span><i style="background:var(--cell)"></i>passed</span>'
@@ -174,15 +184,24 @@ def render(runs: list[_dataset.Run]) -> str:
         '<span><i style="background:var(--ink)"></i>did not finish</span></div>'
     )
     body = (
-        tiles + '<section class="card"><h2>Every test in every run</h2>'
-        '<p class="lede">One column per run, grouped by the bug injected into the gateway. A coloured cell in the '
-        "clean group is a flaky test; a red column under a bug shows which tests catch it.</p>"
+        tiles
+        + '<section class="card"><h2>Every test in every run</h2>'
+        + (
+            '<p class="lede">One column per run, grouped by the bug injected into the device. A coloured cell in the '
+            "clean group is a flaky test; a red column under a bug shows which tests catch it.</p>"
+            if bug_labels
+            else '<p class="lede">One column per run. A coloured cell is a flaky test.</p>'
+        )
         + legend
         + f'<div class="scroll">{grid(runs, tests)}</div></section>'
-        + '<section class="card"><h2>Which tests catch each bug</h2>'
-        '<p class="lede">Failures that clean runs also show at a similar rate are left out.</p>'
-        + _page.table(["Bug", "", "Caught by (runs failed)"], caught_rows)
-        + "</section>"
+        + (
+            '<section class="card"><h2>Which tests catch each bug</h2>'
+            '<p class="lede">Failures that clean runs also show at a similar rate are left out.</p>'
+            + _page.table(["Bug", "", "Caught by (runs failed)"], caught_rows)
+            + "</section>"
+            if bug_labels
+            else ""
+        )
         + '<section class="card"><h2>Why tests did not pass</h2>'
         '<p class="lede">Grouped by test and by the first line of their message, with numbers '
         "and paths replaced. The command below each draws the first such run.</p>"
@@ -201,8 +220,9 @@ def render(runs: list[_dataset.Run]) -> str:
     return _page.page(
         "Test stability across runs",
         f"{len(runs)} runs · {len(tests)} tests",
-        "Stability and bug detection",
-        "Outcomes of every test in every run, from the journals of the clean runs and the runs with injected bugs.",
+        "Stability and bug detection" if bug_labels else "Stability",
+        "Outcomes of every test in every run"
+        + (", from the journals of the clean runs and the runs with injected bugs." if bug_labels else "."),
         body,
     )
 

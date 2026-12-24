@@ -1,8 +1,10 @@
 """Many journals at once: runs, their tests, and each test's records.
 
-A run's label is its metadata's "label" (TTH_LABEL when it ran). Journals
-from before run metadata fall back to the file name: `<label>-<number>.db`,
-as scripts/bug_matrix.py writes them.
+A run's label names the bug injected into the device. It is its metadata's
+"label" (TTH_LABEL when it ran), or else its "bugs", which a conftest can
+record. A run with neither is a clean one, whatever its journal is called.
+Only journals from before run metadata are labelled by a file name such as
+`<label>-<number>.db`, as scripts/bug_matrix.py writes them.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import re
 import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from ..journal import Record
 from . import _db
@@ -43,10 +46,13 @@ class Run:
     tests: dict[str, TestRun] = field(default_factory=dict)
 
 
-def label_of(path: Path) -> str:
-    stem = path.stem
-    base, _, number = stem.rpartition("-")
-    label = base if number.isdigit() and base else stem
+def label_of(path: Path, metadata: dict[str, Any]) -> str:
+    if metadata:
+        label = metadata.get("label") or ", ".join(map(str, metadata.get("bugs") or []))
+    else:
+        label, _, number = path.stem.rpartition("-")
+        if not number.isdigit():  # such as harness.db, the plugin's own name for it
+            label = ""
     return CLEAN if label in ("none", "") else label
 
 
@@ -56,8 +62,7 @@ def load(paths: list[Path]) -> list[Run]:
         db = _db.connect(path)
         for row in db.execute("SELECT * FROM runs ORDER BY started_at"):
             metadata = json.loads(row["metadata"]) if "metadata" in row.keys() else {}
-            label = metadata.get("label") or label_of(path)
-            run = Run(path, CLEAN if label == "none" else label, row["run_id"], row["started_at"], metadata)
+            run = Run(path, label_of(path, metadata), row["run_id"], row["started_at"], metadata)
             for t in db.execute("SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run.run_id,)):
                 run.tests[t["test_id"]] = TestRun(
                     t["test_id"], t["outcome"] or "unfinished", t["message"],

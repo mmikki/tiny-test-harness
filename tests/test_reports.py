@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
+
+import pytest
 
 from tiny_test_harness.journal import Journal
 from tiny_test_harness.reports import _dataset, coverage, performance, sequence, stability, timing
@@ -11,10 +14,12 @@ from tiny_test_harness.reports import _dataset, coverage, performance, sequence,
 TEST_ID = "tests/test_fake.py::test_t99_renewal"
 
 
-def fake_journal(path, label=None):
+def fake_journal(path, label=None, metadata=None):
     journal = Journal(path)
     if label:
         journal.set_metadata(label=label)
+    if metadata:
+        journal.set_metadata(**metadata)
     journal.start_test(TEST_ID)
     journal.append("lifecycle", "broker.started", channel="broker", attributes={"port": 1883})
     journal.append("lifecycle", "proxy.listening", channel="link",
@@ -101,6 +106,38 @@ def test_multi_run_reports_render(tmp_path):
 def test_label_comes_from_run_metadata(tmp_path):
     fake_journal(tmp_path / "anything.db", label="late-renewal")
     assert [r.label for r in _dataset.load([tmp_path / "anything.db"])] == ["late-renewal"]
+
+
+@pytest.mark.parametrize(
+    ("name", "metadata", "label"),
+    [
+        ("harness.db", {"host": "h"}, "no bug"),  # the plugin's own name for a journal
+        ("nightly-3.db", {"host": "h"}, "no bug"),
+        ("harness.db", {"host": "h", "bugs": []}, "no bug"),
+        ("harness.db", {"host": "h", "bugs": ["b-1", "b-2"]}, "b-1, b-2"),
+        ("harness.db", {"label": "b-3", "bugs": ["b-1"]}, "b-3"),
+        ("harness.db", {"label": "none"}, "no bug"),
+        # From before run metadata: named by scripts/bug_matrix.py, or not.
+        ("late-renewal-0.db", {}, "late-renewal"),
+        ("none-0.db", {}, "no bug"),
+        ("harness.db", {}, "no bug"),
+    ],
+)
+def test_a_run_is_clean_unless_it_says_which_bug_it_has(name, metadata, label):
+    assert _dataset.label_of(Path(name), metadata) == label
+
+
+def test_runs_without_a_label_are_measured_and_no_bug_is_missed(tmp_path):
+    """As a project that injects no bugs runs its suite: twice, into the
+    journal the plugin names."""
+    for _ in range(2):
+        fake_journal(tmp_path / "harness.db", metadata={"host": "h"})
+    runs = _dataset.load([tmp_path / "harness.db"])
+    page = stability.render(runs)
+    assert "2 test results without injected bugs" in page and "none given" in page
+    assert "missed" not in page and "bugs caught" not in page and "catch each bug" not in page
+    assert "No clean runs" not in timing.render(runs)
+    assert "2 clean runs" in coverage.render(runs, [], [])
 
 
 def test_latency_pairs_records_by_selector_and_same_fields(tmp_path):

@@ -8,6 +8,15 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- **The reports count a run without a label as a clean one.** They took the
+  journal's file name, `harness` by default, for the name of an injected bug.
+  So for a project that injects none, the stability report said that a bug was
+  missed, and the timing, performance and coverage reports left every run out.
+  A run now has a bug only if `TTH_LABEL`, or `bugs` in its metadata, names
+  one. The stability report leaves out its parts about bugs when there are none.
+
 ## [0.19.1] - 2026-12-24
 
 Fixes for two rare port problems, and clearer sequence diagrams.

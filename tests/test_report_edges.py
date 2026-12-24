@@ -533,7 +533,6 @@ def test_dataset_and_page_helpers():
     assert _dataset.stimulus_label(rec("log.event")) is None
     assert _dataset.percentile([4.0], 95) == 4.0
     assert _dataset.TestRun("t.py::test_t3_x", "passed", None, 0, 1).name == "T3 x"
-    assert _dataset.label_of(__import__("pathlib").Path("none-3.db")) == "no bug"
     assert [_page.seconds(v) for v in (12, 1.5, 0.5, 0.005)] == ["12.0 s", "1.50 s", "500 ms", "5.0 ms"]
     assert [_page.size(v) for v in (2e6, 20000, 1500, 10)] == ["2.0 MB", "20 kB", "1.5 kB", "10 B"]
     assert _charts.bar(0, 0, 0, 10, "red", True) == ""
