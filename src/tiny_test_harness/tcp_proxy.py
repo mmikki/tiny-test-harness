@@ -17,6 +17,7 @@ Tests can:
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import socket
 import struct
@@ -199,6 +200,7 @@ class TcpProxy(Channel):
                     client, address = self._listener.accept()
                 except OSError:
                     return  # closed
+                send_at_once(client)
                 id = f"{self.name}-{next(self._ids)}"
                 attributes = {"peer": f"{address[0]}:{address[1]}"}
                 with self._lock:
@@ -355,7 +357,17 @@ def connect(address: tuple[str, int], timeout: float) -> socket.socket:
     """Connect to a server, and never to the socket itself (refuse_itself)."""
     sock = socket.create_connection(address, timeout=timeout)
     refuse_itself(sock)
+    send_at_once(sock)
     return sock
+
+
+def send_at_once(sock: socket.socket) -> None:
+    """Have TCP send each write at once. Otherwise it holds a small packet
+    back while an earlier one isn't acknowledged, which the other side may
+    put off for 40 ms: a delay that the harness would add (QUA-2), and that
+    looks like the device's or the network's."""
+    with contextlib.suppress(OSError):  # the other side may have gone already
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
 
 def refuse_itself(sock: socket.socket) -> None:
