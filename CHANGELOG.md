@@ -16,6 +16,12 @@ minor release may change the public API. Every such change is listed under
 
 ### Fixed
 
+- **The harness no longer adds up to 40 ms to an exchange.** Its servers,
+  proxies and MQTT client, and its Mosquitto, let TCP hold a small packet back
+  until an earlier one was acknowledged. On a laptop, an HTTPS answer on a new
+  connection took 41 ms, and now takes 1.5 ms; an MQTT message through the
+  proxy, 2.1 ms and now 0.6 ms. A device may now get answers sooner than its
+  tests are used to.
 - **The reports count a run without a label as a clean one.** They took the
   journal's file name, `harness` by default, for the name of an injected bug.
   So for a project that injects none, the stability report said that a bug was

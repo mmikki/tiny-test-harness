@@ -33,7 +33,7 @@ from paho.mqtt.subscribeoptions import SubscribeOptions
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
-from .tcp_proxy import reserve
+from .tcp_proxy import reserve, send_at_once
 
 START_TIMEOUT = 5.0
 SETUP_GUIDE = "docs/using-in-your-project.md, section 2"
@@ -125,6 +125,7 @@ class Mosquitto(Channel):
                 "log_type information",
                 "log_timestamp false",
                 "connection_messages true",
+                "set_tcp_nodelay true",  # as send_at_once() for the harness's own sockets
                 *([f"acl_file {self.acl_file}"] if self.acl_file else []),
                 *([f"crlfile {self.revocation_file}"] if self.revocation_file else []),
                 "",
@@ -393,6 +394,7 @@ class MqttClient(Channel):
             self._client.tls_set_context(ssl_context)
         # The stubs say int, but paho takes fractions of a second, and tests need them.
         self._client.reconnect_delay_set(min_delay=0.05, max_delay=0.5)  # type: ignore[arg-type]
+        self._client.on_socket_open = self._guard(self._on_socket_open)
         self._client.on_connect = self._guard(self._on_connect)
         self._client.on_subscribe = self._guard(self._on_subscribe)
         self._client.on_message = self._guard(self._on_message)
@@ -518,6 +520,9 @@ class MqttClient(Channel):
                 self.journal.fail(error)
 
         return guarded
+
+    def _on_socket_open(self, client, userdata, sock) -> None:
+        send_at_once(sock)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
         self.journal.append(

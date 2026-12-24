@@ -24,6 +24,7 @@ import h11
 
 from .channel import DEFAULT_TIMEOUT, Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
+from .tcp_proxy import send_at_once
 from .tls_hello import ClientHello, peek_client_hello
 from .traffic import Traffic
 
@@ -462,6 +463,7 @@ class HttpServer(Channel):
                 except TimeoutError:
                     continue
                 sock.setblocking(True)
+                send_at_once(sock)
                 peer = _Peer(self, f"{self.name}-{next(self._ids)}", sock, address)
                 with self._lock:
                     self._peers.append(peer)

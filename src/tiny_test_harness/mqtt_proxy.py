@@ -64,7 +64,7 @@ from .channel import DEFAULT_TIMEOUT, Channel
 from .http_server import describe_certificate
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .mqtt_codec import MAX_REMAINING_LENGTH, V311, Decoder, Packet, Session, encode, encode_varint
-from .tcp_proxy import connect, listen
+from .tcp_proxy import connect, listen, send_at_once
 from .tls_hello import peek_client_hello
 
 HANDSHAKE_TIMEOUT = 10.0
@@ -634,6 +634,7 @@ class MqttProxy(Channel):
                     sock, address = self._listener.accept()
                 except OSError:
                     return  # closed
+                send_at_once(sock)
                 with self._lock:
                     if self._stopped:
                         sock.close()
