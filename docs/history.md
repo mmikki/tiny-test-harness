@@ -113,16 +113,18 @@ support.
 
 ## 6. Carried forward
 
-These were found during the evaluation, and are still open:
+These were open at the first release. What has become of them since, on
+2026-12-24:
 
-- **Existing tools for the hardware work.** The tools listed in
-  [requirements.md](requirements.md), section 6, were never rated, because
-  the harness grew into a different kind of tool. That section explains how
-  each relates to it. labgrid and pytest-embedded do what the hardware work
-  needs, serial consoles and board control, and should be compared as its
-  base before anything is built.
-- **An independent trial.** Every test so far was written by the person who
-  built the harness. Whether others can use it, and whether it finds bugs
-  nobody knew of, is untested.
-- **Hardware:** serial logs, the DUT adapter, and validation on a reference
-  device. These wait until that device is chosen ([maintaining.md](maintaining.md), section 5).
+- **Existing tools for the hardware work: done.** labgrid and pytest-embedded
+  were compared as its base on 2026-12-09, and the owner chose pyserial and an
+  adapter of our own ([architecture.md](architecture.md), D-12). The other
+  tools were never rated, because the harness grew into a different kind of
+  tool: [requirements.md](requirements.md), section 6.
+- **An independent trial: open.** Two other projects use the harness,
+  lean-c-iot-client and tls-handshake-lab, and most releases since 0.4.0 were
+  made for them. But they have the same owner. Whether others can use it is
+  still untested.
+- **Hardware: partly done.** Serial logs and the DUT adapter are built (0.6.0),
+  and used with QEMU. Validation on a real board is open
+  ([maintaining.md](maintaining.md), section 5).

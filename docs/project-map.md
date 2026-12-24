@@ -17,8 +17,9 @@ Everything runs in a container. You need only
       ▼
   channels ──────────────► the device under test (DUT)
   HttpServer, Mosquitto,     a process on this machine, or real hardware
-  MqttProxy, TcpProxy,       reached over the network
-  Directory, DutProcess...
+  MqttProxy, TcpProxy,       reached over the network and a serial port
+  Directory, DutProcess,
+  Board, SerialLog...
       │  record everything they see and do
       ▼
   journal (SQLite) ───────► reports: sequence diagrams, timing, stability...
@@ -83,6 +84,7 @@ tiny-test-harness/
 ├── tests/
 │   ├── test_readme_example.py   the README's first test
 │   ├── test_telemetry_uploader.py   the small sample's tests: a good first read
+│   ├── test_documents.py    the documents' links, names and first suite
 │   ├── sensor_gateway/      the gateway's tests: one per scenario, T1 to T35
 │   │   ├── conftest.py      fixtures: broker, proxies, servers, the gateway
 │   │   ├── helpers.py       readings, commands and waits shared by the tests
@@ -118,13 +120,13 @@ tiny-test-harness/
 │
 ├── Containerfile            the test container: Python, Mosquitto, SoftHSM2, a software TPM
 ├── pyproject.toml           the package, and the ruff, mypy and pytest settings
-├── .gitleaks.toml          what the secrets scan leaves out, and why
+├── .gitleaks.toml           what the secrets scan leaves out, and why
 ├── CLAUDE.md                the rules for the AI agent's sessions
 └── .github/
     ├── workflows/           CI on pull requests and on main, the nightly
-    │                        bug matrix and stability runs, the evidence
-    │                        pack on each pull request, and the hourly
-    │                        settings watcher
+    │                        bug matrix, stability runs and dependency
+    │                        check, the evidence pack on each pull request,
+    │                        and the hourly settings watcher
     ├── evidence.toml        the areas the evidence pack sorts a change into
     ├── settings-expected.json   what the settings and rules on GitHub should be
     └── dependabot.yml       monthly updates of the workflows' actions

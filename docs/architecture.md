@@ -7,6 +7,7 @@ differently:
 - SQLite is the only database. PostgreSQL and SQLAlchemy (section 6, D-6)
   were not needed.
 - Each record is committed at once, not saved in batches (D-2).
+- A few parts of sections 3 to 7 were never built. Each says so where it stands.
 - Serial logs are built on pyserial (D-12). Hardware control runs the
   bench's own tools, named in a `[dut]` file (DEV-4 to DEV-6).
 
@@ -51,12 +52,11 @@ flowchart LR
         J["Journal"]
         E["Expectations"]
         API["Test API"]
-        W["Storage writer"]
     end
 
     T["Tests<br/>run by pytest"]
     B["MQTT broker"]
-    DB[("SQLite or<br/>PostgreSQL")]
+    DB[("SQLite")]
 
     DUT <-->|"MQTT, optional TLS"| B
     MQTT <-->|"MQTT client"| B
@@ -68,7 +68,7 @@ flowchart LR
     Adapters -->|records| J
     J --> E
     E -->|results| J
-    J --> W --> DB
+    J --> DB
 
     T --> API
     API -->|"check"| E
@@ -80,9 +80,8 @@ flowchart LR
 | Test API | Gives tests access to channels, DUT control and expectations. A thin pytest plug-in manages the journal and stores each test's result. |
 | Channels | Handle connections, protocols or files, decode data, carry out the test's actions and create records. |
 | DUT adapter | Starts, resets, powers or flashes the DUT, often through an external tool, and reports what the DUT supports. Built: `Board`, which runs a configured command for each action, and `DutProcess` (`device.py`). |
-| Journal | Gives each record its sequence number, keeps the current run's records in memory, and passes them to expectations and storage. |
+| Journal | Gives each record its sequence number, commits it to the database, and keeps the current run's records in memory for the expectations. A storage error ends the run (REC-7). |
 | Expectations | Evaluate conditions against the journal and explain failures. They do not access the network or database. |
-| Storage writer | Saves records in batches and reports any storage errors. |
 
 Codecs, schemas and log contracts are separate components used by the channels.
 Certificate generation is a shared service for the MQTT and HTTP channels.
@@ -101,19 +100,19 @@ Certificate generation is a shared service for the MQTT and HTTP channels.
 | `direction` | `inbound` or `outbound` for messages, otherwise empty. |
 | `wall_time`, `mono_time` | Wall-clock time for people to read, and monotonic time for measuring durations within the run. |
 | `attributes` | Structured fields specific to the type, such as an MQTT topic, HTTP status or log event name. |
-| `raw`, `decoded` | The original data and its decoded form, if available. |
-| `related_to` | Related records, such as the request for a response or the evidence for a result. |
-| `issues` | Decoding errors, schema violations, removed secrets or truncation. |
+| `body` | The original data, such as an MQTT payload or packet, an HTTP body or a file's content, if there is any. |
+| `related_to` | A related record, such as the request for a response or the evidence for a result. |
 
 The type-specific fields go in `attributes`, so a new channel does not need a
-database change (CH-6). Each type documents its own attributes.
+database change (CH-6). Decoding errors, protocol violations, truncation and
+the labels of removed secrets are attributes too.
 
-`raw` holds what the protocol layer exposes. For an MQTT message received in
-client mode, that is the payload and its properties, as the broker delivered
-them. An HTTP library may expose only the parsed headers and the body
-bytes, so the record does not claim to match the network traffic byte for byte.
-`raw` never contains encrypted TLS data. If that level of detail is needed, a
-separate packet capture can be added.
+`body` holds what the protocol layer exposes. For an MQTT message received in
+client mode, that is the payload as the broker delivered it, with its
+properties among the attributes. The HTTP library exposes only the parsed
+headers and the body, so the record does not claim to match the network traffic
+byte for byte. `body` never contains encrypted TLS data. If that level of detail
+is needed, a separate packet capture can be added.
 
 ### From message to database
 
@@ -122,9 +121,10 @@ separate packet capture can be added.
 2. It decodes the data. If that fails, it still creates a record containing the
    error.
 3. Configured secrets are removed, and any size limit is applied.
-4. The journal assigns the next `seq` and adds the record in memory.
-5. Expectations see the new record straight away. The storage writer saves it
-   separately, so database delays do not slow down the protocol.
+4. The journal assigns the next `seq` and commits the record to the database.
+5. Then it adds the record in memory, where expectations see it. So a test
+   never acts on a record that isn't stored, and a slow database delays the
+   protocol.
 
 Test actions, such as sending a response or writing a file, are recorded once
 they succeed. While an action runs, the journal accepts no other records, so
@@ -140,15 +140,11 @@ Because secrets are removed in step 3, expectations cannot check them. If a
 test must check a credential, the channel compares it before removal and
 records only whether it matched.
 
-The writer commits often enough to meet the one-second limit in REC-8. Its
-queue has a fixed size. If the queue fills up or a write fails, the run ends
-with an error (REC-7). At the end of each test, the harness waits until all of
-that test's records are saved before it reports a pass. A run is marked
-complete only after its final records are saved.
+If the database refuses a record, the run ends with an error (REC-7). A run is
+marked complete only when its journal is closed without one.
 
-The in-memory journal grows with the length of the run. For long runs, records
-that no active test can refer to may be removed from memory after they are
-saved.
+The in-memory journal grows with the length of the run, and nothing is removed
+from it before the end.
 
 ## 4. Expectations
 
@@ -191,6 +187,11 @@ match without skipping anything, or limit how many matching records may occur
 (EXP-9).
 
 ### Searches
+
+Not built as a general search. What exists: `expect_sequence()` below, the
+channels' `expect_no_...()` calls, which cover a time from when they are called,
+and lists of past records, such as `log_events()` and `packets()`, for a test's
+own `assert`. The rest of this section is the design.
 
 A search has a **starting point**, a **condition** and a **time limit**. By default, the starting point is the start of the test, but it can be
 any record, including a lifecycle event.
@@ -240,7 +241,7 @@ the reset in the example below.
 
 ### Example search
 
-This example shows the general idea. The API is not final.
+This example shows the general idea. It isn't built.
 
 ```python
 def test_reports_status_after_reset(dut, mqtt, log):
@@ -533,8 +534,8 @@ on the response can only be seen from what it does next.
 When a test ends, requests that it has not answered are recorded as unanswered,
 and their connections are closed.
 
-When the DUT is a server, the harness sends requests with an HTTP client. Both
-roles use the same record types for requests and responses.
+Not built yet: when the DUT is a server, the harness is to send requests with an
+HTTP client (HTTP-2). Both roles are to use the same record types.
 
 The server library must let us truncate a response or drop its connection
 (HTTP-5). The PoC uses `h11`, which leaves the sockets under our control.
@@ -614,9 +615,8 @@ Each connection attempt gets a `connection_id` *before* the TLS handshake. This
 lets failed handshakes be recorded and checked even though no MQTT or HTTP
 message was received.
 
-Python's `ssl` module is the likely starting point. Its support depends on the
-Python version and the OpenSSL build. Older or less common cipher suites, and
-PSK if required, need to be tested early.
+TLS is Python's `ssl` module. What it supports depends on the Python version and
+the OpenSSL build. PSK isn't supported yet (TLS-6).
 
 In the PoC, the HTTP server records each client certificate with its
 handshake: subject, common name, issuer, serial number, validity and SHA-256
@@ -870,19 +870,17 @@ what it can see from outside:
 
 ## 6. Storage
 
-The rest of the harness uses a small storage interface: start a run, save a
-batch of records, finish a run, and query or export records. Only the storage
-component contains database-specific code.
+The journal (`journal.py`) writes to SQLite itself, and the reports read it.
 
 | Table | Contents |
 |---|---|
-| `runs` | Run status, versions, configuration without secrets, and start and end times. |
+| `runs` | Each run's start and end times, and its metadata, a JSON object (below). A run without an end time didn't finish. |
 | `tests` | Each test in a run, with its outcome, start and end times, and the reason it did not pass. A test without an outcome did not finish. The outcomes are passed, failed, inconclusive, error and skipped. If a test has several problems, an error counts first, then a failure, then an inconclusive result. |
-| `duts` | Details of each DUT used in the run, including its firmware version. |
-| `channels` | Each channel used in the run and its configuration without secrets. |
-| `connections` | Each connection or attempt, with its channel, DUT, and start and end times. |
 | `records` | The journal, with one row per record. `(run_id, seq)` is unique. |
-| `record_links` | The links between records in `related_to`. |
+
+DUTs, channels and connections have no tables of their own: a record names its
+DUT, channel and connection. The schema's version is SQLite's `user_version`,
+and `journal.py` upgrades an older database when it opens it (REC-12).
 
 Results and records can be queried together (REC-14):
 
@@ -894,25 +892,16 @@ WHERE t.run_id = ? AND t.outcome = 'failed'
 ORDER BY r.seq;
 ```
 
-SQLAlchemy Core and Alembic are the proposed libraries for database access and
-schema upgrades. Object-relational mapping is unnecessary because the journal
-mostly adds rows.
-
-- **Portable queries:** Frequently used fields have indexed columns. Queries on
-  other values in `attributes` may work differently or be slower in SQLite, so
-  we should not promise the same behaviour for every possible JSON query.
-- **SQLite:** One harness process writes to each database file. Parallel
-  processes use separate files. The files should be on a local disk, because
-  SQLite locking can be unreliable on network file systems.
-- **PostgreSQL:** Several harness processes can write to one database. Each run
-  assigns its own `seq`, so runs do not need to coordinate.
-- **Testing:** Once PostgreSQL is supported, the same storage tests must run
-  against both databases.
+One harness process writes to each database file, and parallel processes use
+separate files. The files should be on a local disk, because SQLite locking can
+be unreliable on network file systems. PostgreSQL, with SQLAlchemy and Alembic,
+was the plan for several processes that write to one database (REC-6, D-6). It
+isn't planned any more.
 
 Expectations always use the in-memory journal, so the choice of database does
 not affect how they work.
 
-**What the prototype stores for reports.** The reports in
+**What is stored for reports.** The reports in
 `tiny_test_harness.reports` (see `docs/history/analytics-evaluation.md`) need three
 things beyond the records of section 3:
 
@@ -933,11 +922,9 @@ things beyond the records of section 3:
 
 ## 7. Configuration and security
 
-Configuration describes the DUT, its adapter and channels, the certificates and
-the database. Tests refer to channels by role, such as `mqtt` or `log`, rather
-than by port or device path. The same test can then use a different DUT
-(DEV-4). Secrets come from environment variables or separate files, never from
-the main configuration file.
+A `[dut]` file describes the DUT, its adapter and its log, so the same test can
+use a different DUT (DEV-4). Everything else, such as the channels and their
+certificates, is set up in Python, usually in fixtures.
 
 - The harness is for isolated test networks, not the public internet. A hardware
   DUT needs a network address it can reach, so that address is set explicitly.
@@ -957,16 +944,16 @@ proposals until the evaluation is complete.
 | ID | Proposal | Main reason | What could change it |
 |---|---|---|---|
 | D-1 | Use one journal as the basis for all expectations. | Gives every channel the same behaviour and ties results to evidence. | An existing tool already provides this. |
-| D-2 | Keep active records in memory and save them in batches. | Database delays do not affect the protocol. The trade-off is that a crash can lose up to one second of records. | Formal test evidence needs stronger guarantees (Q-6). |
+| D-2 | Keep active records in memory and save them in batches. **Built otherwise:** each record is committed at once. | Database delays do not affect the protocol. The trade-off is that a crash can lose up to one second of records. | Formal test evidence needs stronger guarantees (Q-6). |
 | D-3 | **Decided:** start with MQTT client mode, using Mosquitto. | Checks what the DUT publishes, and when, with little code and a mature broker. | Tests need to verify how the DUT uses the MQTT protocol, which requires server mode. |
 | D-4 | Use pytest, but keep the core independent of it. | Avoids writing a test runner without tying the core to one. | The evaluation favours another framework. |
 | D-5 | Give tests a synchronous API, with channel work in the background. | Keeps tests simple without interrupting capture. | Tests need complex parallel actions. |
-| D-6 | Use SQLAlchemy Core and Alembic. | Supports both databases without object-relational mapping. | PostgreSQL is dropped from the plan. |
+| D-6 | Use SQLAlchemy Core and Alembic. **Not used:** PostgreSQL isn't planned. | Supports both databases without object-relational mapping. | PostgreSQL is dropped from the plan. |
 | D-7 | Keep log contracts independent of the log format. | Supports both JSON and compact binary logs. | An existing log format already provides a suitable contract. |
 | D-8 | **Decided:** tests control every response and action. | Tests show every step the DUT takes, and nothing happens without the test (CH-7). | MQTT server mode, if tests must also control the broker's answers. |
 | D-9 | **Decided:** store each test's result with its records. | One query finds the failed tests and their evidence (REC-14). | |
 | D-10 | Give every channel the same pattern: step-by-step waits that return objects with follow-up actions. | Once you know one channel, you can use the others (CH-8). | A channel's protocol does not fit the pattern. |
-| D-11 | **Decided:** record a test action once it succeeds, for example once a response is written to the socket. | Matches what \"sent\" means to a tester. Holding the journal during the action keeps causes before their effects. | Large transfers would hold the journal for too long. |
+| D-11 | **Decided:** record a test action once it succeeds, for example once a response is written to the socket. | Matches what "sent" means to a tester. Holding the journal during the action keeps causes before their effects. | Large transfers would hold the journal for too long. |
 | D-12 | **Decided** by the owner on 2026-12-09: build the serial log and the DUT adapter (LOG-1, DEV-4 to DEV-6) on pyserial, not on labgrid or pytest-embedded. The adapter runs the usual tools by command, such as openocd, probe-rs and uhubctl. | Both tools read a console through pexpect, which would have to be wrapped in a thread to feed the journal anyway: more code than reading pyserial straight. labgrid brings grpcio, protobuf, pyudev and an LGPL-2.1 licence for drivers that are a few commands here; pytest-embedded's flashing and QEMU support are built for Espressif chips. | A lab that shares boards between many users: then a labgrid-backed adapter, as an optional extra. |
 
 ## 9. Main risks

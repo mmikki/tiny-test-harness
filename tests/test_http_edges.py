@@ -145,6 +145,31 @@ def test_a_cut_off_response_and_a_dropped_connection(plain):
     assert read_all(sock) == b""
 
 
+def test_chunked_bodies_both_ways_and_cut_short(plain):
+    client = http.client.HTTPConnection("127.0.0.1", plain.port, timeout=5)
+    client.request("POST", "/up", body=iter([b"ab", b"cde"]), headers={"Transfer-Encoding": "chunked"},
+                   encode_chunked=True)  # fmt: skip
+    upload = plain.wait_for_http_request()
+    assert upload.body == upload.record.body == b"abcde"
+    upload.respond(204)
+    client.getresponse().read()
+
+    client.request("GET", "/down")
+    plain.wait_for_http_request().respond(200, body=b"0123456789", headers={"Transfer-Encoding": "chunked"})
+    response = client.getresponse()
+    assert response.getheader("Transfer-Encoding") == "chunked" and response.getheader("Content-Length") is None
+    assert response.read() == b"0123456789"
+
+    client.request("GET", "/cut")
+    plain.wait_for_http_request().respond(
+        200, body=b"0123456789", headers={"Transfer-Encoding": "chunked"}, cut_after=4
+    )
+    with pytest.raises(http.client.IncompleteRead) as cut:
+        client.getresponse().read()
+    assert cut.value.partial == b"0123"
+    client.close()
+
+
 def test_waiting_for_a_new_request_while_one_is_unanswered_warns(plain):
     # The client of an unanswered request is usually waiting for the answer,
     # not sending a new request: a test that waits anyway passes by luck (E-16).

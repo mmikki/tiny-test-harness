@@ -32,6 +32,9 @@ This is a hobby project, maintained on a best-effort basis.
   never leave it.
 - **Device processes:** start, stop and kill the device; check its
   structured log events, also against a log contract; detect crashes.
+- **Boards and QEMU:** flash, reset and power a board with your bench's own
+  tools, and read its log from a serial port. A configuration file chooses the
+  board, so the same tests run on a simulated device.
 - **Directories:** watch the files that a device reads and writes, and act
   as another application.
 - **Checks:**
@@ -120,7 +123,9 @@ power and read its serial console. Proxies such as mitmproxy, and HTTP stubs
 such as WireMock, show or fake the traffic. This harness plays the network
 peers of one device, lets the test decide each of their answers, and checks
 the device's behaviour in one timeline with its logs and files. It
-complements the board tools; it doesn't yet reach real hardware itself.
+complements the board tools: it runs the usual flashing and power tools by
+command, but doesn't manage a lab. It has been used with QEMU, but not yet with
+a real board.
 [docs/requirements.md](docs/requirements.md#6-evaluating-existing-tools),
 section 6, compares it with each of these tools.
 
@@ -145,6 +150,8 @@ and injectable bugs that the tests must catch.
   the harness in your own repository, and write a first suite.
 - [docs/sequence-diagrams.md](docs/sequence-diagrams.md): sequence diagrams,
   for architects and product people as well as testers.
+- [docs/device-identity.md](docs/device-identity.md): certificates that a
+  device gets at the factory, and how to test and revoke them.
 - [docs/architecture.md](docs/architecture.md): how the harness is built, and
   why.
 - [docs/requirements.md](docs/requirements.md): the requirements.

@@ -2,10 +2,9 @@
 
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
-[Podman](https://podman.io/docs/installation). Everything it shows was run
-against release 0.10.1; 0.11.0 to 0.19.1 change nothing it uses. The log
-contract in section 5 is new in 0.17.0, and its `sequence` and `Inconclusive`
-(section 7) in 0.18.0; each was run against its release.
+[Podman](https://podman.io/docs/installation). The harness's own tests run
+the first suite, in section 4, with every change. The log contract in section 5
+needs 0.17.0, and its `sequence` and `Inconclusive` (section 7) need 0.18.0.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -237,7 +236,8 @@ log("stopped")
 ```
 
 </details>
- With an HTTP device, the
+
+With an HTTP device, the
 pattern is the same: an `HttpServer` fixture in place of the broker, and the
 test answers each request with `request.respond()`, as in
 `tests/test_telemetry_uploader.py`. Answer each request before waiting for
