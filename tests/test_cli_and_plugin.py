@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.metadata
 import sqlite3
 import sys
+from contextlib import closing
 from datetime import timedelta
 
 import pytest
@@ -60,7 +61,7 @@ def test_cli_reports_a_missing_file_and_an_empty_database(monkeypatch, capsys, t
     with pytest.raises(SystemExit, match="no such file"):
         run_cli(monkeypatch, capsys, str(tmp_path / "missing.db"))
     Journal(tmp_path / "empty.db").close()
-    with sqlite3.connect(tmp_path / "empty.db") as db:
+    with closing(sqlite3.connect(tmp_path / "empty.db")) as db, db:
         db.execute("DELETE FROM runs")
     with pytest.raises(SystemExit, match="no runs found"):
         run_cli(monkeypatch, capsys, str(tmp_path / "empty.db"))

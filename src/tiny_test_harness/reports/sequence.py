@@ -22,6 +22,7 @@ import ast
 import json
 import re
 from collections import defaultdict
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -888,9 +889,9 @@ def test_source(test_id: str, root: Path) -> dict[str, Any] | None:
 
 
 def build(db_path: Path, pattern: str, run_id: str | None, source_root: Path) -> dict[str, Any]:
-    db = _db.connect(db_path)
-    test = _db.find_test(db, pattern, run_id)
-    records = _db.load_records(db, test["run_id"], test["test_id"])
+    with closing(_db.connect(db_path)) as db:
+        test = _db.find_test(db, pattern, run_id)
+        records = _db.load_records(db, test["run_id"], test["test_id"])
     builder = _Builder(records)
     steps = fold(builder.build())
     used = {p for s in steps for p in (s.source, s.target, s.via) if p}

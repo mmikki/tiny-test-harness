@@ -5,6 +5,7 @@ import json
 import sqlite3
 import sys
 from collections import Counter, defaultdict
+from contextlib import closing
 from pathlib import Path
 
 from .journal import OUTCOMES, Record, format_timeline
@@ -21,19 +22,19 @@ def main() -> None:
     args = parser.parse_args()
     if not args.db.is_file():
         sys.exit(f"{args.db}: no such file")
-    db = sqlite3.connect(args.db)
-    db.row_factory = sqlite3.Row
-    run = db.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
-    if run is None:
-        sys.exit("no runs found")
+    with closing(sqlite3.connect(args.db)) as db:
+        db.row_factory = sqlite3.Row
+        run = db.execute("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
+        if run is None:
+            sys.exit("no runs found")
 
-    records = defaultdict(list)
-    for row in db.execute("SELECT * FROM records WHERE run_id = ? ORDER BY seq", (run["run_id"],)):
-        values = dict(row)
-        del values["run_id"]
-        values["attributes"] = json.loads(values["attributes"])
-        records[values["test_id"]].append(Record(**values))
-    tests = db.execute("SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run["run_id"],)).fetchall()
+        records = defaultdict(list)
+        for row in db.execute("SELECT * FROM records WHERE run_id = ? ORDER BY seq", (run["run_id"],)):
+            values = dict(row)
+            del values["run_id"]
+            values["attributes"] = json.loads(values["attributes"])
+            records[values["test_id"]].append(Record(**values))
+        tests = db.execute("SELECT * FROM tests WHERE run_id = ? ORDER BY started_at", (run["run_id"],)).fetchall()
 
     status = "finished" if run["finished_at"] else "INCOMPLETE"
     counts = Counter(test["outcome"] or "unfinished" for test in tests)

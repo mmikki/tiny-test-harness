@@ -8,6 +8,7 @@ import json
 import re
 import sqlite3
 import sys
+from contextlib import closing
 from dataclasses import replace
 from datetime import timedelta
 
@@ -36,7 +37,7 @@ def csr_pem() -> bytes:
 
 def set_times(path, times: dict[int, float]) -> None:
     """Give records chosen monotonic times, so gaps are deterministic."""
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         for seq, t in times.items():
             db.execute("UPDATE records SET mono_time = ?, wall_time = ? WHERE seq = ?", (t, 1.8e9 + t, seq))
 
@@ -430,7 +431,7 @@ def make_run(directory, name, label, outcomes: dict[str, tuple[str, str | None]]
         extra += 10
     j.close()
     set_times(path, times)
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         for test_id, seconds in durations.items():
             db.execute("UPDATE tests SET started_at = 1.8e9 - 1, finished_at = 1.8e9 - 1 + ? WHERE test_id = ?",
                        (seconds, test_id))  # fmt: skip
@@ -554,6 +555,7 @@ def test_report_database_errors(tmp_path):
         _db.find_test(db, "three")
     with pytest.raises(SystemExit, match="matches several tests"):
         _db.find_test(db, "test_")
+    db.close()
 
 
 def test_log_events_between_two_programs_are_arrows(tmp_path):
