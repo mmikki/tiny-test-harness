@@ -3,6 +3,7 @@ survive, and background failures that must fail the run (REC-7)."""
 
 from __future__ import annotations
 
+import contextlib
 import socket
 import sys
 import time
@@ -248,7 +249,9 @@ def test_a_proxy_whose_connection_reaches_only_itself_has_no_upstream(journal, m
 
     monkeypatch.setattr(socket, "create_connection", from_the_same_port)
     with proxy_class(journal, *upstream, name="link") as proxy:
-        socket.create_connection(("127.0.0.1", proxy.port), timeout=5).close()
+        # The proxy resets the connection, on a busy machine even before connect() returns.
+        with contextlib.suppress(ConnectionResetError):
+            socket.create_connection(("127.0.0.1", proxy.port), timeout=5).close()
         failed = journal.wait(lambda r: r.type == "tcp.upstream_failed" and r.channel == "link",
                               after=start, timeout=5)  # fmt: skip
     assert failed is not None and "reached only itself" in failed.attributes["error"]

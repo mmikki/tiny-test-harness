@@ -173,12 +173,17 @@ GitHub's scanning looks for the tokens of known services. The `secrets` step
 also finds private keys, and it runs locally, before anything is pushed.
 
 **When the nightly's `dependencies` job fails,** a vulnerability was published
-for a package that the tests or the harness use. If it affects h11, the one
-package that installing the harness brings along, raise the oldest version in
-`pyproject.toml` and make a release. For the others, a rebuilt test container
-gets the fixed version, once there is one. Some of the harness's modules also
-use packages that a project installs itself, such as pytest and cryptography:
-their oldest versions in `pyproject.toml` aren't looked up.
+for a package that the tests or the harness use. It looks up the newest
+versions, in the test container, and the oldest that `pyproject.toml` allows:
+- **The newest is affected:** a rebuilt test container gets the fixed version,
+  once there is one.
+- **The oldest is affected:** raise it in `pyproject.toml`, and run the tests
+  with it. For h11, the one package that installing the harness brings along,
+  also make a release.
+
+The oldest versions of the optional packages, such as pytest and cryptography,
+bind only those who install the harness's extras. A project that installs these
+packages itself, for example from Debian, chooses its own versions.
 
 ## 4. Making a release
 
@@ -239,9 +244,6 @@ their oldest versions in `pyproject.toml` aren't looked up.
 
 **To do before 0.20.0:**
 - Measure HTTP at QUA-1's rate too, not only MQTT (QUA-2).
-- Decide the oldest cryptography and pytest versions the harness allows. On
-  2026-12-24 the oldest ones, cryptography 44 and pytest 8, had known
-  vulnerabilities. The nightly checks only the oldest h11.
 - Decide the distribution: PyPI, and a published test container.
 
 **To do about the checks:**
