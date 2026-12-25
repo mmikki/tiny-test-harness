@@ -15,7 +15,7 @@ Two adapters provide them:
   `device.<action>_done` with its exit code, duration and output, or as
   `device.<action>_failed`. A tool that fails, or does not finish within its
   time limit, raises HarnessError: the bench failed, so the test proves
-  nothing.
+  nothing. `device.flash` holds the image's SHA-256 and size.
 - `DutProcess` runs the DUT as a local process, such as the application
   built for the host or QEMU. Power off kills it, as power loss would, and
   power on starts it again.
@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
 import os
 import subprocess
 import time
@@ -56,7 +57,7 @@ from .channel import Channel
 from .contract import LogContract
 from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal, Record
 from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel, _close_after
-from .process import ADDRESS, FIRMWARE, DutProcess, process_capabilities
+from .process import ADDRESS, FIRMWARE, DutProcess, image_identity, process_capabilities
 from .serial_log import SerialLog
 
 ACTIONS = ("flash", "reset", "power_on", "power_off", "start", "stop")
@@ -163,6 +164,7 @@ class Board(Channel):
         if firmware is not None:
             command = [part.replace(FIRMWARE, str(firmware)) for part in command]
             attributes["firmware"] = str(firmware)
+            attributes.update(image_identity(firmware, self.cwd))
         if address is not None:
             command = [part.replace(ADDRESS, f"{address:#x}") for part in command]
             attributes["address"] = f"{address:#x}"
@@ -339,6 +341,18 @@ def read_dut_config(path: str | Path) -> dict[str, Any]:
     if not isinstance(config, dict):
         raise HarnessError(f"{path} has no [dut] table")
     return {**config, "base": str(path.parent.resolve())}
+
+
+def dut_config_metadata(config: Mapping[str, Any]) -> dict[str, Any]:
+    """What a run's metadata says of its `[dut]` table (REC-4): the table as
+    written, except that `env` is only the variables' names, as their values
+    are where a password is most likely to be. The file's folder is left out,
+    as it often holds a user's name."""
+    stored = {key: value for key, value in config.items() if key != "base"}
+    if "env" in stored:
+        stored["env"] = sorted(stored["env"]) if isinstance(stored["env"], Mapping) else None
+    # TOML has dates and times, which JSON doesn't.
+    return json.loads(json.dumps(stored, default=str))
 
 
 def dut_capabilities(config: Mapping[str, Any]) -> frozenset[str]:

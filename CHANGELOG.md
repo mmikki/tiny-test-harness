@@ -20,6 +20,10 @@ minor release may change the public API. Every such change is listed under
   and the first suite of `docs/using-in-your-project.md`.
 - **How late a record's time can be** is documented for every channel, with
   measured delays: `docs/architecture.md`, section 3.
+- **A run stores what it used** (REC-4): the `[dut]` table, with only the names
+  of the variables in its `env`, the versions of the packages the harness uses
+  and of OpenSSL, and the SHA-256 and size of each image flashed. The database
+  schema is the same.
 
 ### Changed
 
@@ -32,9 +36,15 @@ minor release may change the public API. Every such change is listed under
   `status: expected 200, got 503`, and says when a record did match but an
   earlier wait had returned it or gone past it. `expect_sequence()` does the
   same for the step that is missing.
+- **What a run doesn't know is `null` in its metadata,** where it was left out:
+  `harness_version`, `branch`, `commit`, `dut`, `dut_version` and `dut_config`.
 
 ### Fixed
 
+- **`add_secret()` removes the secret from the run's metadata too.** The
+  metadata is stored before a test can name its secrets, so one given in
+  pytest's arguments stayed there. The database file can still keep traces of
+  it: `docs/using-in-your-project.md`, section 6, says where a password goes.
 - **The harness no longer adds up to 40 ms to an exchange.** Its servers,
   proxies and MQTT client, and its Mosquitto, let TCP hold a small packet back
   until an earlier one was acknowledged. On a laptop, an HTTPS answer on a new

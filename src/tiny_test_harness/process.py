@@ -27,11 +27,13 @@ flash() chooses the images it starts with, as flashing does for a board:
 the image for `{firmware}` in the command, or, with an address, an image
 that the `load` arguments add, such as QEMU's
 `-device loader,file={firmware},addr={address}`. Images stay for later
-starts, as they would in flash.
+starts, as they would in flash. `dut.flashed` holds the image's SHA-256 and
+size, as two builds can have the same path.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import subprocess
@@ -56,6 +58,22 @@ ADDRESS = "{address}"
 def process_capabilities(command: Sequence[str], load: Sequence[str]) -> frozenset[str]:
     """Flashing, if the command or the load arguments take an image."""
     return frozenset({"flash"}) if load or any(FIRMWARE in str(part) for part in command) else frozenset()
+
+
+def image_identity(image: str | Path, cwd: str | Path | None = None) -> dict[str, Any]:
+    """The SHA-256 and size of an image to flash, which tell two builds at the
+    same path apart. A relative path is read from `cwd`, as the command that
+    flashes it reads it. None if the file can't be read: that is for the
+    command to report."""
+    path = Path(cwd or ".", image)
+    try:
+        if path.is_file():  # reading a device or a pipe could wait for ever
+            with path.open("rb") as file:
+                digest = hashlib.file_digest(file, "sha256").hexdigest()
+                return {"sha256": digest, "size": file.tell()}
+    except OSError:
+        pass
+    return {"sha256": None, "size": None}
 
 
 @dataclass(frozen=True)
@@ -156,6 +174,7 @@ class DutProcess(LogChannel):
         else:
             self._images[address] = str(firmware)
             attributes["address"] = f"{address:#x}"
+        attributes.update(image_identity(firmware, self.cwd))
         return self.journal.append("lifecycle", "dut.flashed", channel=self.name, attributes=attributes)
 
     def _command(self) -> list[str]:

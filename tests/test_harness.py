@@ -488,6 +488,15 @@ def test_private_keys_and_configured_secrets_are_not_stored(own_journal, db_path
     assert "s3cret" not in attributes
 
 
+def test_a_secret_named_late_is_removed_from_the_metadata(own_journal, db_path):
+    own_journal.set_metadata(pytest_args=["--token", "s3cret-token"], label="s3cret")
+    own_journal.add_secret("s3cret-token", "token")
+    expected = {"pytest_args": ["--token", "[removed: token]"], "label": "s3cret"}
+    assert own_journal.metadata == expected
+    with closing(sqlite3.connect(db_path)) as db:
+        assert json.loads(db.execute("SELECT metadata FROM runs").fetchone()[0]) == expected
+
+
 def test_a_section_marks_part_of_a_test_for_the_reports(own_journal):
     section = own_journal.section("2. Renewal")
     assert (section.kind, section.type, section.attributes) == ("lifecycle", "test.section", {"title": "2. Renewal"})

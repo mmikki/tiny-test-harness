@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import importlib.metadata
 import sqlite3
+import ssl
 import sys
 from contextlib import closing
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from cryptography import x509
@@ -83,7 +85,14 @@ def test_git_revision_reads_branches_detached_heads_and_packed_refs(tmp_path):
     assert git_revision(tmp_path) == {"branch": "unborn"}
 
 
-def test_run_metadata_includes_the_label_and_survives_a_missing_package(monkeypatch, tmp_path):
+def test_run_metadata_has_the_versions_used():
+    fields = run_metadata(Path(__file__).parent)
+    assert fields["packages"]["h11"] == importlib.metadata.version("h11")
+    assert fields["packages"]["paho-mqtt"] == importlib.metadata.version("paho-mqtt")
+    assert fields["openssl"] == ssl.OPENSSL_VERSION
+
+
+def test_run_metadata_includes_the_label_and_says_what_is_unknown(monkeypatch, tmp_path):
     monkeypatch.setenv("TTH_LABEL", "late-renewal")
 
     def missing(name):
@@ -92,7 +101,10 @@ def test_run_metadata_includes_the_label_and_survives_a_missing_package(monkeypa
     monkeypatch.setattr(importlib.metadata, "version", missing)
     fields = run_metadata(tmp_path)
     assert fields["label"] == "late-renewal"
-    assert "harness_version" not in fields and fields["python"]
+    assert fields["python"]
+    unknown = {"harness_version", "branch", "commit", "dut", "dut_version", "dut_config"}
+    assert {name for name, value in fields.items() if value is None} == unknown
+    assert set(fields["packages"].values()) == {None}
 
 
 def test_a_run_whose_records_could_not_be_stored_does_not_pass(pytester, monkeypatch, tmp_path):
