@@ -4,7 +4,8 @@ Each record is committed before anyone waiting on the journal can see it.
 
 Secrets are removed before a record is stored or seen by tests (REC-9). PEM
 private keys are always removed, and tests can name other secrets with
-add_secret(). Where something was removed, the text says so, and the record's
+add_secret(), which also cleans what the run's metadata says already. Where
+something was removed, the text says so, and the record's
 `removed` attribute lists what. Secrets in other encodings, such as a key in
 binary DER form or a password in base64, are not recognised.
 """
@@ -141,12 +142,19 @@ class Journal:
             return len(self._records)
 
     def add_secret(self, value: str | bytes, label: str = "secret") -> None:
-        """Remove `value` from all later records, wherever it appears."""
+        """Remove `value` from all later records, wherever it appears, and
+        from the run's metadata, which is stored before a test can name its
+        secrets. Earlier records keep it."""
         secret = value.encode() if isinstance(value, str) else bytes(value)
         if not secret:
             raise ValueError("a secret cannot be empty")
         with self._changed:
             self._secrets.append((secret, label))
+            removed: set[str] = set()
+            cleaned = self._scrub_value(self.metadata, removed)
+            if removed:
+                self.metadata = cleaned
+                self._store_metadata()
 
     def _scrub(self, data: bytes, removed: set[str]) -> bytes:
         def key(match: re.Match[bytes]) -> bytes:
@@ -226,10 +234,13 @@ class Journal:
         with self._changed:
             removed: set[str] = set()
             self.metadata.update(self._scrub_value(fields, removed))
-            self._execute(
-                "UPDATE runs SET metadata = ? WHERE run_id = ?",
-                (json.dumps(self.metadata, sort_keys=True), self.run_id),
-            )
+            self._store_metadata()
+
+    def _store_metadata(self) -> None:
+        self._execute(
+            "UPDATE runs SET metadata = ? WHERE run_id = ?",
+            (json.dumps(self.metadata, sort_keys=True), self.run_id),
+        )
 
     def section(self, title: str) -> Record:
         """Mark the start of a named part of a test, for reports to show."""

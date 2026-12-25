@@ -686,7 +686,9 @@ harness acting as the broker (`docs/history/analytics-evaluation.md`, section 9)
 seen by a test. PEM private keys are always removed. Tests name other secrets,
 such as tokens, with `journal.add_secret(value, label)`. The removed text is
 replaced with `[removed: <label>]`, and the record's `removed` attribute lists
-the labels. Keys in binary DER form, and secrets in other encodings such as
+the labels. The run's metadata is stored before the first test, so
+`add_secret()` cleans it too, but not the records that came earlier. Keys in
+binary DER form, and secrets in other encodings such as
 base64, are not recognised.
 
 #### Revoked certificates (TLS-11)
@@ -944,13 +946,28 @@ not affect how they work.
 things beyond the records of section 3:
 
 - **Run metadata,** a JSON object in `runs.metadata` (schema version 3). The
-  pytest plugin stores the host, the Python and harness versions, the pytest
-  arguments, the branch and commit (read from `.git`, so whether the tree had
-  uncommitted changes is unknown), and `label` from the `TTH_LABEL`
-  environment variable, which names the bug injected into the device. The
-  reports take a run without one for a clean run. A conftest adds the DUT's details with
-  `run_journal.set_metadata(dut=..., dut_version=...)`. Secrets are removed
-  from metadata as from records.
+  pytest plugin stores:
+  - `host`, `python`, `harness_version`, `pytest_args`, and `packages` and
+    `openssl`: the versions of the packages the harness uses, and of Python's
+    OpenSSL;
+  - `branch` and `commit`, read from `.git`, so whether the tree had
+    uncommitted changes is unknown;
+  - `label` from the `TTH_LABEL` environment variable, which names the bug
+    injected into the device. The reports take a run without one for a clean
+    run;
+  - `dut_config`, the `[dut]` table, with only the names of the variables in
+    its `env`, and `dut_file`, the file's path in the project (only its name
+    if it is elsewhere), with `dut_kind` and `dut_capabilities`;
+  - `log_contracts`, the version of each log contract used.
+
+  A conftest adds the DUT's details with
+  `run_journal.set_metadata(dut=..., dut_version=...)`. What isn't known is
+  `null`: a package that isn't installed, a commit outside a git repository,
+  a DUT whose version nobody gave (REC-4). Secrets are removed from metadata
+  as from records.
+- **The image flashed:** `device.flash` and `dut.flashed` hold its `sha256`
+  and `size` beside its path, as two builds can have the same path. They are
+  `null` if the file couldn't be read.
 - **Test phases:** `test.call_started` and `test.call_finished` records around
   the test function, so that reports can tell the test's own actions from its
   fixtures'.
@@ -962,7 +979,9 @@ things beyond the records of section 3:
 
 A `[dut]` file describes the DUT, its adapter and its log, so the same test can
 use a different DUT (DEV-4). Everything else, such as the channels and their
-certificates, is set up in Python, usually in fixtures.
+certificates, is set up in Python, usually in fixtures. A run stores the table,
+but not the values in its `env` (section 6). What is set up in Python is
+known by the commit.
 
 - The harness is for isolated test networks, not the public internet. A hardware
   DUT needs a network address it can reach, so that address is set explicitly.
@@ -973,6 +992,10 @@ certificates, is set up in Python, usually in fixtures.
 - Automatic removal covers only configured secrets and cannot recognise unknown
   ones. Databases and exports may therefore contain sensitive data and need
   suitable protection.
+- A secret doesn't belong in pytest's arguments or in a `[dut]` command. Both
+  are stored before a test can name the secret, and although `add_secret()`
+  then removes it from the metadata, the database file can keep traces of the
+  old text.
 
 ## 8. Design decisions
 

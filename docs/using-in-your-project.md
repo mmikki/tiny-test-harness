@@ -450,7 +450,14 @@ While the DUT is in use, every record names it as `dut_id`: the file's
 `id`, such as the device's serial number, or else its `name`. A suite that
 starts its device itself names it with `journal.set_dut("SN-0001")`.
 
-Each action is recorded with its command, duration and output. A tool that
+Each run stores the `[dut]` table, so a log from the wrong port or at the wrong
+speed can be explained later. **Put a password in `[dut.env]`,** never in a
+command or in pytest's arguments: of `env`, only the names are stored. Name it
+with `run_journal.add_secret(...)` as well, so that it is removed if the device
+or a tool prints it.
+
+Each action is recorded with its command, duration and output, and flashing
+also with the image's SHA-256 and size. A tool that
 fails, or that runs longer than `timeout` (120 s by default), is a harness
 error: the bench failed, so the test proves nothing.
 

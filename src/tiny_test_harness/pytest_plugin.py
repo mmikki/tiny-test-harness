@@ -9,6 +9,10 @@ The DUT is described by the `[dut]` table of the TOML file named by
 marked `@pytest.mark.needs("power", ...)` is skipped, with the reason, when
 the DUT lacks one of those capabilities, or when no DUT is configured.
 
+The run's metadata says what the run used (REC-4): run_metadata(), and the
+`[dut]` table as `dut_config`, without the values in its `env`. What isn't
+known is None.
+
 A test that raises Inconclusive does not pass, and pytest shows and counts it
 apart from failures (RUN-4). JUnit XML has no such outcome, so there it is a
 failure, or an error if found in setup or cleanup, with the property
@@ -21,13 +25,14 @@ import importlib.metadata
 import os
 import platform
 import socket
+import ssl
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from .device import Dut, dut_capabilities, load_dut, read_dut_config
+from .device import Dut, dut_capabilities, dut_config_metadata, load_dut, read_dut_config
 from .journal import ExpectationFailed, HarnessError, Inconclusive, Journal
 
 _JOURNAL = pytest.StashKey[Journal]()
@@ -35,6 +40,8 @@ _PHASES = pytest.StashKey[list]()
 _DUT_CONFIG = pytest.StashKey[dict | None]()
 _PRIORITY = ("error", "failed", "inconclusive", "skipped")
 _MAX_MESSAGE = 10_000
+# What the harness uses, if installed: its dependencies and optional ones.
+_PACKAGES = ("cryptography", "h11", "paho-mqtt", "pyserial", "pytest", "python-pkcs11")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -65,7 +72,15 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     journal.set_metadata(**run_metadata(session.config.rootpath))
     dut = session.config.stash.get(_DUT_CONFIG, None)
     if dut is not None:
-        journal.set_metadata(dut_kind=dut["kind"], dut_capabilities=sorted(dut_capabilities(dut)))
+        file = Path(session.config.getoption("--tth-dut")).resolve()
+        root = session.config.rootpath.resolve()
+        journal.set_metadata(
+            dut_kind=dut["kind"],
+            dut_capabilities=sorted(dut_capabilities(dut)),
+            dut_config=dut_config_metadata(dut),
+            # Outside the project, the folders say more about the computer than the run.
+            dut_file=str(file.relative_to(root)) if file.is_relative_to(root) else file.name,
+        )
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -81,22 +96,34 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 
 def run_metadata(root: Path) -> dict[str, Any]:
-    """What can be known about any run. Conftests add the DUT's details with
-    run_journal.set_metadata(), and TTH_LABEL names the run, for example the
-    bug injected into the DUT."""
+    """What can be known about any run, with None for what isn't. Conftests
+    add the DUT's details with run_journal.set_metadata(), and TTH_LABEL names
+    the run, for example the bug injected into the DUT: a run without a label
+    has none."""
     fields: dict[str, Any] = {
         "host": socket.gethostname(),
         "python": platform.python_version(),
         "pytest_args": sys.argv[1:],
+        "harness_version": _version("tiny-test-harness"),
+        "packages": {name: _version(name) for name in _PACKAGES},
+        "openssl": ssl.OPENSSL_VERSION,
+        "branch": None,
+        "commit": None,
+        "dut": None,
+        "dut_version": None,
+        "dut_config": None,
     }
-    try:
-        fields["harness_version"] = importlib.metadata.version("tiny-test-harness")
-    except importlib.metadata.PackageNotFoundError:
-        pass
     if label := os.environ.get("TTH_LABEL"):
         fields["label"] = label
     fields.update(git_revision(root))
     return fields
+
+
+def _version(package: str) -> str | None:
+    try:
+        return importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return None
 
 
 def git_revision(root: Path) -> dict[str, str]:

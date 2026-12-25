@@ -255,7 +255,6 @@ packages itself, for example from Debian, chooses its own versions.
 ([requirements.md](requirements.md) says what each has):
 - **CH-2:** a channel doesn't declare whether it sends, receives or both.
 - **CH-4:** no plug-ins for payload formats other than JSON.
-- **REC-4:** a run doesn't store its configuration.
 - **CH-3 and LOG-6:** decide whether what is built is enough, or what is
   missing.
 

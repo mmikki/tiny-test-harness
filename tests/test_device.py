@@ -4,9 +4,13 @@ and the pytest plugin's `needs` marker and `dut` fixture."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import sqlite3
 import sys
 import textwrap
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -21,7 +25,7 @@ from tiny_test_harness import (
     load_dut,
     read_dut_config,
 )
-from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities, load_decoder
+from tiny_test_harness.device import MAX_OUTPUT, dut_capabilities, dut_config_metadata, load_decoder
 from tiny_test_harness.tcp_proxy import reserve
 
 PY = sys.executable
@@ -178,8 +182,8 @@ def test_flashing_a_process_chooses_the_images_it_starts_with(journal, tmp_path,
         assert dut.wait_for_log("boot")["argv"][1] == "fw.elf"
     flashed = [r for r in journal.records(start) if r.type == "dut.flashed"]
     assert [r.attributes for r in flashed][:2] == [
-        {"firmware": "fw.elf"},
-        {"firmware": "settings.bin", "address": "0x20300000"},
+        {"firmware": "fw.elf", "sha256": None, "size": None},  # there is no such file
+        {"firmware": "settings.bin", "address": "0x20300000", "sha256": None, "size": None},
     ]
 
     plain = DutProcess(journal, [PY, script, "{firmware}"])
@@ -204,6 +208,36 @@ child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) 
 print(json.dumps({"event": "boot", "child": child.pid}), file=sys.stderr, flush=True)
 time.sleep(60)
 """
+
+
+def test_flashing_records_which_build_it_was(journal, tmp_path, monkeypatch):
+    """Two builds at one path differ in their hash (REC-4). A relative path is
+    read from the DUT's folder, as its command reads it."""
+    folder = tmp_path / "bench"
+    folder.mkdir()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "fw.elf").write_bytes(b"not this one")
+    board = Board(journal, {"flash": tool("pass") + ["{firmware}"]}, cwd=folder)
+    process = DutProcess(journal, [PY, "{firmware}"], cwd=folder)
+    for build in (b"first build", b"second"):
+        (folder / "fw.elf").write_bytes(build)
+        expected = {"sha256": hashlib.sha256(build).hexdigest(), "size": len(build)}
+        done = board.flash("fw.elf")
+        requested = journal.records()[done.related_to - 1]
+        for record in (requested, process.flash("fw.elf")):
+            assert {k: record.attributes[k] for k in expected} == expected
+
+    # Not a file, or one that can't be read: the tool says so, if it matters.
+    (folder / "loop").symlink_to("loop")
+    for image in (folder, "loop"):
+        assert process.flash(image).attributes["sha256"] is None
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError("no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", refuse)
+        assert process.flash("fw.elf").attributes["size"] is None
 
 
 def test_power_off_kills_what_a_wrapper_started_too(journal, tmp_path):
@@ -503,3 +537,53 @@ def test_the_plugin_skips_what_the_dut_cannot_do(pytester, monkeypatch, tmp_path
     result = pytester.runpytest_subprocess()
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*must be 'board' or 'process'*"])
+
+
+STORED = """
+[dut]
+kind = "board"
+built = 2026-12-25
+[dut.commands]
+reset = ["reset-tool", "--token", "hunter2-hunter2"]
+[dut.env]
+WIFI_PASSWORD = "correct horse"
+PROBE = "0483:374b"
+[dut.serial]
+port = "/dev/ttyACM0"
+baudrate = 9600
+"""
+
+
+def test_a_run_stores_its_dut_configuration_without_secrets(pytester, monkeypatch, tmp_path):
+    """REC-4 and REC-9: a secret that a test names only later goes too."""
+    monkeypatch.setenv("TTH_JOURNAL", str(tmp_path / "run.db"))
+    monkeypatch.delenv("TTH_DUT", raising=False)
+    pytester.makeconftest('pytest_plugins = ["tiny_test_harness.pytest_plugin"]')
+    pytester.makepyfile("def test_it(run_journal): run_journal.add_secret('hunter2-hunter2', 'token')")
+    inside = pytester.mkdir("boards") / "bench.toml"
+    outside = tmp_path / "outside.toml"
+    for file in (inside, outside):
+        file.write_text(STORED)
+        pytester.runpytest_subprocess(f"--tth-dut={file}").assert_outcomes(passed=1)
+
+    with closing(sqlite3.connect(tmp_path / "run.db")) as db:
+        runs = [text for (text,) in db.execute("SELECT metadata FROM runs ORDER BY started_at")]
+    assert not any(secret in text for text in runs for secret in ("hunter2", "correct horse"))
+    first, second = map(json.loads, runs)
+    assert first["dut_config"] == {
+        "kind": "board",
+        "built": "2026-12-25",
+        "commands": {"reset": ["reset-tool", "--token", "[removed: token]"]},
+        "env": ["PROBE", "WIFI_PASSWORD"],
+        "serial": {"port": "/dev/ttyACM0", "baudrate": 9600},
+    }
+    assert first["dut_file"] == "boards/bench.toml"
+    assert second["dut_file"] == "outside.toml"  # not whose folder it is in
+    assert first["dut_version"] is None  # nobody said
+
+
+def test_an_env_that_is_not_a_table_is_not_stored():
+    assert dut_config_metadata({"kind": "board", "env": "PASSWORD=x", "base": "/home/someone"}) == {
+        "kind": "board",
+        "env": None,
+    }
