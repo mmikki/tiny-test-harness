@@ -79,6 +79,19 @@ def test_finds_events_that_happened_before_the_wait(server, own_journal):
     assert arrived in own_journal.records()
 
 
+def test_a_slow_database_does_not_change_a_records_time(own_journal, monkeypatch):
+    execute = own_journal._execute
+
+    def slowly(*args):
+        time.sleep(0.2)
+        execute(*args)
+
+    monkeypatch.setattr(own_journal, "_execute", slowly)
+    started = time.monotonic()
+    record = own_journal.append("lifecycle", "test.section", attributes={"title": "slow"})
+    assert record.mono_time - started < 0.1 < 0.2 <= time.monotonic() - started
+
+
 def test_timeout_shows_the_timeline(server, own_journal):
     with connect(server):
         server.wait_for_connection()

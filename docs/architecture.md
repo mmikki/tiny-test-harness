@@ -146,6 +146,38 @@ marked complete only when its journal is closed without one.
 The in-memory journal grows with the length of the run, and nothing is removed
 from it before the end.
 
+### How late a record's time can be
+
+A record's time is when the harness saw the data, not when the DUT sent it
+(QUA-3). It is taken before the record is stored, so a slow database doesn't
+change it. What comes before it depends on the channel. The numbers are the
+median and the 99th percentile of 200 events on a laptop, on 2026-12-24, from
+just before a program on the same computer sent the data, or just after it put
+the file in place. A real network or a busy computer adds to them.
+
+| Records | The time is when | Measured | What can make it later |
+|---|---|---|---|
+| Log of a process, `dut.stdout`, Mosquitto's log | the whole line has been read from the pipe | 0.3 ms, 0.3 ms | The program keeps its output in a buffer, as C's `printf` does when it writes to a pipe: flush after each line. |
+| `dut.exited` | the process has ended and its output has been read to the end | not measured | A child process that still has the output open. |
+| Log from a serial port | the line ending has been read | 0.4 ms, 0.5 ms without a real port | A USB adapter's buffer, a few milliseconds; the baud rate, about 1 ms per 10 characters at 115200. |
+| `http.request` | the whole request has arrived, with its body | 0.6 ms, 0.8 ms | A large body, or a slow network. `tcp.accepted` and `tls.handshake` show when the connection was made. |
+| `http.response` | the response has been written to the socket; over 1 MiB, only its headers | not measured | The DUT gets it later. For a large body, `http.response_sent` is the end. |
+| `mqtt.publish`, received by `MqttClient` | the broker has passed the message on | 1.5 ms, 1.9 ms, with the proxy in between | The broker, and whatever is between it and the DUT. |
+| `mqtt.packet`, in `MqttProxy` | the proxy has read the whole packet, from either side | 0.6 ms, 0.7 ms | For a packet to the DUT it is early instead: the packet is sent on after it. If a test holds the packet, `fault.mqtt_released` shows when it went on. |
+| `tcp.connected`, in `TcpProxy` | the proxy has reached the server too | 0.2 ms, 0.8 ms | A server that is slow to accept. Other new connections wait meanwhile, for up to 5 s. |
+| `tls.client_hello` and `tls.server_hello`, in `TcpProxy` | the message has been sent on | not measured | `hold()`: it is recorded only after `release()`. |
+| `file.created`, `file.modified`, `file.deleted` | the directory is checked, every 10 ms (`poll_interval`) | 7 ms, 14 ms | A longer `poll_interval`, or a directory with many files. |
+
+- **Now and then there is a longer pause:** one of the 200 HTTP requests took
+  about 20 ms, in each of two measurements.
+- **Compare times on one channel** where you can: its delay is then much the
+  same on both sides. For a tight limit between two channels, allow for both
+  delays.
+- **`seq` is the order in which records were stored.** While the harness
+  carries out a test's action, other records wait for it but keep their own
+  times, so a record's time can be a little earlier than that of the one before
+  it.
+
 ## 4. Expectations
 
 Tests check the journal in two ways. Step-by-step waits are the main way,
