@@ -24,6 +24,14 @@ minor release may change the public API. Every such change is listed under
   of the variables in its `env`, the versions of the packages the harness uses
   and of OpenSSL, and the SHA-256 and size of each image flashed. The database
   schema is the same.
+- **Performance is measured:** `scripts/check.sh performance` sends 500 MQTT
+  messages a second through the proxy and the broker, and checks that none is
+  lost (QUA-1) and that 99% of them are answered within 10 ms (QUA-2). Both
+  hold for 10 minutes on a laptop, with the fix below for the pauses of a long
+  recording. HTTP isn't measured yet.
+  `scripts/performance-compare.sh` measures the harness without and with a
+  change, in turn, and `scripts/performance-reserved.sh` does so on processor
+  cores that nothing else uses.
 
 ### Changed
 
