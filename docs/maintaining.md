@@ -231,8 +231,7 @@ packages itself, for example from Debian, chooses its own versions.
    gh release create vX.Y.Z --title "X.Y.Z" --notes "<the changelog entry>"
    ```
 
-6. **Package:** not published yet. Distribution, PyPI included, is decided
-   in a later 0.x release (section 5).
+6. **Package:** not on PyPI yet. Section 5 says what has to happen first.
 
 ## 5. Roadmap
 
@@ -261,13 +260,12 @@ packages itself, for example from Debian, chooses its own versions.
 | **0.18.0** | Inconclusive results (RUN-4): a test can say that its evidence doesn't settle the question, and a check that nothing was logged does so over a gap in the log (LOG-7). Also a fix for proxies that connected to themselves. Released 2026-12-23. |
 | **0.19.0** | Revoked certificates (TLS-11): a test's CA makes the list of the certificates it has revoked, and the broker refuses the devices on it, for the lean-c-iot-client's test of a revoked device. Released 2026-12-24. |
 | **0.19.1** | Fixes: a broker and a software TPM keep their ports, a connection that reaches only itself is no server, and the sequence diagram shows a change of the broker's rules, and both ends of every arrow in a test without a device. Released 2026-12-24. |
-| **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2; MQTT measured on 2026-12-26, HTTP isn't yet), and the security gate (built on 2026-12-24). Distribution is decided here: PyPI, and a published test container. |
-| **Hardware, once a reference device is chosen** | Validation on the reference device. A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
+| **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2; MQTT measured on 2026-12-26, HTTP isn't yet), and the security gate (built on 2026-12-24). |
+| **Hardware, once a reference device is chosen** | Validation on the reference device: a project's real test suite, with flashing, power cycles and serial logs. PyPI and a published test container are looked at again after it (the decision below). A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done (the list below). |
 
 **To do before 0.20.0:**
 - Measure HTTP at QUA-1's rate too, not only MQTT (QUA-2).
-- Decide the distribution: PyPI, and a published test container.
 
 **To do about the checks:**
 - Make the secrets job and the two arm64 jobs required for a merge, after a
@@ -284,3 +282,13 @@ packages itself, for example from Debian, chooses its own versions.
 - **Storage:** SQLite. PostgreSQL (REC-6) is not planned.
 - **Maintenance:** a hobby project, maintained on a best-effort basis.
 - **Hardware:** the only open point is the choice of the reference device.
+- **Distribution** (2026-12-26): not on PyPI yet, and no published test
+  container. Projects install a release from its tag, and build the container
+  from the `Containerfile`. The harness hasn't been used with real hardware,
+  few projects use it, and what the hardware teaches may change the API, while
+  a version published on PyPI can't be taken back and used again. This is
+  looked at again when all three hold:
+  1. A project's real test suite has run on a real board for a few weeks, with
+     flashing, power cycles and serial logs.
+  2. Two or three releases in a row have needed no breaking change.
+  3. Someone other than the owner has followed the guide to a first test.
