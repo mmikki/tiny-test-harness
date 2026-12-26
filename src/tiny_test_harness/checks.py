@@ -7,7 +7,8 @@
              body={"state": "online"}, within=2),
     ], name="installation", total=5)
 
-Each step is a record selector (see selectors.py) with a label. The steps
+Each step is a record selector (see selectors.py) with a label. A body
+is read as JSON, or with the step's `codec` in another format. The steps
 must match records in this order: each step matches the first record after
 the previous step's record. Records in between are allowed. With `within`,
 a step must come within that many seconds of the previous step, or of the
@@ -27,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import selectors
-from .channel import DEFAULT_TIMEOUT, Differences, closest
+from .channel import DEFAULT_TIMEOUT, Codec, Differences, closest
 from .journal import ExpectationFailed, Journal, Record, format_timeline
 
 
@@ -36,11 +37,15 @@ class Step:
     label: str
     selector: dict[str, Any] = field(default_factory=dict)
     within: float | None = None
+    codec: Codec | None = None
 
 
-def step(label: str, *, within: float | None = None, **selector: Any) -> Step:
-    """A step of a sequence: a label, a record selector, and an optional time limit."""
-    return Step(label, selectors.check(selector), within)
+def step(label: str, *, within: float | None = None, codec: Codec | None = None, **selector: Any) -> Step:
+    """A step of a sequence: a label, a record selector, and an optional time
+    limit. `codec` reads the selector's `body` in another format than JSON."""
+    if codec is not None and "body" not in selector:
+        raise ValueError("codec reads the body, so the step needs one to compare")
+    return Step(label, selectors.check(selector), within, codec)
 
 
 def expect_sequence(
@@ -73,11 +78,11 @@ def expect_sequence(
             limits.append((start_time + total, f"{total:g} s of the start (total)"))
         deadline, limit_text = min(limits) if limits else (time.monotonic() + timeout, None)
 
-        def wanted(r: Record, selector: dict[str, Any] = s.selector) -> bool:
-            return r.kind != "result" and selectors.matches(r, selector)
+        def wanted(r: Record, s: Step = s) -> bool:
+            return r.kind != "result" and selectors.matches(r, s.selector, s.codec)
 
-        def compared(r: Record, selector: dict[str, Any] = s.selector) -> Differences | None:
-            return selectors._compare(r, selector)
+        def compared(r: Record, s: Step = s) -> Differences | None:
+            return selectors._compare(r, s.selector, s.codec)
 
         began = time.monotonic()
         record = journal.wait(
@@ -158,7 +163,7 @@ def _record(
             "step": index,
             "of": len(steps),
             "label": s.label,
-            "selector": s.selector,
+            "selector": selectors.storable(s.selector),
             "within": s.within,
             "elapsed": round(record.mono_time - previous, 6) if record else None,
         },

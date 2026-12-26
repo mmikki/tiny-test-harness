@@ -22,7 +22,7 @@ from typing import Any
 
 import h11
 
-from .channel import DEFAULT_TIMEOUT, Channel
+from .channel import DEFAULT_TIMEOUT, Channel, Codec, decoded, encoded
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .tcp_proxy import send_at_once
 from .tls_hello import ClientHello, peek_client_hello
@@ -179,16 +179,24 @@ class Request:
         except ValueError as error:
             raise ExpectationFailed(f"request body is not valid JSON: {error}") from error
 
+    def decode(self, codec: Codec) -> Any:
+        """The body in another format than JSON."""
+        return decoded(self.body, codec, "request body")
+
     def respond(
         self,
         status: int,
         *,
         json_body: Any = None,
-        body: bytes = b"",
+        body: bytes | Any = b"",
         headers: dict[str, str] | None = None,
         cut_after: int | None = None,
+        codec: Codec | None = None,
     ) -> Record:
         """Send a response and return its record.
+
+        The body is bytes. With `codec`, it is any value, sent in the codec's
+        format and with its content type, unless `headers` has one.
 
         With `cut_after`, only that many bytes of the body are sent, and then
         the connection is dropped, as if the network failed. The headers still
@@ -196,12 +204,18 @@ class Request:
         """
         if json_body is not None and body:
             raise ValueError("use either json_body or body, not both")
+        if codec is not None and (json_body is not None or body == b""):
+            raise ValueError("codec needs a body to encode, and can't be used with json_body")
         all_headers = dict(headers or {})
         names = {name.lower() for name in all_headers}
         if json_body is not None:
             body = json.dumps(json_body).encode()
             if "content-type" not in names:
                 all_headers["Content-Type"] = "application/json"
+        elif codec is not None:
+            body = encoded(body, codec)
+            if codec.content_type and "content-type" not in names:
+                all_headers["Content-Type"] = codec.content_type
         if "content-length" not in names and status not in (204, 304):
             all_headers["Content-Length"] = str(len(body))
 

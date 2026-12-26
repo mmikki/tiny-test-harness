@@ -525,6 +525,7 @@ property `tth_outcome` = `inconclusive`.
 | A device whose certificate is revoked | `CertificateAuthority.revocation_list()`, `Mosquitto(revocation_lists=...)` | `docs/device-identity.md` |
 | Files the device reads and writes | `Directory` | T1, T10 |
 | Keys in a PKCS#11 token | `tiny_test_harness.pkcs11` | T30, T31 |
+| Payloads in CBOR, Protocol Buffers or another format | `Codec`, given to `publish()`, `decode()`, `respond()`, `write()` and `step()` | `docs/architecture.md`, section 5.1; `tests/test_codec.py` |
 | Order and timing across channels, data budgets | `expect_sequence()`, `expect_data_at_most()` | the tour, `test_tour.py` |
 
 `tests/sensor_gateway/conftest.py` sets up all of these for the sample

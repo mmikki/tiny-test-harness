@@ -31,7 +31,7 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 from paho.mqtt.subscribeoptions import SubscribeOptions
 
-from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, compare_line
+from .channel import DEFAULT_TIMEOUT, Channel, Codec, Compare, Differences, compare_line, decoded, encoded
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .tcp_proxy import reserve, send_at_once
 
@@ -363,6 +363,10 @@ class Publish:
         except ValueError as error:
             raise ExpectationFailed(f"{self.topic}: payload is not valid JSON: {error}") from error
 
+    def decode(self, codec: Codec) -> Any:
+        """The payload in another format than JSON."""
+        return decoded(self.payload, codec, f"{self.topic}: payload")
+
 
 class MqttClient(Channel):
     """An MQTT 5 client that records every message it receives.
@@ -436,8 +440,13 @@ class MqttClient(Channel):
         payload_format: int | None = None,
         message_expiry: int | None = None,
         user_properties: Sequence[tuple[str, str]] = (),
+        codec: Codec | None = None,
     ) -> Record:
         """Publish a message, and wait until the broker has it.
+
+        A payload that is not bytes or text is sent as JSON. With `codec`, any
+        payload is sent in its format. The content type is still sent only
+        when given, as it changes what the DUT receives.
 
         The MQTT 5 properties are sent only when given, and are recorded in
         the same attributes as a received message's.
@@ -446,12 +455,7 @@ class MqttClient(Channel):
         it is written to the socket. Waiting for the broker happens after the
         record, so that the journal is free for any reaction.
         """
-        if isinstance(payload, str):
-            data = payload.encode()
-        elif isinstance(payload, bytes):
-            data = payload
-        else:
-            data = json.dumps(payload).encode()
+        data = encoded(payload, codec)
         recorded = _properties(content_type, payload_format, message_expiry, user_properties)
         attributes: dict[str, Any] = {"topic": topic, "qos": qos, "retain": retain, **recorded}
         properties = None

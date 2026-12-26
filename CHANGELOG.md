@@ -10,6 +10,10 @@ minor release may change the public API. Every such change is listed under
 
 ### Added
 
+- **Payload formats other than JSON** (CH-4): a `Codec`, made of a project's
+  own functions for CBOR, Protocol Buffers or another format, given to
+  `publish()`, `respond()`, `Directory.write()` and a sequence's `step()`, and
+  to the new `decode()` of messages, packets, requests and file changes.
 - **The commit from the environment:** `TTH_COMMIT` and `TTH_BRANCH` give a
   run its commit and branch where `.git` can't be read, such as in a container
   that has only a git worktree.

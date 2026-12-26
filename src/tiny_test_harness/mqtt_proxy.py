@@ -60,7 +60,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, closest, differences
+from .channel import DEFAULT_TIMEOUT, Channel, Codec, Compare, Differences, closest, decoded, differences
 from .http_server import describe_certificate
 from .journal import ExpectationFailed, HarnessError, Journal, Record, format_timeline
 from .mqtt_codec import MAX_REMAINING_LENGTH, V311, Decoder, Packet, Session, encode, encode_varint
@@ -119,6 +119,10 @@ class MqttPacket:
     @property
     def payload(self) -> bytes:
         return self.record.body or b""
+
+    def decode(self, codec: Codec) -> Any:
+        """A PUBLISH packet's payload in the codec's format."""
+        return decoded(self.payload, codec, f"the {self.type} packet's payload")
 
     def __getitem__(self, key: str) -> Any:
         return self.fields[key]

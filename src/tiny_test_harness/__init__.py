@@ -1,4 +1,4 @@
-from .channel import Channel
+from .channel import Channel, Codec
 from .checks import Step, expect_sequence, step
 from .contract import LogContract
 from .device import Adapter, Board, Dut, load_dut, read_dut_config
@@ -14,6 +14,7 @@ __all__ = [
     "Adapter",
     "Board",
     "Channel",
+    "Codec",
     "Connection",
     "Directory",
     "Dut",

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .channel import DEFAULT_TIMEOUT, Channel, Compare, Differences, differences, similar
+from .channel import DEFAULT_TIMEOUT, Channel, Codec, Compare, Differences, decoded, differences, encoded, similar
 from .journal import ExpectationFailed, Journal, Record
 
 CHANGES = ("created", "modified", "deleted")
@@ -57,6 +57,12 @@ class FileChange:
             return json.loads(self.content)
         except ValueError as error:
             raise ExpectationFailed(f"{self.name} is not valid JSON: {error}") from error
+
+    def decode(self, codec: Codec) -> Any:
+        """The content in another format than JSON."""
+        if self.content is None:
+            raise ExpectationFailed(f"no content was recorded for {self.name}")
+        return decoded(self.content, codec, self.name)
 
 
 class Directory(Channel):
@@ -101,19 +107,15 @@ class Directory(Channel):
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def write(self, name: str, data: bytes | str | Any, *, atomic: bool = True) -> Record:
+    def write(self, name: str, data: bytes | str | Any, *, atomic: bool = True, codec: Codec | None = None) -> Record:
         """Write a file. Data that is not bytes or text is written as JSON.
+        With `codec`, any data is written in its format.
 
         If `atomic` is true, the content goes to a temporary file that is then
         renamed, so a reader never sees part of it.
         """
         target = self._file(name)
-        if isinstance(data, str):
-            content = data.encode()
-        elif isinstance(data, bytes):
-            content = data
-        else:
-            content = json.dumps(data).encode()
+        content = encoded(data, codec)
 
         attributes = {"name": name, "atomic": atomic}
         if not atomic:

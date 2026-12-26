@@ -274,7 +274,6 @@ packages itself, for example from Debian, chooses its own versions.
 **"Must" requirements that are only partly done,** on 2026-12-24
 ([requirements.md](requirements.md) says what each has):
 - **CH-2:** a channel doesn't declare whether it sends, receives or both.
-- **CH-4:** no plug-ins for payload formats other than JSON.
 
 **Standing decisions** (2026-12-05):
 - **Platform:** Linux.
