@@ -391,6 +391,19 @@ mqtt.publish("devices/42/commands", {"cmd": "report"}, qos=1)
 mqtt.publish("devices/42/commands", b"\x01", content_type="application/x-cbor", message_expiry=30)
 ```
 
+**Other formats than JSON** (CH-4): a project gives a `Codec`, two functions
+and a name, to the calls that send or read a payload. MQTT messages, proxy
+packets, HTTP bodies, files and the steps of `expect_sequence()` take one. The
+harness has no codecs of its own, no list of them, and doesn't choose one by
+content type, so a test always says how it reads a payload. Records keep the
+bytes, whatever the format.
+
+```python
+CBOR = Codec("CBOR", cbor2.dumps, cbor2.loads, content_type="application/cbor")
+mqtt.publish("devices/42/commands", {"cmd": "report"}, codec=CBOR)
+assert mqtt.wait_for_publish("devices/42/status").decode(CBOR) == {"state": "ready"}
+```
+
 Client mode cannot see the DUT's CONNECT packet, so its client ID, will and
 keep-alive are not visible. Nor are its subscriptions, acknowledgements or TLS
 handshakes. Mosquitto's own log records connections, disconnections, client IDs

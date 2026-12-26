@@ -8,6 +8,13 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Payload formats other than JSON** (CH-4): a `Codec`, made of a project's
+  own functions for CBOR, Protocol Buffers or another format, given to
+  `publish()`, `respond()`, `Directory.write()` and a sequence's `step()`, and
+  to the new `decode()` of messages, packets, requests and file changes.
+
 ## [0.20.0] - 2026-12-26
 
 Performance, measured and improved, and records that hold more of what

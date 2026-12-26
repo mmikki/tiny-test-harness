@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import difflib
+import json
 import time
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from .journal import ExpectationFailed, Inconclusive, Journal, Record, format_timeline
@@ -17,6 +19,51 @@ DEFAULT_TIMEOUT = 5.0
 Differences = dict[str, tuple[Any, Any]]
 Compare = Callable[[Record], Differences | None]
 CLOSEST = 3  # how many records a failure shows as the closest
+
+
+@dataclass(frozen=True)
+class Codec:
+    """A payload format other than JSON, such as CBOR, given to the calls that
+    send or read a payload (CH-4):
+
+        CBOR = Codec("CBOR", cbor2.dumps, cbor2.loads, content_type="application/cbor")
+
+    `encode` turns a value into bytes, and `decode` bytes into a value, or
+    raises any exception if it can't. For the body of a sequence's step,
+    `decode` must return a dictionary. HTTP answers get `content_type`,
+    unless the test sets another.
+
+    The journal keeps the bytes, with secrets replaced by a marker of another
+    length. In a binary format, a received MQTT message or a file that held
+    a secret may therefore not decode.
+    """
+
+    name: str
+    encode: Callable[[Any], bytes]
+    decode: Callable[[bytes], Any]
+    content_type: str | None = None
+
+
+def encoded(data: Any, codec: Codec | None) -> bytes:
+    """What to send for `data`: what the codec makes of it, or else bytes as
+    they are, text as UTF-8, and anything else as JSON."""
+    if codec is not None:
+        made = codec.encode(data)
+        if not isinstance(made, bytes):
+            raise TypeError(f"the {codec.name} codec's encode() returned {type(made).__name__}, not bytes")
+        return made
+    if isinstance(data, str):
+        return data.encode()
+    return data if isinstance(data, bytes) else json.dumps(data).encode()
+
+
+def decoded(data: bytes, codec: Codec, what: str) -> Any:
+    """What the codec reads from `data`. If it can't, the test fails, and
+    `what` says where the data came from."""
+    try:
+        return codec.decode(data)
+    except Exception as error:
+        raise ExpectationFailed(f"{what} is not valid {codec.name}: {error or repr(error)}") from error
 
 
 class _Missing:
