@@ -12,6 +12,7 @@ binary DER form or a password in base64, are not recognised.
 
 from __future__ import annotations
 
+import gc
 import json
 import re
 import sqlite3
@@ -70,6 +71,7 @@ ALTER TABLE records ADD COLUMN dut_id TEXT;
 }
 SCHEMA_VERSION = max(_MIGRATIONS)
 OUTCOMES = ("passed", "failed", "inconclusive", "error", "skipped")
+SETTLE_EVERY = 2_000  # records
 _PRIVATE_KEY = re.compile(rb"-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY-----.*?-----END \1PRIVATE KEY-----", re.DOTALL)
 
 
@@ -114,6 +116,7 @@ class Journal:
         self._changed = threading.Condition()
         self._error: BaseException | None = None
         self._secrets: list[tuple[bytes, str]] = []
+        self._settled = False
         self.metadata: dict[str, Any] = {}
         self.path = Path(path)
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -126,6 +129,7 @@ class Journal:
         except BaseException:
             self._db.close()
             raise
+        self._settle()  # now, as the first time takes longest: no device waits yet
 
     def _open_schema(self, path: str | Path) -> None:
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
@@ -211,7 +215,25 @@ class Journal:
             )  # fmt: skip
             self._records.append(r)
             self._changed.notify_all()
+            if r.seq % SETTLE_EVERY == 0:
+                self._settle()
             return r
+
+    def _settle(self) -> None:
+        """Keep Python's garbage collector from looking through old records.
+
+        The journal keeps every record, so there is nothing to collect among
+        them, but each full collection looked at them all, and stopped every
+        thread meanwhile: for 0.9 s at 800,000 records, which a device sees
+        as a server that answers late (QUA-2). So the collector sets aside
+        what is in use now, records and all else, until close(). Collecting
+        first keeps garbage from being set aside with it. The first time takes
+        longest, about 10 ms, as it looks through all that Python has loaded.
+        """
+        if gc.isenabled():  # otherwise there are no such pauses
+            gc.collect()
+            gc.freeze()
+            self._settled = True
 
     def append_after(self, action: Callable[[], object], kind: str, type: str, **fields: Any) -> Record:
         """Carry out an action, then record it if it succeeded.
@@ -336,6 +358,8 @@ class Journal:
                     )
             finally:
                 self._db.close()
+                if self._settled:
+                    gc.unfreeze()
 
 
 def format_timeline(records: list[Record]) -> str:

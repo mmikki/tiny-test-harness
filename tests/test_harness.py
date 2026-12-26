@@ -1,5 +1,6 @@
 """Tests of the harness itself. They use their own journals, not the run's."""
 
+import gc
 import http.client
 import json
 import socket
@@ -8,6 +9,7 @@ import ssl
 import struct
 import threading
 import time
+import weakref
 from contextlib import closing
 from xml.etree import ElementTree
 
@@ -23,7 +25,8 @@ from tiny_test_harness import (
     Journal,
     http_server,
 )
-from tiny_test_harness.journal import _MIGRATIONS, format_timeline
+from tiny_test_harness import journal as journal_module
+from tiny_test_harness.journal import _MIGRATIONS, Record, format_timeline
 
 
 @pytest.fixture
@@ -534,3 +537,54 @@ def test_client_certificate_is_recorded(own_journal, ca):
         assert server.wait_for_connection().peer_certificate["issuer"].endswith(f"O=trustme v{trustme.__version__}")
         request.respond(204)
         connection.close()
+
+
+def test_the_garbage_collector_leaves_old_records_alone(db_path, monkeypatch):
+    """It would stop every thread for longer the more records there are, and
+    a device would wait meanwhile. Checked by what the collector looks
+    through, not by time, which depends on the computer."""
+    monkeypatch.setattr(journal_module, "SETTLE_EVERY", 50)
+    loaded_before = [object()]
+    assert any(o is loaded_before for o in gc.get_objects())
+    journal = Journal(db_path)
+
+    def looked_through() -> int:
+        return len({id(o) for o in gc.get_objects() if isinstance(o, Record)} & {id(r) for r in journal.records()})
+
+    class Node:
+        pass
+
+    try:
+        # Set aside at once: the first time takes longest, and no device waits yet.
+        assert not any(o is loaded_before for o in gc.get_objects())
+        for _ in range(49):
+            journal.append("message", "test", attributes={"nested": {"a": [1]}})
+        assert looked_through() == 49
+        node = Node()
+        node.itself = node  # garbage that only the collector can free
+        garbage = weakref.ref(node)
+        del node
+        journal.append("message", "test")
+        assert looked_through() == 0
+        assert garbage() is None, "set aside with the records, so never freed"
+        for _ in range(120):
+            journal.append("message", "test")
+        assert looked_through() == 20
+    finally:
+        journal.close()
+    assert looked_through() == 170  # freed as any object, once nobody uses them
+
+
+def test_a_switched_off_garbage_collector_is_left_alone(db_path, monkeypatch):
+    monkeypatch.setattr(journal_module, "SETTLE_EVERY", 2)
+    set_aside = gc.get_freeze_count()
+    gc.disable()
+    journal = Journal(db_path)
+    try:
+        for _ in range(5):
+            journal.append("message", "test")
+        assert gc.get_freeze_count() == set_aside
+    finally:
+        gc.enable()
+        journal.close()
+    assert gc.get_freeze_count() == set_aside
