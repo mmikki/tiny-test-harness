@@ -9,6 +9,13 @@ Each line is classified the same way for every source:
 - Other lines are `log.invalid` records, which fail the test when the
   channel is closed; or, with `plain_lines=True`, `log.text` records, which
   wait_for_line() and log_lines() check, without failing the test.
+- A line that the decoder raises an error for, as a corrupt one may make it,
+  is one of those other lines. Its record says what the `error` was, and the
+  next line is read as usual (LOG-6).
+
+The original line is kept as the record's body (CH-3) wherever the attributes
+don't hold all of it: for `log.invalid`, for an event from a decoder, and for
+plain text with bytes that aren't UTF-8.
 
 With a `contract` (contract.py), each event is also checked against it
 (LOG-5). An event that breaks it is recorded all the same, so waits find it,
@@ -44,7 +51,8 @@ _PLAIN_LINES_RENAMED = "log_contract=False is now plain_lines=True; the old name
 
 Decoder = Callable[[bytes], "dict[str, Any] | None"]
 """Turns one log line, without its line ending, into an event: a dict with
-an "event" field. Returns None for a line that isn't an event."""
+an "event" field. Returns None for a line that isn't an event. An error that it
+raises counts as that too, and is recorded."""
 
 
 @dataclass(frozen=True)
@@ -75,6 +83,16 @@ def json_event(line: bytes) -> dict[str, Any] | None:
     except ValueError:
         return None
     return event if isinstance(event, dict) and isinstance(event.get("event"), str) else None
+
+
+def decode(decoder: Decoder, line: bytes) -> tuple[dict[str, Any] | None, str | None]:
+    """The line's event, or None and what went wrong, if anything did. Any
+    error counts: a corrupt line can make a decoder raise whatever it likes,
+    and must not stop the log."""
+    try:
+        return decoder(line), None
+    except Exception as error:
+        return None, f"{type(error).__name__}: {error}"
 
 
 def _close_after(channel: Any, exc_type: type[BaseException] | None) -> None:
@@ -239,11 +257,12 @@ class LogChannel(Channel):
     def _record_line(self, line: bytes, **extra: Any) -> Record:
         """Record one log line, without its line ending. `extra` attributes
         describe the line itself, such as `partial` for a line cut short."""
-        event = self.decoder(line)
+        event, error = decode(self.decoder, line)
         if event is not None:
             record = self.journal.append(
-                "message", "log.event", channel=self.name, direction="inbound", attributes={**event, **extra}
-            )
+                "message", "log.event", channel=self.name, direction="inbound", attributes={**event, **extra},
+                body=None if self.decoder is json_event else line,  # JSON's fields say it all
+            )  # fmt: skip
             missing = self._sequence.missing(event) if self._sequence else 0
             if missing:
                 self.journal.append(
@@ -259,10 +278,13 @@ class LogChannel(Channel):
                                 "problem": "; ".join(problems)},
                 )  # fmt: skip
             return record
+        if error is not None:
+            extra["error"] = error
         if self.plain_lines:
+            text = line.decode(errors="replace")
             return self.journal.append(
                 "message", "log.text", channel=self.name, direction="inbound",
-                attributes={"line": line.decode(errors="replace"), **extra},
+                attributes={"line": text, **extra}, body=None if text.encode() == line else line,
             )  # fmt: skip
         return self.journal.append(
             "message", "log.invalid", channel=self.name, direction="inbound", body=line, attributes=extra
@@ -277,7 +299,12 @@ class LogChannel(Channel):
         events, and events that break the contract."""
         records = [r for r in self.journal.records(self._start) if r.channel == self.name]
         problems = []
-        invalid = [(r.body or b"").decode(errors="replace") for r in records if r.type == "log.invalid"]
+        invalid = [
+            (r.body or b"").decode(errors="replace")
+            + (f"  (the decoder failed: {r.attributes['error']})" if "error" in r.attributes else "")
+            for r in records
+            if r.type == "log.invalid"
+        ]
         if invalid:
             problems.append(f"wrote {len(invalid)} log lines that are not events:\n{_listed(invalid)}")
         broken = [

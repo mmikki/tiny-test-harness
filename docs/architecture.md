@@ -821,7 +821,7 @@ work for directories on a hardware DUT, for example over SSH (FILE-4).
 A DUT that runs as a local process is started, stopped (SIGTERM) and killed
 (SIGKILL) through a process channel. Its stderr is the log source of section
 5.3, framed as lines and decoded as JSON. Each line becomes a `log.event`
-record, or `log.invalid` if it isn't an event. Each exit is recorded after
+record, or `log.invalid` if it isn't an event or the decoder fails on it. Each exit is recorded after
 the process's last log line, with its exit code and whether the test caused
 it.
 

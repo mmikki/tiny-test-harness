@@ -454,6 +454,11 @@ def test_a_saved_log_can_have_a_decoder(monkeypatch, capsys, contract_file, tmp_
     )
     code, out, _ = run(monkeypatch, capsys, contract_file, "--decoder", f"{decoder}:decode", stdin=b"~ready\n")
     assert code == 0 and "1 events" in out
+    # A line that the decoder fails on is one more problem, not the end.
+    lines = b"~\xff\n~ready\n"
+    code, out, _ = run(monkeypatch, capsys, contract_file, "--decoder", f"{decoder}:decode", stdin=lines)
+    assert code == 1 and "stdin:1: not an event: ~" in out and "(the decoder failed: UnicodeDecodeError" in out
+    assert "1 events" in out
 
 
 def test_what_cannot_be_read_is_reported(monkeypatch, capsys, contract_file, tmp_path):

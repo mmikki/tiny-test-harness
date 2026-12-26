@@ -57,6 +57,41 @@ def recorded_body(body: bytes, limit: int | None) -> tuple[bytes, dict[str, Any]
     return body[:RECORDED_BODY_BYTES], attributes
 
 
+class _Received:
+    """The bytes of the request being read, for the record of an invalid one
+    (CH-3): all of them up to the limit, or the same as recorded_body() keeps
+    of a body over it. So a large upload isn't held in memory twice."""
+
+    def __init__(self, limit: int | None) -> None:
+        self.limit = limit
+        self.clear()
+
+    def clear(self) -> None:
+        self.kept = bytearray()
+        self.size = 0
+        self.digest: Any = None  # only once over the limit
+
+    def add(self, data: bytes) -> None:
+        self.size += len(data)
+        if self.digest is not None:
+            self.digest.update(data)
+            return
+        self.kept += data
+        if self.limit is not None and self.size > self.limit:
+            self.digest = hashlib.sha256(self.kept)
+            del self.kept[RECORDED_BODY_BYTES:]
+
+    def recorded(self) -> tuple[bytes, dict[str, Any]]:
+        if self.digest is None:
+            return bytes(self.kept), {}
+        return bytes(self.kept), {
+            "truncated": True,
+            "body_bytes": self.size,
+            "body_sha256": self.digest.hexdigest(),
+            "body_recorded_bytes": RECORDED_BODY_BYTES,
+        }
+
+
 class HandshakeFailed(ExpectationFailed):
     """A client connected, but the TLS handshake failed."""
 
@@ -520,6 +555,7 @@ class _Peer:
         self.sock = sock
         self.address = address
         self.http = h11.Connection(h11.SERVER)
+        self.received = _Received(server.body_record_limit)
         self.handshake: Record | None = None
         self.stopped = False
         self.final_traffic: Traffic | None = None  # set when the socket closes
@@ -645,11 +681,13 @@ class _Peer:
             except h11.RemoteProtocolError as error:
                 if self.stopped:
                     return "harness"
+                raw, shortened = self.received.recorded()
                 self.log(
                     "lifecycle",
                     "http.invalid_request",
                     direction="inbound",
-                    attributes={"error": str(error)},
+                    attributes={"error": str(error), **shortened},
+                    body=raw,
                 )
                 return "invalid request"
             except OSError as error:
@@ -679,12 +717,16 @@ class _Peer:
         """Read one full request, or return None if the client disconnects first."""
         head: h11.Request | None = None
         body = bytearray()
+        self.received.clear()
+        self.received.add(self.http.trailing_data[0])  # what came with the request before
         while True:
             event = self.http.next_event()
             if event is h11.NEED_DATA:
                 if self.http.they_are_waiting_for_100_continue:
                     self._send_continue()
-                self.http.receive_data(self.sock.recv(65536))
+                data = self.sock.recv(65536)
+                self.received.add(data)
+                self.http.receive_data(data)
             elif isinstance(event, h11.Request):
                 head = event
             elif isinstance(event, h11.Data):
