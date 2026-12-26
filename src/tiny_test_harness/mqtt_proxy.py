@@ -704,10 +704,13 @@ class MqttProxy(Channel):
                     return
                 self._links[link.id] = link
             self._log(link, "tcp.connected", attributes={"peer": f"{address[0]}:{address[1]}"})
-            for sock in (link.client, link.server):
-                sock.settimeout(None)
-                sock.setblocking(False)
-            self._loop(link)
+            try:
+                for sock in (link.client, link.server):
+                    sock.setblocking(False)
+                self._loop(link)
+            except (OSError, ValueError):
+                if not link.closed:  # else by the test or the other side, since it was registered
+                    raise
         except Exception as error:
             self.journal.fail(error)
             self._close(link, "harness error")
@@ -719,10 +722,10 @@ class MqttProxy(Channel):
     def _loop(self, link: _Link) -> None:
         assert link.server is not None
         selector = selectors.DefaultSelector()
-        selector.register(link.client, selectors.EVENT_READ, "to_server")
-        selector.register(link.server, selectors.EVENT_READ, "to_client")
-        selector.register(link._wake_r, selectors.EVENT_READ, "wake")
         try:
+            selector.register(link.client, selectors.EVENT_READ, "to_server")
+            selector.register(link.server, selectors.EVENT_READ, "to_client")
+            selector.register(link._wake_r, selectors.EVENT_READ, "wake")
             while not link.closed:
                 try:
                     self._step(link, selector)
