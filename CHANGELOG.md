@@ -14,6 +14,14 @@ minor release may change the public API. Every such change is listed under
   own functions for CBOR, Protocol Buffers or another format, given to
   `publish()`, `respond()`, `Directory.write()` and a sequence's `step()`, and
   to the new `decode()` of messages, packets, requests and file changes.
+- **The commit from the environment:** `TTH_COMMIT` and `TTH_BRANCH` give a
+  run its commit and branch where `.git` can't be read, such as in a container
+  that has only a git worktree.
+
+### Fixed
+
+- **A run's branch and commit** are stored also when pytest runs in a git
+  worktree, a submodule or a subfolder of the repository. They were `null`.
 
 ## [0.20.0] - 2026-12-26
 
