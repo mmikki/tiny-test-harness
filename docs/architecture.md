@@ -950,8 +950,11 @@ things beyond the records of section 3:
   - `host`, `python`, `harness_version`, `pytest_args`, and `packages` and
     `openssl`: the versions of the packages the harness uses, and of Python's
     OpenSSL;
-  - `branch` and `commit`, read from `.git`, so whether the tree had
-    uncommitted changes is unknown;
+  - `branch` and `commit`, read from the `.git` of pytest's root or of the
+    nearest folder above it, also in a git worktree, so whether the tree had
+    uncommitted changes is unknown. The environment variables `TTH_COMMIT` and
+    `TTH_BRANCH` replace them, for a container that doesn't have the
+    repository;
   - `label` from the `TTH_LABEL` environment variable, which names the bug
     injected into the device. The reports take a run without one for a clean
     run;
