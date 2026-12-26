@@ -10,6 +10,9 @@ minor release may change the public API. Every such change is listed under
 
 ### Added
 
+- **What a channel can do** (CH-2): `can_send` and `can_receive` on every kind
+  of channel. `dut.log.write()` on a log that only receives, such as a
+  process's, now says so instead of raising `AttributeError`.
 - **Payload formats other than JSON** (CH-4): a `Codec`, made of a project's
   own functions for CBOR, Protocol Buffers or another format, given to
   `publish()`, `respond()`, `Directory.write()` and a sequence's `step()`, and

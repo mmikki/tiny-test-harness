@@ -69,6 +69,9 @@ class Mosquitto(Channel):
     client's own certificate is checked, not its CA's.
     """
 
+    can_send = False
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,
@@ -374,6 +377,9 @@ class MqttClient(Channel):
     The client keeps its session in the broker between connections, so with a
     persistent broker it misses nothing while the broker restarts.
     """
+
+    can_send = True
+    can_receive = True
 
     def __init__(
         self,

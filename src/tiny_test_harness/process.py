@@ -101,6 +101,9 @@ def _kill_group(process: subprocess.Popen) -> None:
 class DutProcess(LogChannel):
     """Starts, stops and kills a DUT process, and records what it writes."""
 
+    can_send = False
+    can_receive = True
+
     ADAPTER_CAPABILITIES = frozenset({"reset", "power"})
 
     def __init__(

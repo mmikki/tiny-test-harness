@@ -108,6 +108,9 @@ def _close_after(channel: Any, exc_type: type[BaseException] | None) -> None:
 class LogChannel(Channel):
     """A channel that records a DUT's log lines, and the checks on them."""
 
+    can_send = False
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,
@@ -141,6 +144,10 @@ class LogChannel(Channel):
 
     def close(self) -> None:
         raise NotImplementedError
+
+    def write(self, data: bytes) -> Record:
+        """Send bytes to the DUT, on a channel that can: see `can_send`."""
+        raise RuntimeError(f"{self.name}: can't send: this channel only receives")
 
     def __exit__(self, exc_type: type[BaseException] | None, *_: object) -> None:
         _close_after(self, exc_type)

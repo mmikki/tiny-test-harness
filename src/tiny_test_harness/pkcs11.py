@@ -143,6 +143,9 @@ class TokenObject:
 class SoftToken(Channel):
     """A SoftHSM2 token in its own directory, for one test."""
 
+    can_send = False
+    can_receive = True
+
     # What the key generation's template adds for this kind of token (tpm.py).
     _generate_options: dict[str, Any] = {}
 
