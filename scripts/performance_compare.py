@@ -36,7 +36,8 @@ def unfit(without: list[dict], with_: list[dict]) -> list[str]:
     reasons = []
     if min(len(without), len(with_)) < FEWEST or len(without) != len(with_):
         reasons.append(f"{len(without)} runs without the change and {len(with_)} with it, not {FEWEST} or more of each")
-    alike = {json.dumps([r["environment"], r["seconds"], r["rate"], r["size"]], sort_keys=True) for r in runs}
+    same = ("environment", "protocol", "seconds", "rate", "size")
+    alike = {json.dumps([r[key] for key in same], sort_keys=True) for r in runs}
     if len(alike) > 1:
         reasons.append("the runs weren't made alike: their computer, versions or load differ")
     disturbed = sum(r["others"] > OTHERS for r in runs)
@@ -78,7 +79,7 @@ def main(directory: Path) -> int:
         for name in ("without", "with")
     )
     if without and with_:
-        environment = without[0]["environment"]
+        environment = {"protocol": without[0]["protocol"], **without[0]["environment"]}
         print("\n".join(f"{key}: {value}" for key, value in environment.items()))
         print(f"\n{table(without, with_)}\n")
     reasons = unfit(without, with_)

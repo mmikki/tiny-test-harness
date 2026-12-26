@@ -18,7 +18,8 @@ spec.loader.exec_module(compare)
 
 def run(p99=0.005, slowest=0.5, **changed) -> dict:
     return {"p50": 0.004, "p99": p99, "p999": 0.2, "slowest": slowest, "wrong": [], "late": False, "others": 0.02,
-            "seconds": 600, "rate": 500, "size": 1024, "environment": {"processor": "x"}, **changed}  # fmt: skip
+            "protocol": "mqtt", "seconds": 600, "rate": 500, "size": 1024, "environment": {"processor": "x"},
+            **changed}  # fmt: skip
 
 
 def write(directory: Path, without: list[dict], with_: list[dict]) -> Path:
@@ -41,6 +42,7 @@ def write(directory: Path, without: list[dict], with_: list[dict]) -> Path:
         ([run(slowest=0.05)] * 2, 2),  # too few
         ([run(slowest=0.05), run(slowest=0.05), run(slowest=0.05, others=0.3)], 2),
         ([run(slowest=0.05), run(slowest=0.05), run(slowest=0.05, environment={"processor": "y"})], 2),
+        ([run(slowest=0.05, protocol="http")] * 3, 2),
         ([], 2),
     ],
 )
