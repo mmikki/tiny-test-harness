@@ -35,6 +35,8 @@ from .channel import DEFAULT_TIMEOUT, Channel, Codec, Compare, Differences, comp
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .tcp_proxy import reserve, send_at_once
 
+__all__ = ["Mosquitto", "MqttClient", "Publish"]
+
 START_TIMEOUT = 5.0
 SETUP_GUIDE = "docs/using-in-your-project.md, section 2"
 # The configuration file is the harness's own, so failing to open it usually

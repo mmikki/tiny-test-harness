@@ -42,6 +42,8 @@ from .journal import ExpectationFailed, HarnessError, Journal, Record
 from .logs import Decoder, LogChannel
 from .tcp_proxy import refuse_itself
 
+__all__ = ["SerialLog"]
+
 READ_TIMEOUT = 0.05  # seconds; how quickly the reader notices close()
 REOPEN_INTERVAL = 0.2  # seconds between attempts to open a port that went away
 MAX_LINE = 4096

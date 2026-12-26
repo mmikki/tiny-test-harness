@@ -17,6 +17,8 @@ from typing import Protocol
 
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 
+__all__ = ["Traffic", "expect_data_at_most"]
+
 
 @dataclass(frozen=True)
 class Traffic:

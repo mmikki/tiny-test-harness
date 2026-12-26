@@ -51,6 +51,8 @@ from .journal import HarnessError, Journal, Record
 from .pkcs11 import HELPER_TIMEOUT, SoftToken
 from .tcp_proxy import reserve
 
+__all__ = ["TpmToken"]
+
 TPM2_PKCS11_MODULES = (
     "/usr/lib/x86_64-linux-gnu/pkcs11/libtpm2_pkcs11.so",
     "/usr/lib/aarch64-linux-gnu/pkcs11/libtpm2_pkcs11.so",

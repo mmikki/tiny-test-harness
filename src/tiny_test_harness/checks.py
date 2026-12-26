@@ -31,6 +31,8 @@ from . import selectors
 from .channel import DEFAULT_TIMEOUT, Codec, Differences, closest
 from .journal import ExpectationFailed, Journal, Record, format_timeline
 
+__all__ = ["Step", "expect_sequence", "step"]
+
 
 @dataclass(frozen=True)
 class Step:

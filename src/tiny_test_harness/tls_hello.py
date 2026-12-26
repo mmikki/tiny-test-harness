@@ -22,6 +22,8 @@ from typing import Any
 
 from .journal import Record
 
+__all__ = ["ClientHello"]
+
 HANDSHAKE = 22
 CLIENT_HELLO, SERVER_HELLO = 1, 2
 MAX_HELLO = 64 * 1024  # give up on a hello larger than this

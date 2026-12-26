@@ -8,8 +8,22 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Breaking
+
+- **Methods that only the harness calls** now start with `_`:
+  `Request.abandon()`, `HttpServer.register()`, `Pacing.allowance()` and
+  `passed()`, `matches()` of `Rule` and `Mutation`, and
+  `LogContract.check_expected()`.
+
+### Changed
+
+- **The public names are listed** in `__all__` of each public module, and only
+  those are promised to stay (`docs/maintaining.md`, section 1). The other
+  names still work, but may change in any release.
+
 ### Added
 
+- **`DEFAULT_TIMEOUT`** can be imported from `tiny_test_harness`.
 - **What a channel can do** (CH-2): `can_send` and `can_receive` on every kind
   of channel. `dut.log.write()` on a log that only receives, such as a
   process's, now says so instead of raising `AttributeError`.

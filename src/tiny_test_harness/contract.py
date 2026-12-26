@@ -53,6 +53,8 @@ from typing import Any
 
 from .journal import HarnessError
 
+__all__ = ["LogContract"]
+
 
 def _is_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
@@ -165,7 +167,7 @@ class LogContract:
                 found.append(f"{field} is {value!r}, not {type}")
         return found
 
-    def check_expected(self, event: str | None, fields: Mapping[str, Any]) -> None:
+    def _check_expected(self, event: str | None, fields: Mapping[str, Any]) -> None:
         """Raise HarnessError if a test asks for what the contract rules out,
         such as an event with a mistyped name: waiting for it could only time
         out, and a check that it is not logged could only pass."""

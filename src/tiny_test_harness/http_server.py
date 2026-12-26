@@ -351,7 +351,7 @@ class Request:
         """Whether the test still owes this request an answer."""
         return not self._answered and not self._left_unanswered
 
-    def abandon(self) -> None:
+    def _abandon(self) -> None:
         """Release a request that the test never answered."""
         with self._lock:
             if not self._answered:
@@ -526,7 +526,7 @@ class HttpServer(Channel):
         except Exception as error:
             self.journal.fail(error)
 
-    def register(self, peer: _Peer, **fields: Any) -> Request:
+    def _register(self, peer: _Peer, **fields: Any) -> Request:
         """Record a request and make it available to the test."""
         # The lock stops a waiting test from looking up the request too early.
         with self._lock:
@@ -538,7 +538,7 @@ class HttpServer(Channel):
             self.requests[request.record.seq] = request
             closing = self._closing
         if closing:
-            request.abandon()
+            request._abandon()
         return request
 
     def close(self) -> None:
@@ -553,7 +553,7 @@ class HttpServer(Channel):
             peers, requests = list(self._peers), list(self.requests.values())
         try:
             for request in requests:
-                request.abandon()
+                request._abandon()
         finally:
             for peer in peers:
                 peer.shutdown()
@@ -713,7 +713,7 @@ class _Peer:
                 return "harness" if self.stopped else "client"
 
             head, body = received
-            request = self.server.register(
+            request = self.server._register(
                 self,
                 direction="inbound",
                 attributes={

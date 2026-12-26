@@ -16,7 +16,7 @@ SemVer only means something once it's clear what is covered:
 
 | Covered | Examples | Notes |
 |---|---|---|
-| Python API | Names exported from `tiny_test_harness`, and the documented modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `selectors`, `traffic`, `tls_hello`, `logs`, `contract`, `serial_log`, `device` and `tpm` | Names starting with `_` are private. |
+| Python API | The names in `__all__` of `tiny_test_harness`, and of its modules `mqtt`, `mqtt_proxy`, `mqtt_codec`, `pkcs11`, `pki`, `checks`, `traffic`, `tls_hello`, `logs`, `contract`, `serial_log`, `device` and `tpm`; and the keys of a record selector (`selectors`) | Their methods and fields too, but those starting with `_`. Any other name may change in any release. |
 | Journal schema and record vocabulary | The schema version (4 today), record types such as `mqtt.packet`, and their attribute names | Other tools and the reports query these. Adding types or attributes is a minor change. Renaming or removing them is a breaking change. Upgrades migrate existing databases (REC-12). |
 | pytest plugin | Fixture names, command-line options, and the environment variables `TTH_JOURNAL`, `TTH_LABEL`, `TTH_DUT`, `TTH_COMMIT` and `TTH_BRANCH` | |
 | Command-line tools | `python -m tiny_test_harness`, `python -m tiny_test_harness.check_log`, and the report commands' arguments | The reports are **experimental** until 1.0. Their arguments may still change in a minor release. |

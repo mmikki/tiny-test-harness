@@ -35,6 +35,8 @@ from typing import TYPE_CHECKING, Any
 from .channel import Channel
 from .journal import ExpectationFailed, HarnessError, Journal, Record
 
+__all__ = ["SoftToken", "TokenObject", "uri_attribute", "uri_from_pem", "uri_pem"]
+
 if TYPE_CHECKING:
     from cryptography import x509
 
