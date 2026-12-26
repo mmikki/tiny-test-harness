@@ -8,6 +8,12 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-26
+
+Performance, measured and improved, and records that hold more of what
+happened. Nothing is breaking, but a device may get its answers sooner than its
+tests are used to.
+
 ### Added
 
 - **arm64 is tested too:** CI runs the harness's tests and the sample
@@ -646,7 +652,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.17.0...v0.18.0
