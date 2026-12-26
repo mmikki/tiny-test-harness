@@ -31,6 +31,8 @@ import struct
 from dataclasses import dataclass, field
 from typing import Any
 
+__all__ = ["Packet"]
+
 V311, V5 = 4, 5
 MAX_REMAINING_LENGTH = 268_435_455
 

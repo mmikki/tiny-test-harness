@@ -1,4 +1,4 @@
-from .channel import Channel, Codec
+from .channel import DEFAULT_TIMEOUT, Channel, Codec
 from .checks import Step, expect_sequence, step
 from .contract import LogContract
 from .device import Adapter, Board, Dut, load_dut, read_dut_config
@@ -11,6 +11,7 @@ from .tcp_proxy import TcpProxy
 from .traffic import Traffic, expect_data_at_most
 
 __all__ = [
+    "DEFAULT_TIMEOUT",
     "Adapter",
     "Board",
     "Channel",

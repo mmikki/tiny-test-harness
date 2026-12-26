@@ -67,6 +67,24 @@ from .mqtt_codec import MAX_REMAINING_LENGTH, V311, Decoder, Packet, Session, en
 from .tcp_proxy import connect, listen, send_at_once
 from .tls_hello import peek_client_hello
 
+__all__ = [
+    "Intercepted",
+    "MqttPacket",
+    "MqttProxy",
+    "Mutation",
+    "Mutator",
+    "Pacing",
+    "Rule",
+    "any_mutation",
+    "any_of",
+    "corrupt_length",
+    "drop",
+    "flip_bits",
+    "insert_bytes",
+    "repeat",
+    "truncate",
+]
+
 HANDSHAKE_TIMEOUT = 10.0
 CHUNK = 16384
 SENDERS = {"to_server": "client", "to_client": "server"}
@@ -274,7 +292,7 @@ class Mutation:
         self.index = 0  # how many packets have matched so far
         self.records: list[Record] = []  # its fault.mqtt_mutated records
 
-    def matches(self, packet: Packet, direction: str) -> bool:
+    def _matches(self, packet: Packet, direction: str) -> bool:
         if self.remaining is not None and self.remaining <= 0:
             return False
         if SENDERS[direction] != self.sender or packet.type == "MALFORMED":
@@ -342,7 +360,7 @@ class Pacing:
         for link in links:
             link.wake()
 
-    def allowance(self, link: _Link) -> tuple[int, float | None]:
+    def _allowance(self, link: _Link) -> tuple[int, float | None]:
         """How many bytes may go now, and if none, how long until some may
         (None: not until cancelled)."""
         limit = CHUNK
@@ -357,7 +375,7 @@ class Pacing:
             limit = min(limit, self.chunk)
         return limit, None
 
-    def passed(self, link: _Link, sent: int) -> None:
+    def _passed(self, link: _Link, sent: int) -> None:
         self.sent[link.id] = self.sent.get(link.id, 0) + sent
         if self.chunk is not None:
             self.due[link.id] = time.monotonic() + self.interval
@@ -372,7 +390,7 @@ class Rule:
         self.after = proxy.journal.last_seq
         self.caught: collections.deque[Intercepted] = collections.deque()
 
-    def matches(self, packet: Packet, direction: str) -> bool:
+    def _matches(self, packet: Packet, direction: str) -> bool:
         if self.remaining <= 0 or packet.type != self.type:
             return False
         if self.sender and SENDERS[direction] != self.sender:
@@ -807,7 +825,7 @@ class MqttProxy(Channel):
         record = self._record_packet(link, direction, packet, packet.raw)
         held = None
         with self._lock:
-            rule = next((r for r in self._rules if r.matches(packet, direction)), None)
+            rule = next((r for r in self._rules if r._matches(packet, direction)), None)
             if rule is not None:
                 rule.remaining -= 1
                 held = Intercepted(self, link, direction, packet, record)
@@ -818,7 +836,7 @@ class MqttProxy(Channel):
                 self._lock.notify_all()
             data: bytes | None = packet.raw
             if held is None:
-                mutation = next((m for m in self._mutations if m.matches(packet, direction)), None)
+                mutation = next((m for m in self._mutations if m._matches(packet, direction)), None)
                 if mutation is not None:
                     data = mutation._apply(link, packet, record)
         if data is not None:
@@ -895,11 +913,11 @@ class MqttProxy(Channel):
                 del out[:sent]
                 pacing = self._pacing.get(direction)
                 if pacing is not None:
-                    pacing.passed(link, sent)
+                    pacing._passed(link, sent)
 
     def _allowance(self, link: _Link, direction: str) -> tuple[int, float | None]:
         pacing = self._pacing.get(direction)
-        return (CHUNK, None) if pacing is None else pacing.allowance(link)
+        return (CHUNK, None) if pacing is None else pacing._allowance(link)
 
     def _close(self, link: _Link, closed_by: str) -> None:
         with self._lock:

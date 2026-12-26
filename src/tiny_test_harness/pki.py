@@ -30,6 +30,17 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID, ObjectIdentifier
 
 from .journal import ExpectationFailed
 
+__all__ = [
+    "NO_EXPIRY",
+    "CertificateAuthority",
+    "HardwareModuleName",
+    "Issued",
+    "common_name",
+    "hardware_module_name",
+    "load_csr",
+    "serial_number",
+]
+
 #: id-on-hardwareModuleName (RFC 4108): the HardwareModuleName in an
 #: IDevID's subjectAltName, as an otherName.
 ID_ON_HARDWARE_MODULE_NAME = "1.3.6.1.5.5.7.8.4"

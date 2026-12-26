@@ -60,6 +60,8 @@ from .logs import _PLAIN_LINES_RENAMED, Decoder, LogChannel, _close_after
 from .process import ADDRESS, FIRMWARE, DutProcess, image_identity, process_capabilities
 from .serial_log import SerialLog
 
+__all__ = ["Adapter", "Board", "Dut", "load_dut", "read_dut_config"]
+
 ACTIONS = ("flash", "reset", "power_on", "power_off", "start", "stop")
 ACTION_TIMEOUT = 120.0  # seconds; flashing a large image over SWD takes a while
 MAX_OUTPUT = 64 * 1024  # bytes of a tool's output kept in its record

@@ -46,6 +46,8 @@ from .channel import DEFAULT_TIMEOUT, Channel, Differences, compare_line, differ
 from .contract import LogContract, SequenceCheck
 from .journal import HarnessError, Inconclusive, Journal, Record
 
+__all__ = ["Decoder", "LogChannel", "LogEvent", "json_event"]
+
 _MAX_LISTED = 20  # lines or events that a failure shows
 _PLAIN_LINES_RENAMED = "log_contract=False is now plain_lines=True; the old name goes in 1.0"
 
@@ -299,7 +301,7 @@ class LogChannel(Channel):
 
     def _check_expected(self, event: str | None, fields: Mapping[str, Any] | None = None) -> None:
         if self.contract is not None:
-            self.contract.check_expected(event, fields or {})
+            self.contract._check_expected(event, fields or {})
 
     def _contract_problem(self) -> str | None:
         """What fails the test in the log so far, or None: lines that aren't
