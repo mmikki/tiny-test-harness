@@ -261,11 +261,10 @@ packages itself, for example from Debian, chooses its own versions.
 | **0.18.0** | Inconclusive results (RUN-4): a test can say that its evidence doesn't settle the question, and a check that nothing was logged does so over a gap in the log (LOG-7). Also a fix for proxies that connected to themselves. Released 2026-12-23. |
 | **0.19.0** | Revoked certificates (TLS-11): a test's CA makes the list of the certificates it has revoked, and the broker refuses the devices on it, for the lean-c-iot-client's test of a revoked device. Released 2026-12-24. |
 | **0.19.1** | Fixes: a broker and a software TPM keep their ports, a connection that reaches only itself is no server, and the sequence diagram shows a change of the broker's rules, and both ends of every arrow in a test without a device. Released 2026-12-24. |
-| **0.20.0 and later 0.x** | arm64 (tested in CI since 2026-12-24), performance measurements (QUA-1, QUA-2; MQTT and HTTP measured on 2026-12-26), and the security gate (built on 2026-12-24). |
+| **0.20.0** | Performance, measured for MQTT and HTTP (QUA-1, QUA-2), with fixes for what the measurements found: answers up to 40 ms late, and pauses in a long recording. A failed wait shows what came closest (EXP-6), a run stores its configuration (REC-4), and what can't be decoded is kept and doesn't stop a log (CH-3, LOG-6). arm64 is tested, and there is a security gate. Released 2026-12-26. |
+| **Later 0.x** | The "must" requirements that are only partly done (the list below), and what the trial on hardware shows. |
 | **Hardware, once a reference device is chosen** | Validation on the reference device: a project's real test suite, with flashing, power cycles and serial logs. PyPI and a published test container are looked at again after it (the decision below). A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
 | **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done (the list below). |
-
-**To do before 0.20.0:** nothing more; the release itself.
 
 **To do about the checks:**
 - Make the secrets job and the two arm64 jobs required for a merge, after a

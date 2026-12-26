@@ -42,7 +42,7 @@ RUN apt-get update \
     && cp /usr/sbin/mosquitto /usr/local/bin/mosquitto-test
 
 RUN pip install --no-cache-dir \
-    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.19.1" \
+    "tiny-test-harness @ git+https://github.com/mmikki/tiny-test-harness@v0.20.0" \
     pytest paho-mqtt cryptography trustme
 
 WORKDIR /work
