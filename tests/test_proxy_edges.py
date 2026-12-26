@@ -216,3 +216,30 @@ def test_a_connection_that_cannot_be_recorded_fails_the_run(tmp_path, sink, monk
         else:
             pytest.fail("the failure was not reported")
     own.close()
+
+
+@pytest.mark.parametrize("moment", ["recorded", "read"])
+def test_a_connection_closed_while_it_is_set_up_is_no_fault_of_the_harness(journal, moment):
+    """A test that ends as a device reconnects closes the proxy between the
+    connection's registration and its first read. It made every later test
+    of the run fail."""
+    with socket.create_server(("127.0.0.1", 0)) as server, MqttProxy(journal, *server.getsockname()) as proxy:
+        log, loop = proxy._log, proxy._loop
+
+        def closed_once_recorded(link, type, **fields):
+            record = log(link, type, **fields)
+            if type == "tcp.connected":
+                proxy._close(link, "test")
+            return record
+
+        def closed_before_it_is_read(link):
+            proxy._close(link, "test")
+            loop(link)
+
+        if moment == "recorded":
+            proxy._log = closed_once_recorded
+        else:
+            proxy._loop = closed_before_it_is_read
+        with socket.create_connection((proxy.host, proxy.port), timeout=5) as client:
+            assert client.recv(1) == b""
+    journal.check()
