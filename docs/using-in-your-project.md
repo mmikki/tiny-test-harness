@@ -422,7 +422,8 @@ with the `load` arguments of a process, which add each image at each start.
 On a process, flashing chooses what the next start runs.
 
 Relative paths in a file are read from its folder. `dut.log` is the serial
-port if one is configured, or else a process's stderr. A board's
+port if one is configured, or else a process's stderr. A test can write
+only to the serial port: `dut.log.can_send` says which one it is. A board's
 capabilities include `flash`, `reset` and `power` when it has those
 commands, and a process can always `reset` and `power` (a kill, then a
 start). A test that needs a capability the DUT lacks is skipped, with the

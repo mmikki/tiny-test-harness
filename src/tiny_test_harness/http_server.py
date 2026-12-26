@@ -372,6 +372,9 @@ class HttpServer(Channel):
     test always gets the whole body from `request.body`.
     """
 
+    can_send = True
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,

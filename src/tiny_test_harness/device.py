@@ -100,6 +100,9 @@ class Board(Channel):
     `stop` command, or else `power_off`.
     """
 
+    can_send = False
+    can_receive = False
+
     def __init__(
         self,
         journal: Journal,

@@ -50,6 +50,9 @@ class _Link:
 
 
 class TcpProxy(Channel):
+    can_send = False
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,

@@ -72,6 +72,9 @@ class Directory(Channel):
     also starts with one. write() uses such a name for its temporary file.
     """
 
+    can_send = True
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,

@@ -447,6 +447,9 @@ class _Link:
 
 
 class MqttProxy(Channel):
+    can_send = True
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,

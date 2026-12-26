@@ -7,7 +7,7 @@ import json
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 from .journal import ExpectationFailed, Inconclusive, Journal, Record, format_timeline
 
@@ -148,7 +148,14 @@ class Channel:
     first matching record after that position, then moves the position to it.
     Records that the wait skips stay in the journal, but this kind of wait will
     not return them later. Waits never remove records.
+
+    Each kind of channel says what a test can do with it (CH-2): `can_send`
+    data to the DUT, and `can_receive` what comes from it. Sending on one that
+    only receives raises RuntimeError.
     """
+
+    can_send: ClassVar[bool] = False
+    can_receive: ClassVar[bool] = True
 
     def __init__(self, journal: Journal, name: str):
         self.journal = journal

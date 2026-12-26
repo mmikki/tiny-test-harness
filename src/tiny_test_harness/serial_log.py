@@ -58,6 +58,9 @@ def _serial() -> Any:
 class SerialLog(LogChannel):
     """Records the lines a DUT writes to a serial port."""
 
+    can_send = True
+    can_receive = True
+
     def __init__(
         self,
         journal: Journal,
