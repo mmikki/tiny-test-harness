@@ -64,6 +64,10 @@ tests are used to.
 - **What can't be decoded keeps its bytes** (CH-3): `http.invalid_request` now
   holds what the client sent, and a plain text line that isn't UTF-8 its
   original bytes. An event from a decoder keeps the line it came from.
+- **A device that reconnects as a test ends no longer fails the run.** If a
+  test closed the MQTT proxy while it was setting a connection up, the harness
+  took that for a fault of its own (`Bad file descriptor`), and every later
+  test of the run failed.
 - **`add_secret()` removes the secret from the run's metadata too.** The
   metadata is stored before a test can name its secrets, so one given in
   pytest's arguments stayed there. The database file can still keep traces of
