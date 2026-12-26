@@ -19,7 +19,7 @@ from pathlib import Path
 from .contract import LogContract, SequenceCheck
 from .device import load_decoder
 from .journal import HarnessError
-from .logs import Decoder, json_event
+from .logs import Decoder, decode, json_event
 
 
 def check(contract: LogContract, name: str, lines: Iterable[bytes], decoder: Decoder, plain_lines: bool) -> list[int]:
@@ -32,11 +32,12 @@ def check(contract: LogContract, name: str, lines: Iterable[bytes], decoder: Dec
         line = raw.rstrip(b"\r\n")
         if not line:
             continue
-        event = decoder(line)
+        event, error = decode(decoder, line)
         if event is None:
             other += 1
             if not plain_lines:
-                print(f"{name}:{number}: not an event: {line.decode(errors='replace')[:200]}")
+                why = f" (the decoder failed: {error})" if error else ""
+                print(f"{name}:{number}: not an event: {line.decode(errors='replace')[:200]}{why}")
             continue
         events += 1
         missing = sequence.missing(event) if sequence else 0

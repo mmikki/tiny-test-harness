@@ -49,6 +49,14 @@ minor release may change the public API. Every such change is listed under
 
 ### Fixed
 
+- **A corrupt log line no longer stops the log.** If a decoder raised an error
+  for a line, such as for a number with a wrong character, the harness read no
+  more of that log and the run ended as a harness error. The line is now
+  recorded with the error, as one that isn't an event, and the next one is
+  read. So is JSON nested too deeply for Python 3.11 to read.
+- **What can't be decoded keeps its bytes** (CH-3): `http.invalid_request` now
+  holds what the client sent, and a plain text line that isn't UTF-8 its
+  original bytes. An event from a decoder keeps the line it came from.
 - **`add_secret()` removes the secret from the run's metadata too.** The
   metadata is stored before a test can name its secrets, so one given in
   pytest's arguments stayed there. The database file can still keep traces of

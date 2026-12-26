@@ -444,7 +444,10 @@ def decode(line: bytes) -> dict | None:
     return {"event": name, "values": [int(v) for v in values]}
 ```
 
-A decoder that can't be loaded is a harness error when the DUT is built.
+A decoder that can't be loaded is a harness error when the DUT is built. One
+that raises an error for a line, such as for `~I conn.state 3x`, doesn't stop
+the log: the line counts as one that isn't an event, and its record says what
+the error was. An event's record keeps the line it was decoded from.
 
 While the DUT is in use, every record names it as `dut_id`: the file's
 `id`, such as the device's serial number, or else its `name`. A suite that
