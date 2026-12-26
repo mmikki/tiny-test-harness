@@ -252,6 +252,16 @@ podman build -t my-device-tests -f Containerfile .
 podman run --rm --init -v "$PWD:/work:Z" my-device-tests
 ```
 
+Each run stores the branch and commit it tested. In a git worktree, the
+container can't read them, as the repository is in another folder, so give
+them:
+
+```sh
+podman run --rm --init -v "$PWD:/work:Z" \
+    -e TTH_COMMIT="$(git rev-parse HEAD)" -e TTH_BRANCH="$(git branch --show-current)" \
+    my-device-tests
+```
+
 ## 5. Your application's logs
 
 `DutProcess` reads your application's **stderr as its structured log**:

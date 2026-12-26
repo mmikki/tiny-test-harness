@@ -127,14 +127,35 @@ def _version(package: str) -> str | None:
 
 
 def git_revision(root: Path) -> dict[str, str]:
-    """The checked-out branch and commit, read from .git without running git."""
-    git = root / ".git"
+    """The checked-out branch and commit, read from .git without running git:
+    `root`'s own, or that of the nearest folder above it. TTH_COMMIT and
+    TTH_BRANCH replace what .git says, for a container that doesn't have it.
+    With TTH_COMMIT, .git isn't read, so its branch is never put beside
+    another commit."""
+    commit, branch = os.environ.get("TTH_COMMIT"), os.environ.get("TTH_BRANCH")
+    fields = {"commit": commit} if commit else _checked_out(root)
+    if branch:
+        fields["branch"] = branch
+    return fields
+
+
+def _checked_out(root: Path) -> dict[str, str]:
+    folder = root.resolve()
+    git = next((f / ".git" for f in (folder, *folder.parents) if (f / ".git").exists()), None)
+    if git is None:
+        return {}
     try:
+        if git.is_file():  # a worktree or a submodule: the file names the folder
+            git = git.parent / git.read_text().strip().removeprefix("gitdir: ")
         head = (git / "HEAD").read_text().strip()
         if not head.startswith("ref: "):
             return {"commit": head}
         ref = head.removeprefix("ref: ")
         branch = ref.removeprefix("refs/heads/")
+        # A worktree has its own HEAD, but its branches are in the main repository.
+        shared = git / "commondir"
+        if shared.is_file():
+            git = git / shared.read_text().strip()
         if (git / ref).is_file():
             return {"branch": branch, "commit": (git / ref).read_text().strip()}
         for line in (git / "packed-refs").read_text().splitlines():
