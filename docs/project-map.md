@@ -116,6 +116,10 @@ tiny-test-harness/
 │   ├── bug_matrix.py        run the gateway tests once per injected bug
 │   ├── scan-secrets.sh      no key, token or password in the files or the history
 │   ├── audit-dependencies.sh     no known vulnerability in the Python packages
+│   ├── performance.py       what the harness records without loss, and its delays
+│   ├── performance-compare.sh    the same without and with a change, in turn
+│   ├── performance_compare.py    judges those runs; used by performance-compare.sh
+│   ├── performance-reserved.sh   the comparison on processor cores of its own (sudo)
 │   └── coverage.sh, check_coverage.py, check-package.sh   used by check.sh
 │
 ├── Containerfile            the test container: Python, Mosquitto, SoftHSM2, a software TPM

@@ -4,7 +4,7 @@
 #
 #   scripts/check.sh                 # the CI checks: lint types unit samples package secrets
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
-#   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bug matrix, stability: about 15 min
+#   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bugs, stability, performance: about 25 min
 #   scripts/check.sh lint unit       # any steps, in this order
 #   scripts/check.sh fix             # format the code and apply safe lint fixes
 #
@@ -18,6 +18,8 @@
 #   dependencies  no known vulnerability in the Python packages used (asks PyPI)
 #   bugs       the bug matrix: every injected bug must be caught as declared (about 8 min)
 #   stability  the whole suite several times, with no failure
+#   performance  records and delays at 500 messages a second, against QUA-1 and QUA-2
+#              (a minute; 10 minutes in release). Its figures are in .check/performance.log.
 #   fix        ruff format, and ruff check --fix (not part of any group)
 #
 # Options (environment variables):
@@ -25,6 +27,7 @@
 #   PYTHONS="3.11 3.12"    the versions for the unit step (default: $PYTHON)
 #   GATEWAY_KEY_STORAGE    file or pkcs11: run the samples step in one mode only
 #   STABILITY_RUNS=5       how many times the stability step runs the suite
+#   PERFORMANCE_SECONDS=60 how long the performance step sends messages
 #   JOBS=6                 suite runs at the same time in the bugs and stability steps
 #                          (default: the number of processors, at most 6)
 #   PARALLEL=0             run the steps one at a time (default 1, see below)
@@ -35,7 +38,7 @@
 # for each key store
 # don't depend on each other, so they run at the same time, each in its own
 # container: every container has its own network, so the brokers' ports can't
-# clash. bugs, stability and fix run alone, in the order given, as each uses
+# clash. bugs, stability, performance and fix run alone, in the order given, as each uses
 # the whole machine or changes the files.
 #
 # Each step's output is kept in .check/<step>.log (unit-3.13.log, samples-file.log
@@ -103,6 +106,11 @@ step_stability() {
         exit \$status"
 }
 
+# Alone, as anything else on the computer distorts it.
+step_performance() {
+    in_container "python scripts/performance.py --seconds ${PERFORMANCE_SECONDS:-60}"
+}
+
 # Groups of steps.
 steps=""
 for argument in "${@:-ci}"; do
@@ -111,9 +119,12 @@ for argument in "${@:-ci}"; do
         quick) steps="$steps lint types unit" ;;
         release)
             pythons="3.11 3.12 3.13"
-            steps="$steps lint types unit samples package secrets dependencies bugs stability"
+            PERFORMANCE_SECONDS="${PERFORMANCE_SECONDS:-600}"
+            steps="$steps lint types unit samples package secrets dependencies bugs stability performance"
             ;;
-        lint | types | unit | samples | package | secrets | dependencies | bugs | stability | fix) steps="$steps $argument" ;;
+        lint | types | unit | samples | package | secrets | dependencies | bugs | stability | performance | fix)
+            steps="$steps $argument"
+            ;;
         -h | --help | help)
             sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'
             exit 0
