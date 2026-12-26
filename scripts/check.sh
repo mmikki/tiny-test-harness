@@ -4,7 +4,7 @@
 #
 #   scripts/check.sh                 # the CI checks: lint types unit samples package secrets
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
-#   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bugs, stability, performance: about 25 min
+#   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bugs, stability, performance: about 35 min
 #   scripts/check.sh lint unit       # any steps, in this order
 #   scripts/check.sh fix             # format the code and apply safe lint fixes
 #
@@ -18,8 +18,8 @@
 #   dependencies  no known vulnerability in the Python packages used (asks PyPI)
 #   bugs       the bug matrix: every injected bug must be caught as declared (about 8 min)
 #   stability  the whole suite several times, with no failure
-#   performance  records and delays at 500 messages a second, against QUA-1 and QUA-2
-#              (a minute; 10 minutes in release). Its figures are in .check/performance.log.
+#   performance  records and delays at 500 messages a second, with MQTT and then HTTP, against
+#              QUA-1 and QUA-2 (a minute each; 10 minutes each in release). Its figures are in .check/performance.log.
 #   fix        ruff format, and ruff check --fix (not part of any group)
 #
 # Options (environment variables):
@@ -27,7 +27,7 @@
 #   PYTHONS="3.11 3.12"    the versions for the unit step (default: $PYTHON)
 #   GATEWAY_KEY_STORAGE    file or pkcs11: run the samples step in one mode only
 #   STABILITY_RUNS=5       how many times the stability step runs the suite
-#   PERFORMANCE_SECONDS=60 how long the performance step sends messages
+#   PERFORMANCE_SECONDS=60 how long the performance step sends messages, with each protocol
 #   JOBS=6                 suite runs at the same time in the bugs and stability steps
 #                          (default: the number of processors, at most 6)
 #   PARALLEL=0             run the steps one at a time (default 1, see below)
@@ -108,7 +108,11 @@ step_stability() {
 
 # Alone, as anything else on the computer distorts it.
 step_performance() {
-    in_container "python scripts/performance.py --seconds ${PERFORMANCE_SECONDS:-60}"
+    in_container "status=0
+        for protocol in mqtt http; do
+            python scripts/performance.py --protocol \$protocol --seconds ${PERFORMANCE_SECONDS:-60} || status=\$?
+        done
+        exit \$status"
 }
 
 # Groups of steps.

@@ -2,7 +2,7 @@
 # Run scripts/performance-compare.sh on half of the computer's cores, with
 # nothing else on them, at a steady clock speed and with 4 GB of memory:
 #
-#   sudo scripts/performance-reserved.sh CHANGED [RUNS] [SECONDS]
+#   sudo scripts/performance-reserved.sh CHANGED [RUNS] [SECONDS] [PROTOCOL]
 #
 # It needs root for what it changes, and puts back when it ends, also when it
 # is interrupted:
@@ -17,7 +17,7 @@ set -eu
     echo "start it with sudo, from your own account" >&2
     exit 2
 }
-[ $# -ge 1 ] || { echo "usage: sudo $0 CHANGED [RUNS] [SECONDS]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: sudo $0 CHANGED [RUNS] [SECONDS] [PROTOCOL]" >&2; exit 2; }
 project=$(cd "$(dirname "$0")/.." && pwd)
 changed=$(cd "$1" && pwd)
 shift
