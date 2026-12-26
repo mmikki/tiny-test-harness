@@ -60,6 +60,14 @@ minor release may change the public API. Every such change is listed under
   tiny_test_harness` and the sequence diagram left the journal open. Python
   closed them later, with a `ResourceWarning`, which fails a project's tests
   if it treats warnings as errors.
+- **A long recording no longer makes the harness pause.** Python's garbage
+  collector looked through every record of the run again and again, and
+  stopped the harness meanwhile, for 0.05 s at 50,000 records and 0.9 s at
+  800,000, so a device got a late answer. The journal now has it set aside
+  what is in use, when the journal is opened and every 2,000 records after,
+  until it is closed. In runs of 10 minutes with 500 MQTT messages a second, 99%
+  of the exchanges now take at most 8 ms instead of 557 ms, and the slowest
+  49 ms instead of 1.3 s. Opening a journal takes about 10 ms longer.
 - **The reports count a run without a label as a clean one.** They took the
   journal's file name, `harness` by default, for the name of an injected bug.
   So for a project that injects none, the stability report said that a bug was
