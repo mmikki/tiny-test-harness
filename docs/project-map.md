@@ -84,7 +84,7 @@ tiny-test-harness/
 ├── tests/
 │   ├── test_readme_example.py   the README's first test
 │   ├── test_telemetry_uploader.py   the small sample's tests: a good first read
-│   ├── test_documents.py    the documents' links, names and first suite
+│   ├── test_documents.py    the documents' links and names, and the guide's suites
 │   ├── sensor_gateway/      the gateway's tests: one per scenario, T1 to T35
 │   │   ├── conftest.py      fixtures: broker, proxies, servers, the gateway
 │   │   ├── helpers.py       readings, commands and waits shared by the tests

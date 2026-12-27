@@ -65,6 +65,9 @@ minor release may change the public API. Every such change is listed under
 - **A process that exits by itself just as `DutProcess.close()` or `reset()`
   comes to stop it** is reported as the crash it is. It was a `RuntimeError`,
   "dut is not running", which hid the exit code.
+- **The user guide's first suite** runs as written: it needed a file that the
+  guide didn't mention. The guide also shows an HTTPS device behind a broken
+  link, a contract that fits its example device, and a run in CI.
 
 ## [0.20.0] - 2026-12-26
 
