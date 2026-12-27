@@ -590,6 +590,13 @@ On a process, flashing chooses what the next start runs.
 `dut.start()` runs the board's `start` command, or else `power_on`, or else
 `reset`. A board on the bench usually has its power on already, and then
 `power_on` does nothing: give it a `start` command that resets it, as above.
+After `power_off()`, or `stop()` without a `stop` command, `start()` runs
+`power_on` all the same. The serial port is opened first if it is there, so the
+first lines are recorded.
+
+A board that a test leaves without power gets it back when the test ends. If its
+debug probe loses its power too, let the `power_on` command wait until the probe
+is back, as the next test may flash the board at once.
 
 ### Setting up a board
 

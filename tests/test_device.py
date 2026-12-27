@@ -93,6 +93,60 @@ def test_start_and_stop_use_the_commands_there_are(journal):
     assert board.stop().type == "device.stop_done"
 
 
+def test_a_board_gets_its_power_back_when_it_is_closed(journal, tmp_path):
+    """A test that fails with the power off must not leave the board off for the
+    tests after it."""
+    power = tmp_path / "power"
+    commands = {
+        "reset": ["true"],
+        "power_on": tool(f"open({str(power)!r}, 'w').write('on')"),
+        "power_off": tool(f"open({str(power)!r}, 'w').write('off')"),
+    }
+    with pytest.raises(ZeroDivisionError), Dut(Board(journal, commands)) as dut:
+        dut.power_off()
+        assert power.read_text() == "off"
+        raise ZeroDivisionError
+    assert power.read_text() == "on"
+    with Board(journal, commands) as board:
+        board.stop()  # without a stop command, this cuts the power too
+    assert power.read_text() == "on"
+
+    after = journal.last_seq
+    with Board(journal, commands) as board:
+        board.power_off()
+        board.power_on()
+        board.reset()
+    with Board(journal, {"power_off": ["true"]}) as board:
+        board.power_off()  # and there is no command to give it back
+    done = [t for t in types(journal, "board", after) if t.endswith("_done")]
+    assert done == ["device.power_off_done", "device.power_on_done", "device.reset_done", "device.power_off_done"]
+
+
+def test_starting_a_board_without_power_turns_it_on(journal, start):
+    """A debug probe can't reset a board that has no power. Without a `stop`
+    command, stopping a board cuts its power."""
+    with Board(journal, {"start": ["true"], "power_on": ["true"], "power_off": ["true"]}) as board:
+        board.start()
+        board.stop()
+        board.start()
+        board.start()  # it has its power again
+    done = [t.removesuffix("_done") for t in types(journal, "board", start) if t.endswith("_done")]
+    assert done == ["device.start", "device.power_off", "device.power_on", "device.start"]
+    with Board(journal, {"start": ["true"], "power_off": ["true"]}) as board:
+        board.stop()
+        assert board.start().type == "device.start_done"  # no power_on: its start may do that
+
+
+def test_a_board_whose_power_does_not_come_back_is_a_harness_error(journal):
+    # Also when cutting the power failed: the board may be off all the same.
+    board = Board(journal, {"power_off": tool("raise SystemExit(1)"), "power_on": tool("raise SystemExit(2)")})
+    with pytest.raises(HarnessError, match="power_off exited with code 1"):
+        board.power_off()
+    with pytest.raises(HarnessError, match="power_on exited with code 2"):
+        board.close()
+    board.close()  # tried once
+
+
 def test_a_tool_that_fails_is_a_harness_error_with_its_output(journal):
     board = Board(journal, {"reset": tool("print('no probe found'); raise SystemExit(3)")})
     with pytest.raises(HarnessError, match="board: reset exited with code 3\nno probe found"):

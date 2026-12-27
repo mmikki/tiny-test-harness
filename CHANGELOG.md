@@ -12,6 +12,15 @@ minor release may change the public API. Every such change is listed under
 
 - A board whose flash command has `{address}` says so when a test flashes
   without an address. The flashing tool used to get the text `{address}`.
+- The first lines that a board logs after `dut.start()` are recorded. Its serial
+  port was opened only after the start, which discards what has arrived. A port
+  that is there already is now opened first.
+- A board that a test leaves without power, such as by failing between
+  `power_off()` and `power_on()`, gets it back when the test ends. The tests
+  after it used to fail too.
+- `dut.start()` runs a board's `power_on` command after the test has cut its
+  power, with `power_off()` or with `stop()` if there is no `stop` command. It
+  ran the `start` command, which often is a reset, and needs the power.
 
 ## [0.21.0] - 2026-12-27
 
