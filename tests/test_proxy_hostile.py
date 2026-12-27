@@ -122,10 +122,10 @@ def test_a_mutation_can_drop_and_skip_by_rate(journal, sink):
         skipped = proxy.mutate(drop, sender="client", type="PUBLISH", rate=0.0)
         sock = connect(proxy.port)
         sock.sendall(PING + PUBLISH + PING)
-        until(lambda: dropping.index == 2)
+        until(lambda: dropping._index == 2)
         data = received(sink, len(CONNECT) + len(PUBLISH))
         assert data == CONNECT + PUBLISH
-        assert dropping.index == 2 and skipped.index == 1 and not skipped.records
+        assert dropping._index == 2 and skipped._index == 1 and not skipped.records
         assert [r.attributes["mutated"] for r in dropping.records] == [None, None]
         assert skipped.replay(PUBLISH, 0) == PUBLISH
         dropping.cancel()
@@ -140,7 +140,7 @@ def test_an_intercepted_packet_is_not_mutated(journal, sink):
         rule = proxy.intercept("CONNECT")
         sock = connect(proxy.port)
         rule.wait().forward()
-        assert received(sink, len(CONNECT)) == CONNECT and mutation.index == 0
+        assert received(sink, len(CONNECT)) == CONNECT and mutation._index == 0
         sock.close()
 
 
@@ -155,7 +155,7 @@ def test_a_mutation_matches_by_fields_and_needs_valid_arguments(journal, sink):
         sock = connect(proxy.port)
         sock.sendall(PING + PUBLISH)
         assert received(sink, len(CONNECT) + len(PUBLISH)) == CONNECT + PUBLISH
-        assert other.index == 0 and by_function.index == 1
+        assert other._index == 0 and by_function._index == 1
         sock.close()
 
 
@@ -256,5 +256,5 @@ def test_mutating_a_tcp_stream_needs_whole_packets(journal, sink):
         mutation = proxy.mutate(repeat, sender="client")
         sock = socket.create_connection(("127.0.0.1", proxy.port), timeout=5)
         sock.sendall(b"\x30\xff\xff\xff\xff\x01")
-        assert received(sink, 6) == b"\x30\xff\xff\xff\xff\x01" and mutation.index == 0
+        assert received(sink, 6) == b"\x30\xff\xff\xff\xff\x01" and mutation._index == 0
         sock.close()

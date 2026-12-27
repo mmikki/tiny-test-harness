@@ -160,7 +160,9 @@ class Channel:
 
     def __init__(self, journal: Journal, name: str):
         self.journal = journal
+        """Where the channel's records go."""
         self.name = name
+        """The channel's name, which its records have as `channel`."""
         self._start = journal.last_seq
         self._positions: dict[str, int] = {}
 

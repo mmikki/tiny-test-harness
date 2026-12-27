@@ -108,7 +108,7 @@ class DutProcess(LogChannel):
     can_send = False
     can_receive = True
 
-    ADAPTER_CAPABILITIES = frozenset({"reset", "power"})
+    _ADAPTER_CAPABILITIES = frozenset({"reset", "power"})
 
     def __init__(
         self,
@@ -154,7 +154,7 @@ class DutProcess(LogChannel):
     @property
     def capabilities(self) -> frozenset[str]:
         """What the process can do as a DUT adapter, and what it was declared to have."""
-        return self.ADAPTER_CAPABILITIES | self._declared | process_capabilities(self.command, self.load)
+        return self._ADAPTER_CAPABILITIES | self._declared | process_capabilities(self.command, self.load)
 
     def reset(self) -> Record:
         """Stop the process if it runs, then start it again."""

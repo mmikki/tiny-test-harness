@@ -133,11 +133,13 @@ class LogChannel(Channel):
         if violations not in ("fail", "record"):
             raise HarnessError(f"{name}: violations must be 'fail' or 'record', not {violations!r}")
         self.plain_lines = plain_lines or not log_contract
-        self.log_contract = not self.plain_lines  # its name until 0.17.0
+        self.log_contract = not self.plain_lines
+        """Deprecated, goes in 1.0: the opposite of `plain_lines`."""
         self.decoder = decoder or json_event
         self.contract = LogContract.load(contract) if isinstance(contract, (str, Path)) else contract
+        """The contract that the log is checked against, or None."""
         self.violations = violations
-        sequence = self.contract.sequence if self.contract else None
+        sequence = self.contract._sequence if self.contract else None
         self._sequence = SequenceCheck(sequence) if sequence else None
         self._last_event = self._start
         self._absences: list[tuple[int, Record]] = []

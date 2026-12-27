@@ -98,15 +98,21 @@ class TpmToken(SoftToken):
         if missing:
             raise HarnessError(f"TpmToken needs {', '.join(missing)}: see tiny_test_harness/tpm.py")
         self.workdir = Path(workdir)
+        """The folder that holds all of the token's files, and the TPM's state in
+        `tpm-state`."""
         self.module = module or find_tpm2_pkcs11()
+        """The path of the PKCS#11 library that a DUT loads."""
         self.label = label
+        """The token's label, which PKCS#11 URIs call `token`."""
         self._processes: list[subprocess.Popen[bytes]] = []
         self._ports: tuple[socket.socket, ...] = ()
-        state, self.store = self.workdir / "tpm-state", self.workdir / "store"
+        state = self.workdir / "tpm-state"
+        self.store = self.workdir / "store"
+        """The folder of tpm2-pkcs11's database, which `env` points to."""
         state.mkdir(parents=True, exist_ok=True)
         self.store.mkdir(exist_ok=True)
-        self.bus_address = ""
-        self.tcti = ""
+        self._bus_address = ""
+        self._tcti = ""
         so_pin = self._make_pins()
         try:
             self._ports = _reserve_port_pair()
@@ -118,15 +124,15 @@ class TpmToken(SoftToken):
                  "--flags", "not-need-init,startup-clear"],
             )  # fmt: skip
             bus = self.workdir / "bus"
-            self.bus_address = f"unix:path={bus}"
-            self._spawn(["dbus-daemon", "--session", "--nofork", f"--address={self.bus_address}"])
+            self._bus_address = f"unix:path={bus}"
+            self._spawn(["dbus-daemon", "--session", "--nofork", f"--address={self._bus_address}"])
             self._await(bus.exists, "the D-Bus session bus")
             bus_name = f"com.intel.tss2.Tabrmd.t{secrets.token_hex(4)}"
             abrmd = ["tpm2-abrmd", "--session", f"--dbus-name={bus_name}", f"--tcti=swtpm:host=127.0.0.1,port={port}"]
             if os.geteuid() == 0:
                 abrmd.append("--allow-root")
-            self._spawn(abrmd, env={"DBUS_SESSION_BUS_ADDRESS": self.bus_address})
-            self.tcti = f"tabrmd:bus_name={bus_name},bus_type=session"
+            self._spawn(abrmd, env={"DBUS_SESSION_BUS_ADDRESS": self._bus_address})
+            self._tcti = f"tabrmd:bus_name={bus_name},bus_type=session"
             self._await(
                 lambda: self._tool(["tpm2_getcap", "properties-fixed"], check=False) == 0, "the TPM, through tpm2-abrmd"
             )
@@ -152,9 +158,9 @@ class TpmToken(SoftToken):
         """Environment variables that a process needs to find this token."""
         return {
             "TPM2_PKCS11_STORE": str(self.store),
-            "TPM2_PKCS11_TCTI": self.tcti,
-            "TPM2TOOLS_TCTI": self.tcti,
-            "DBUS_SESSION_BUS_ADDRESS": self.bus_address,
+            "TPM2_PKCS11_TCTI": self._tcti,
+            "TPM2TOOLS_TCTI": self._tcti,
+            "DBUS_SESSION_BUS_ADDRESS": self._bus_address,
         }
 
     def import_key(self, key_pem: bytes, object_label: str) -> Record:

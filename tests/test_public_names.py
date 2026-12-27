@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import itertools
 import re
 from pathlib import Path
 
@@ -37,6 +38,35 @@ def test_what_the_package_exports_from_a_public_module_is_public_there_too():
             assert name in importlib.import_module(origin).__all__, f"{origin}.{name}"
 
 
+def undescribed_attributes(node: ast.ClassDef) -> list[str]:
+    """The attributes that the class sets, on `self` or on itself, without a
+    string after one of the places that set it. A constructor's arguments are
+    left out, as docs/maintaining.md, section 1, describes them together. So
+    are `can_send` and `can_receive`, which Channel describes for all."""
+
+    def stored(statement: ast.stmt) -> set[str]:
+        return {
+            n.attr
+            for n in ast.walk(statement)
+            if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Store) and ast.unparse(n.value) == "self"
+        } | {t.id for t in getattr(statement, "targets", []) if statement in node.body and isinstance(t, ast.Name)}
+
+    left_out = {"can_send", "can_receive"} | {  # and a dataclass's fields, its constructor's arguments
+        s.target.id for s in node.body if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)
+    }
+    found, described = set(), set()
+    for parent in ast.walk(node):
+        if isinstance(parent, ast.FunctionDef) and parent.name == "__init__":
+            left_out |= {a.arg for a in [*parent.args.args, *parent.args.kwonlyargs]}
+        for _, block in ast.iter_fields(parent):
+            statements = [s for s in block if isinstance(s, ast.stmt)] if isinstance(block, list) else []
+            found = found.union(*map(stored, statements))
+            for statement, after in itertools.pairwise(statements):
+                if isinstance(after, ast.Expr) and isinstance(after.value, ast.Constant):
+                    described |= stored(statement)
+    return sorted(n for n in found - described - left_out if not n.startswith("_"))
+
+
 def undescribed(source: str, public: set[str]) -> list[str]:
     """The public names defined in `source` without a description: a
     docstring, or for a constant, a string after it or a `#:` comment before.
@@ -50,6 +80,7 @@ def undescribed(source: str, public: set[str]) -> list[str]:
             methods = [m for m in members if isinstance(m, ast.FunctionDef) and not m.name.startswith("_")]
             found += [node.name] if not ast.get_docstring(node) else []
             found += [f"{node.name}.{m.name}" for m in methods if not ast.get_docstring(m)]
+            found += [f"{node.name}.{a}" for a in undescribed_attributes(node)] if members else []
         elif isinstance(node, ast.Assign | ast.AnnAssign):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             string = isinstance(after, ast.Expr) and isinstance(after.value, ast.Constant)
@@ -85,6 +116,14 @@ def test_a_missing_description_is_found():
             def described(self):
                 'Described.'
             def _internal(self): ...
+            SHARED = 1
+            def __init__(self, given):
+                'Described.'
+                self.given = self._own = given
+                self.told = self.untold = 1
+                if given:
+                    self.told, self.other = 2, 3
+                    'Described.'
     """)
     public = {"ONE", "TWO", "THREE", "plain", "Thing"}
-    assert undescribed(source, public) == ["TWO", "plain", "Thing.method"]
+    assert undescribed(source, public) == ["TWO", "plain", "Thing.method", "Thing.SHARED", "Thing.untold"]

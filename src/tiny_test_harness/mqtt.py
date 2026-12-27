@@ -91,6 +91,7 @@ class Mosquitto(Channel):
     ):
         super().__init__(journal, name)
         self.workdir = Path(workdir)
+        """The folder that holds the broker's files, and what it stores."""
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.port = port
         self._release_port: Callable[[], object] = lambda: None
@@ -102,11 +103,14 @@ class Mosquitto(Channel):
             self._release_port = weakref.finalize(self, reserved.close)
         self.executable = executable
         self.config_file = self.workdir / "mosquitto.conf"
+        """The broker's configuration, as the harness wrote it."""
         self.acl_file: Path | None = None
+        """The access rules, or None if the broker was created without `acl`."""
         if acl is not None:
             self.acl_file = self.workdir / "acl"
             self.acl_file.write_text("".join(f"{line}\n" for line in acl))
         self.revocation_file: Path | None = None
+        """The revocation lists, or None if it was created without them."""
         self._revocation_lists: list[dict[str, Any]] = []
         if revocation_lists is not None:
             self._revocation_lists = _describe_revocation_lists(revocation_lists)
@@ -407,7 +411,7 @@ class MqttClient(Channel):
         timeout: float = START_TIMEOUT,
     ):
         super().__init__(journal, name)
-        self.topics = list(subscribe)
+        self._topics = list(subscribe)
         self._subscribed = threading.Event()  # or refused
         self._refused: str | None = None
         self._client = paho.Client(
@@ -560,12 +564,12 @@ class MqttClient(Channel):
             self._subscribed.set()
             return
         options = SubscribeOptions(qos=2, noLocal=True, retainAsPublished=True)
-        client.subscribe([(topic, options) for topic in self.topics])
+        client.subscribe([(topic, options) for topic in self._topics])
 
     def _on_subscribe(self, client, userdata, mid, reason_codes, properties) -> None:
         self.journal.append(
             "lifecycle", "mqtt.subscribed", channel=self.name,
-            attributes={"topics": self.topics, "granted": [str(c) for c in reason_codes]},
+            attributes={"topics": self._topics, "granted": [str(c) for c in reason_codes]},
         )  # fmt: skip
         self._subscribed.set()
 

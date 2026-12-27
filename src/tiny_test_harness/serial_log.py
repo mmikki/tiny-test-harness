@@ -83,6 +83,7 @@ class SerialLog(LogChannel):
             contract=contract, violations=violations,
         )  # fmt: skip
         self.port = port
+        """The serial port, such as "/dev/ttyACM0", or a pyserial URL."""
         self.baudrate = baudrate
         self.reopen = reopen
         self.max_line = max_line

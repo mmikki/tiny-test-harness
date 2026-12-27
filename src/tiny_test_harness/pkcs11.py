@@ -160,10 +160,14 @@ class SoftToken(Channel):
     ):  # fmt: skip
         super().__init__(journal, name)
         self.workdir = Path(workdir)
+        """The folder that holds all of the token's files."""
         (self.workdir / "objects").mkdir(parents=True, exist_ok=True)
         self.module = module or find_softhsm()
+        """The path of the PKCS#11 library that a DUT loads."""
         self.label = label
+        """The token's label, which PKCS#11 URIs call `token`."""
         self.config_file = self.workdir / "softhsm2.conf"
+        """SoftHSM2's configuration, which `env` points to."""
         self.config_file.write_text(
             f"directories.tokendir = {self.workdir / 'objects'}\nobjectstore.backend = file\nlog.level = ERROR\n"
         )
@@ -184,10 +188,12 @@ class SoftToken(Channel):
         """Choose the user PIN, kept in `pin_file`, and the SO PIN, which is
         returned. Both are journal secrets."""
         self.pin = secrets.token_hex(8)
+        """The user PIN, new for each token. The journal removes it from records."""
         so_pin = secrets.token_hex(8)
         self.journal.add_secret(self.pin, "token PIN")
         self.journal.add_secret(so_pin, "token SO PIN")
         self.pin_file = self.workdir / "pin"
+        """A file with the user PIN, for a DUT's configuration."""
         self.pin_file.write_text(self.pin)
         os.chmod(self.pin_file, 0o600)
         return so_pin

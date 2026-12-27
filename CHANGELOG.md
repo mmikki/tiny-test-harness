@@ -14,6 +14,14 @@ minor release may change the public API. Every such change is listed under
   `Request.abandon()`, `HttpServer.register()`, `Pacing.allowance()` and
   `passed()`, `matches()` of `Rule` and `Mutation`, and
   `LogContract.check_expected()`.
+- **Attributes that only the harness uses** now start with `_`:
+  - all those of `Pacing` and `Rule`;
+  - those of `Mutation` except `records` and `seed`;
+  - `Intercepted.decision`, `link`, `proxy` and `direction`;
+  - `LogContract.source`, `others` and `sequence`;
+  - `upstream` of `TcpProxy` and `MqttProxy`, `HttpServer.requests`,
+    `Request.done`, `MqttClient.topics`, `TpmToken.bus_address` and `tcti`,
+    and `DutProcess.ADAPTER_CAPABILITIES`.
 
 ### Changed
 
@@ -21,10 +29,12 @@ minor release may change the public API. Every such change is listed under
   those are promised to stay (`docs/maintaining.md`, section 1). The other
   names still work, but may change in any release.
 - **Every public name has a description** in the code, which editors and
-  `help()` show. A test fails if a new one has none.
+  `help()` show, and so do attributes such as `HttpServer.port`. A test fails
+  if a new one has none.
 
 ### Added
 
+- **`EventRule`** is public: what `LogContract.events` has for each event.
 - **`DEFAULT_TIMEOUT`** can be imported from `tiny_test_harness`.
 - **What a channel can do** (CH-2): `can_send` and `can_receive` on every kind
   of channel. `dut.log.write()` on a log that only receives, such as a

@@ -402,7 +402,7 @@ def dut_capabilities(config: Mapping[str, Any]) -> frozenset[str]:
         derived = board_capabilities(config.get("commands", {}))
     elif kind == "process":
         derived = set(
-            DutProcess.ADAPTER_CAPABILITIES | process_capabilities(config.get("command", ()), config.get("load", ()))
+            DutProcess._ADAPTER_CAPABILITIES | process_capabilities(config.get("command", ()), config.get("load", ()))
         )
     else:
         raise HarnessError(f"DUT kind must be 'board' or 'process', not {kind!r}")

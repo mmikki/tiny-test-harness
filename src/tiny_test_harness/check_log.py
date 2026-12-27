@@ -27,7 +27,7 @@ def check(contract: LogContract, name: str, lines: Iterable[bytes], decoder: Dec
     many of them break the contract, how many lines aren't events, and how
     many lines are missing."""
     events = broken = other = lost = 0
-    sequence = SequenceCheck(contract.sequence) if contract.sequence else None
+    sequence = SequenceCheck(contract._sequence) if contract._sequence else None
     for number, raw in enumerate(lines, 1):
         line = raw.rstrip(b"\r\n")
         if not line:
@@ -76,7 +76,7 @@ def main() -> int:
         return 2
     events, broken, other, lost = totals
     summary = f"{contract}: {events} events, {broken} that break the contract, {other} lines that aren't events"
-    print(summary + (f", {lost} lines missing" if contract.sequence else ""))
+    print(summary + (f", {lost} lines missing" if contract._sequence else ""))
     return 1 if broken or (other and not args.plain_lines) else 0
 
 

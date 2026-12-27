@@ -142,8 +142,9 @@ class Request:
         self._answered = False
         self._left_unanswered = False
         self._body = body  # all of it; the journal may keep only its start
-        self.done = threading.Event()
+        self._done = threading.Event()
         self.record = record
+        """The request's journal entry."""
 
     @property
     def connection_id(self) -> str:
@@ -252,7 +253,7 @@ class Request:
                 )  # fmt: skip
                 return record
             finally:
-                self.done.set()
+                self._done.set()
 
     def _stream(self, status: int, response: h11.Response, body: bytes, cut_after: int | None) -> Record:
         """Send a large response without holding the journal.
@@ -295,7 +296,7 @@ class Request:
                 )
             return record
         finally:
-            self.done.set()
+            self._done.set()
 
     def _send(self, status: int, data: bytes, extra: dict[str, Any] | None = None, *,
               body: bytes | None = None) -> Record:  # fmt: skip
@@ -340,7 +341,7 @@ class Request:
                     related_to=self.record.seq,
                 )
             finally:
-                self.done.set()
+                self._done.set()
 
     def _claim(self) -> None:
         if self._answered:
@@ -364,7 +365,7 @@ class Request:
             if not self._answered:
                 self._answered = True
                 self._peer.log("lifecycle", "http.unanswered", related_to=self.record.seq)
-            self.done.set()
+            self._done.set()
 
 
 class HttpServer(Channel):
@@ -404,12 +405,13 @@ class HttpServer(Channel):
         self._lock = threading.Lock()
         self._closing = False
         self._peers: list[_Peer] = []
-        self.requests: dict[int, Request] = {}
+        self._requests: dict[int, Request] = {}
         self._returned: list[Request] = []  # by wait_for_http_request(), and maybe unanswered
 
         self._listener = socket.create_server((host, port))
         self._listener.settimeout(0.1)  # so the accept loop notices close()
         self.host, self.port = self._listener.getsockname()[:2]
+        """Where it listens. With `port=0`, `port` is the free one it was given."""
         self._thread = threading.Thread(target=self._accept, name=f"{name}-accept")
         self._thread.start()
 
@@ -495,7 +497,7 @@ class HttpServer(Channel):
             raise ExpectationFailed(f"invalid request: {record.attributes['error']}")
         self._result(True, "an HTTP request", record)
         with self._lock:
-            request = self.requests[record.seq]
+            request = self._requests[record.seq]
             self._returned.append(request)
             return request
 
@@ -542,7 +544,7 @@ class HttpServer(Channel):
             attributes = {**fields.pop("attributes", {}), **described}
             record = peer.log("message", "http.request", attributes=attributes, body=recorded, **fields)
             request = Request(peer, record, body)
-            self.requests[request.record.seq] = request
+            self._requests[request.record.seq] = request
             closing = self._closing
         if closing:
             request._abandon()
@@ -557,7 +559,7 @@ class HttpServer(Channel):
         self._thread.join()
         self._listener.close()
         with self._lock:
-            peers, requests = list(self._peers), list(self.requests.values())
+            peers, requests = list(self._peers), list(self._requests.values())
         try:
             for request in requests:
                 request._abandon()
@@ -731,7 +733,7 @@ class _Peer:
                 },
                 body=body,
             )
-            request.done.wait()
+            request._done.wait()
             if self.stopped or self.http.our_state is not h11.DONE:
                 return "harness"
             self.http.start_next_cycle()
