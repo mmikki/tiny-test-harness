@@ -1719,6 +1719,7 @@ Mosquitto(
     keyfile: str | Path,
     cafile: str | Path,
     name: str = 'broker',
+    host: str = '127.0.0.1',
     port: int = 0,
     persistence: bool = True,
     acl: Sequence[str] | None = None,
@@ -1745,6 +1746,11 @@ is on one of them. They are PEM, such as
 that issues certificates to clients, though it has revoked none: without
 its CA's list a client is refused, also the harness's own. Only the
 client's own certificate is checked, not its CA's.
+
+It listens on `host`, an IPv4 address of this computer: by default only
+for programs on this computer. A board needs the address of the network
+that it is on, or "0.0.0.0" for all of them. The broker's certificate
+must name the address or host name that each client uses.
 
 It is a [`Channel`](#class-channel), and has what that has.
 

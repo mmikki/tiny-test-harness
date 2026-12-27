@@ -43,6 +43,10 @@ minor release may change the public API. Every such change is listed under
   The other reports stay experimental, also after 1.0.
 - **`sequence.build()`** needs only the journal and the test: the run and the
   source folder have the command's defaults.
+- **`Mosquitto(host=...)`:** the address that the broker listens on, so that a
+  board on another network can reach it. It was always 127.0.0.1, and still is
+  unless told. The user guide has the rest of a board's setup: the container,
+  the serial port, the certificates and the device's settings.
 - **A sequence page's `data` word:** a report can say in its own words what the
   table of data use counts.
 - **`EventRule`** is public: what `LogContract.events` has for each event.

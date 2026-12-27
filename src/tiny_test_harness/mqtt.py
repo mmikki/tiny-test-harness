@@ -69,6 +69,11 @@ class Mosquitto(Channel):
     that issues certificates to clients, though it has revoked none: without
     its CA's list a client is refused, also the harness's own. Only the
     client's own certificate is checked, not its CA's.
+
+    It listens on `host`, an IPv4 address of this computer: by default only
+    for programs on this computer. A board needs the address of the network
+    that it is on, or "0.0.0.0" for all of them. The broker's certificate
+    must name the address or host name that each client uses.
     """
 
     can_send = False
@@ -83,6 +88,7 @@ class Mosquitto(Channel):
         keyfile: str | Path,
         cafile: str | Path,
         name: str = "broker",
+        host: str = "127.0.0.1",
         port: int = 0,
         persistence: bool = True,
         acl: Sequence[str] | None = None,
@@ -93,12 +99,13 @@ class Mosquitto(Channel):
         self.workdir = Path(workdir)
         """The folder that holds the broker's files, and what it stores."""
         self.workdir.mkdir(parents=True, exist_ok=True)
+        self.host = host
         self.port = port
         self._release_port: Callable[[], object] = lambda: None
         if not port:
             # Kept until close(), or until the broker object is gone: nobody
             # else gets the port before the broker starts, or as it restarts.
-            reserved = reserve()
+            reserved = reserve(host=host)
             self.port = reserved.getsockname()[1]
             self._release_port = weakref.finalize(self, reserved.close)
         self.executable = executable
@@ -119,7 +126,7 @@ class Mosquitto(Channel):
         self.config_file.write_text(
             "\n".join([
                 f"user {getpass.getuser()}",
-                f"listener {self.port} 127.0.0.1",
+                f"listener {self.port} {host}",
                 f"cafile {cafile}",
                 f"certfile {certfile}",
                 f"keyfile {keyfile}",
@@ -261,8 +268,10 @@ class Mosquitto(Channel):
         """Mosquitto says that it reloads before it reads the lists, and says
         nothing once it has. It does one thing at a time, so when it logs a
         connection made now, any error about the lists is in its log."""
-        with socket.create_connection(("127.0.0.1", self.port), timeout) as probe:
-            line = f"New connection from 127.0.0.1:{probe.getsockname()[1]} "
+        here = "127.0.0.1" if self.host == "0.0.0.0" else self.host
+        with socket.create_connection((here, self.port), timeout) as probe:
+            address, port = probe.getsockname()
+            line = f"New connection from {address}:{port} "
             done = self.journal.wait(
                 lambda r: r.channel == self.name and r.type == "log.text" and line in r.attributes["line"],
                 after=reloaded.seq, timeout=timeout,
