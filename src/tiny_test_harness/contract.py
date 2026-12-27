@@ -53,7 +53,7 @@ from typing import Any
 
 from .journal import HarnessError
 
-__all__ = ["LogContract"]
+__all__ = ["EventRule", "LogContract"]
 
 
 def _is_integer(value: Any) -> bool:
@@ -75,13 +75,15 @@ _OWN_FIELDS = ("event", "level", "truncated")
 
 @dataclass(frozen=True)
 class EventRule:
-    """What the contract says about one event."""
+    """What the contract says about one event: the fields that it always has
+    and those that it may have, the levels it is logged at (any, if empty),
+    its number and its description."""
 
     name: str
     required: tuple[str, ...]
     optional: tuple[str, ...]
     types: Mapping[str, str]
-    """The type of each of its fields: a name in TYPES, or a value list's."""
+    """The type of each of its fields, as in `LogContract.fields`."""
     levels: tuple[str, ...] = ()
     id: int | None = None
     doc: str = ""
@@ -91,30 +93,39 @@ class LogContract:
     """A log contract, read from a file with load(), or from its tables."""
 
     def __init__(self, document: Mapping[str, Any], source: str = "log contract"):
-        self.source = source
+        self._source = source
         self._keys("the file", document, {"contract", "fields", "values", "events"})
         head = self._table(document, "contract")
         self._keys("[contract]", head, {"name", "version", "envelope", "others", "sequence"})
         self.name = head.get("name")
+        """The contract's name, from its file."""
         self.version = head.get("version")
+        """The contract's version, an integer."""
         if not isinstance(self.name, str) or not self.name:
             self._refuse("[contract] needs a name")
         if not _is_integer(self.version):
             self._refuse("[contract] needs a version, an integer")
-        self.others = self._strings(head, "others", "[contract]")
+        self._others = self._strings(head, "others", "[contract]")
 
         self.values: dict[str, tuple[str, ...]] = {}
+        """The value lists by name: the values that each allows."""
         for name in self._table(document, "values"):
             if name in TYPES:
                 self._refuse(f"[values] {name} is the name of a type")
             self.values[name] = self._strings(document["values"], name, "[values]")
         self.fields = self._types(self._table(document, "fields"), "[fields]")
+        """The type of each field: a name such as "integer", or a value list's.
+        An event may give a field another type: see EventRule."""
         envelope = self._strings(head, "envelope", "[contract]")
-        self.sequence: str | None = head.get("sequence")
-        if self.sequence is not None and (self.sequence not in envelope or self.fields.get(self.sequence) != "integer"):
+        self._sequence: str | None = head.get("sequence")
+        if self._sequence is not None and (
+            self._sequence not in envelope or self.fields.get(self._sequence) != "integer"
+        ):
             self._refuse("[contract] sequence must name an integer field of the envelope")
 
         self.events: dict[str, EventRule] = {}
+        """The events by name, for example to compare with those that the
+        firmware's source logs."""
         ids: dict[int, str] = {}
         events = self._table(document, "events")
         for name in events:
@@ -139,7 +150,7 @@ class LogContract:
 
     def covers(self, event: str) -> bool:
         """Whether the event is this contract's to check: not one of `others`."""
-        return event in self.events or not any(fnmatch.fnmatchcase(event, pattern) for pattern in self.others)
+        return event in self.events or not any(fnmatch.fnmatchcase(event, pattern) for pattern in self._others)
 
     def problems(self, event: Mapping[str, Any]) -> list[str]:
         """What in a decoded event breaks the contract. Empty if nothing does."""
@@ -239,7 +250,7 @@ class LogContract:
             self._refuse(f"{where} has unknown keys {unknown}; known: {', '.join(sorted(known))}")
 
     def _refuse(self, problem: str) -> None:
-        raise HarnessError(f"{self.source}: {problem}")
+        raise HarnessError(f"{self._source}: {problem}")
 
 
 class SequenceCheck:

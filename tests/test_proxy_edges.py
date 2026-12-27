@@ -117,8 +117,8 @@ def test_dropping_connections_drops_held_packets(journal, sink):
         sock = connect(proxy.port)
         held = rule.wait()
         proxy.drop_connections()
-        assert held.decision[0] == "dropped"
-        held.link.wake()  # harmless once closed
+        assert held._decision[0] == "dropped"
+        held._link.wake()  # harmless once closed
         assert sock.recv(10) == b""
         closed = journal.wait(lambda r: r.type == "tcp.closed" and r.channel == "p", after=start, timeout=5)
         assert closed.attributes["closed_by"] == "harness"

@@ -90,6 +90,7 @@ class Directory(Channel):
     ):
         super().__init__(journal, name)
         self.path = Path(path)
+        """The folder it watches."""
         self.pattern = pattern
         self.poll_interval = poll_interval
         self._lock = threading.Lock()  # between the watcher and the test's actions

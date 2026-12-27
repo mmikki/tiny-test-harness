@@ -70,9 +70,10 @@ class TcpProxy(Channel):
         port: int = 0,
     ):
         super().__init__(journal, name)
-        self.upstream = (upstream_host, upstream_port)
-        self._listener = listen(host, port, self.upstream)
+        self._upstream = (upstream_host, upstream_port)
+        self._listener = listen(host, port, self._upstream)
         self.host, self.port = self._listener.getsockname()[:2]
+        """Where it listens. With `port=0`, `port` is the free one it was given."""
         self._lock = threading.Condition()
         self._refusing = False
         self._held = {direction: False for direction in DIRECTIONS}
@@ -227,7 +228,7 @@ class TcpProxy(Channel):
                     )  # fmt: skip
                     continue
                 try:
-                    server = connect(self.upstream, timeout=CONNECT_TIMEOUT)
+                    server = connect(self._upstream, timeout=CONNECT_TIMEOUT)
                     server.settimeout(None)
                 except OSError as error:
                     _reset(client)

@@ -130,15 +130,20 @@ class Journal:
 
     def __init__(self, path: str | Path):
         self.run_id = uuid.uuid4().hex[:12]
+        """Tells this run from others in the same database."""
         self.test_id: str | None = None
+        """The test that runs now, or None between tests."""
         self.dut_id: str | None = None
+        """The DUT that records are about now, or None: see set_dut()."""
         self._records: list[Record] = []
         self._changed = threading.Condition()
         self._error: BaseException | None = None
         self._secrets: list[tuple[bytes, str]] = []
         self._settled = False
         self.metadata: dict[str, Any] = {}
+        """What the run tested and where. Change it with set_metadata()."""
         self.path = Path(path)
+        """The database's file."""
         self._db = sqlite3.connect(path, check_same_thread=False)
         try:
             self._open_schema(path)

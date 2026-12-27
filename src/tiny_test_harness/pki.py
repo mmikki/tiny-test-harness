@@ -146,7 +146,9 @@ class CertificateAuthority:
 
     def __init__(self, name: str, *, key_type: str = "P-256", issuer: CertificateAuthority | None = None):
         self.name = name
+        """The CA's common name."""
         self.key_type = key_type
+        """The type of the CA's key, such as "P-256"."""
         self._key = _generate_key(key_type)
         subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
         signer = issuer or self
@@ -171,8 +173,11 @@ class CertificateAuthority:
                 critical=False,
             )
         self.certificate = builder.sign(signer._key, signer._hash())
+        """The CA's certificate, as a `cryptography` object."""
         self.cert_pem = self.certificate.public_bytes(serialization.Encoding.PEM)
+        """The CA's certificate as PEM: what a DUT trusts, if this is a root."""
         self.chain_pem = self.cert_pem + (issuer.chain_pem if issuer else b"")
+        """The CA's certificate as PEM, then its issuers', up to the root."""
         self._list_number = 0
 
     @classmethod

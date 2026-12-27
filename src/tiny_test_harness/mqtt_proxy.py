@@ -160,10 +160,12 @@ class Intercepted:
     """A packet the proxy holds until the test decides what happens to it."""
 
     def __init__(self, proxy: MqttProxy, link: _Link, direction: str, packet: Packet, record: Record):
-        self.proxy, self.link, self.direction = proxy, link, direction
+        self._proxy, self._link, self._direction = proxy, link, direction
         self.packet = packet
+        """The packet as received. For replace(), make a new one."""
         self.record = record
-        self.decision: tuple[str, bytes, str] | None = None  # (action, bytes, direction)
+        """The packet's journal entry, `mqtt.packet`."""
+        self._decision: tuple[str, bytes, str] | None = None  # (action, bytes, direction)
 
     @property
     def fields(self) -> dict[str, Any]:
@@ -172,36 +174,36 @@ class Intercepted:
 
     def forward(self) -> Record:
         """Send the packet on, as received."""
-        return self._decide("released", self.packet.raw, self.direction)
+        return self._decide("released", self.packet.raw, self._direction)
 
     def drop(self) -> Record:
         """Never send the packet."""
-        return self._decide("dropped", b"", self.direction)
+        return self._decide("dropped", b"", self._direction)
 
     def replace(self, packet: Packet) -> Record:
         """Send `packet` on instead."""
-        return self._decide("replaced", b"", self.direction, packet)
+        return self._decide("replaced", b"", self._direction, packet)
 
     def answer(self, packet: Packet) -> Record:
         """Send `packet` back to the sender, and don't send this one on. For
         example, answer a CONNECT with a refusing CONNACK."""
-        other = "to_client" if self.direction == "to_server" else "to_server"
+        other = "to_client" if self._direction == "to_server" else "to_server"
         return self._decide("answered", b"", other, packet)
 
     def _decide(self, action: str, data: bytes, direction: str, packet: Packet | None = None) -> Record:
-        with self.proxy._lock:
-            if self.decision is not None:
-                raise HarnessError(f"packet #{self.record.seq} has already been {self.decision[0]}")
-            record = self.proxy.journal.append(
-                "lifecycle", f"fault.mqtt_{action}", channel=self.proxy.name,
-                connection_id=self.link.id, direction="outbound",
+        with self._proxy._lock:
+            if self._decision is not None:
+                raise HarnessError(f"packet #{self.record.seq} has already been {self._decision[0]}")
+            record = self._proxy.journal.append(
+                "lifecycle", f"fault.mqtt_{action}", channel=self._proxy.name,
+                connection_id=self._link.id, direction="outbound",
                 attributes={"packet": self.packet.type}, related_to=self.record.seq,
             )  # fmt: skip
             if packet is not None:
-                data = encode(packet, self.link.session.version or V311)
-                self.proxy._record_packet(self.link, direction, packet, data, injected=True)
-            self.decision = (action, data, direction)
-        self.link.wake()
+                data = encode(packet, self._link.session.version or V311)
+                self._proxy._record_packet(self._link, direction, packet, data, injected=True)
+            self._decision = (action, data, direction)
+        self._link.wake()
         return record
 
 
@@ -298,47 +300,48 @@ class Mutation:
         self, proxy: MqttProxy, mutator: Mutator, type: str | None, sender: str, where: Any,
         count: int | None, rate: float, seed: int | str,
     ):  # fmt: skip
-        self.proxy, self.mutator, self.type, self.sender, self.where = proxy, mutator, type, sender, where
-        self.remaining, self.rate, self.seed = count, rate, seed
-        self.index = 0  # how many packets have matched so far
-        self.records: list[Record] = []  # its fault.mqtt_mutated records
+        self._proxy, self._mutator, self._type, self._sender, self._where = proxy, mutator, type, sender, where
+        self._remaining, self._rate, self.seed = count, rate, seed
+        self._index = 0  # how many packets have matched so far
+        self.records: list[Record] = []
+        """The changes made so far, as `fault.mqtt_mutated` records."""
 
     def _matches(self, packet: Packet, direction: str) -> bool:
-        if self.remaining is not None and self.remaining <= 0:
+        if self._remaining is not None and self._remaining <= 0:
             return False
-        if SENDERS[direction] != self.sender or packet.type == "MALFORMED":
+        if SENDERS[direction] != self._sender or packet.type == "MALFORMED":
             return False
-        if self.type is not None and packet.type != self.type:
+        if self._type is not None and packet.type != self._type:
             return False
-        if callable(self.where):
-            return bool(self.where(packet))
-        return all(packet.fields.get(k) == v for k, v in (self.where or {}).items())
+        if callable(self._where):
+            return bool(self._where(packet))
+        return all(packet.fields.get(k) == v for k, v in (self._where or {}).items())
 
     def replay(self, data: bytes, index: int) -> bytes | None:
         """What this mutation sent, or would send, for the packet `data` at
         `index`: the same bytes each time, for the same seed."""
         rng = _random(self.seed, index)
-        if rng.random() >= self.rate:
+        if rng.random() >= self._rate:
             return data
-        return self.mutator(data, rng)
+        return self._mutator(data, rng)
 
     def cancel(self) -> None:
         """Change no more packets."""
-        self.remaining = 0
+        self._remaining = 0
 
     def _apply(self, link: _Link, packet: Packet, record: Record) -> bytes | None:
         """The bytes to send for `packet`. Called with the proxy's lock held."""
-        index = self.index
-        self.index += 1
+        index = self._index
+        self._index += 1
         data = self.replay(packet.raw, index)
         if data == packet.raw:
             return data
-        if self.remaining is not None:
-            self.remaining -= 1
-        self.records.append(self.proxy.journal.append(
-            "lifecycle", "fault.mqtt_mutated", channel=self.proxy.name, connection_id=link.id,
+        if self._remaining is not None:
+            self._remaining -= 1
+        self.records.append(self._proxy.journal.append(
+            "lifecycle", "fault.mqtt_mutated", channel=self._proxy.name, connection_id=link.id,
             direction="outbound", related_to=record.seq,
-            attributes={"packet": packet.type, "sender": self.sender, "mutator": self.mutator.__name__,
+            attributes={"packet": packet.type, "sender": self._sender, "mutator": self._mutator.__name__,
                         "seed": self.seed, "index": index, "size": len(packet.raw),
                         "mutated_size": None if data is None else len(data),
                         "original": _hex(packet.raw), "mutated": _hex(data)},
@@ -353,21 +356,21 @@ class Pacing:
     def __init__(self, proxy: MqttProxy, sender: str, chunk: int | None, interval: float, after: int | None):
         if sender not in DIRECTION_OF:
             raise ValueError("sender must be 'client' or 'server'")
-        self.proxy, self.sender, self.direction = proxy, sender, DIRECTION_OF[sender]
-        self.chunk, self.interval, self.after = chunk, interval, after
-        self.sent: dict[str, int] = {}  # bytes passed on, by connection
-        self.due: dict[str, float] = {}  # when the next chunk may go, by connection
+        self._proxy, self._sender, self._direction = proxy, sender, DIRECTION_OF[sender]
+        self._chunk, self._interval, self._after = chunk, interval, after
+        self._sent: dict[str, int] = {}  # bytes passed on, by connection
+        self._due: dict[str, float] = {}  # when the next chunk may go, by connection
 
     def cancel(self) -> None:
         """Let the bytes flow freely again."""
-        with self.proxy._lock:
-            if self.proxy._pacing.get(self.direction) is not self:
+        with self._proxy._lock:
+            if self._proxy._pacing.get(self._direction) is not self:
                 return
-            del self.proxy._pacing[self.direction]
-            links = list(self.proxy._links.values())
-        self.proxy.journal.append(
-            "lifecycle", "fault.mqtt_resumed", channel=self.proxy.name, direction="outbound",
-            attributes={"sender": self.sender},
+            del self._proxy._pacing[self._direction]
+            links = list(self._proxy._links.values())
+        self._proxy.journal.append(
+            "lifecycle", "fault.mqtt_resumed", channel=self._proxy.name, direction="outbound",
+            attributes={"sender": self._sender},
         )  # fmt: skip
         for link in links:
             link.wake()
@@ -376,67 +379,67 @@ class Pacing:
         """How many bytes may go now, and if none, how long until some may
         (None: not until cancelled)."""
         limit = CHUNK
-        if self.after is not None:
-            limit = min(limit, max(0, self.after - self.sent.get(link.id, 0)))
+        if self._after is not None:
+            limit = min(limit, max(0, self._after - self._sent.get(link.id, 0)))
             if limit == 0:
                 return 0, None
-        if self.chunk is not None:
-            wait = self.due.get(link.id, 0.0) - time.monotonic()
+        if self._chunk is not None:
+            wait = self._due.get(link.id, 0.0) - time.monotonic()
             if wait > 0:
                 return 0, wait
-            limit = min(limit, self.chunk)
+            limit = min(limit, self._chunk)
         return limit, None
 
     def _passed(self, link: _Link, sent: int) -> None:
-        self.sent[link.id] = self.sent.get(link.id, 0) + sent
-        if self.chunk is not None:
-            self.due[link.id] = time.monotonic() + self.interval
+        self._sent[link.id] = self._sent.get(link.id, 0) + sent
+        if self._chunk is not None:
+            self._due[link.id] = time.monotonic() + self._interval
 
 
 class Rule:
     """Which packets to intercept. Returned by MqttProxy.intercept()."""
 
     def __init__(self, proxy: MqttProxy, type: str, sender: str | None, where: Any, count: int):
-        self.proxy, self.type, self.sender, self.where = proxy, type, sender, where
-        self.remaining = count
-        self.after = proxy.journal.last_seq
-        self.caught: collections.deque[Intercepted] = collections.deque()
+        self._proxy, self._type, self._sender, self._where = proxy, type, sender, where
+        self._remaining = count
+        self._after = proxy.journal.last_seq
+        self._caught: collections.deque[Intercepted] = collections.deque()
 
     def _matches(self, packet: Packet, direction: str) -> bool:
-        if self.remaining <= 0 or packet.type != self.type:
+        if self._remaining <= 0 or packet.type != self._type:
             return False
-        if self.sender and SENDERS[direction] != self.sender:
+        if self._sender and SENDERS[direction] != self._sender:
             return False
-        if callable(self.where):
-            return bool(self.where(packet))
-        return all(packet.fields.get(k) == v for k, v in (self.where or {}).items())
+        if callable(self._where):
+            return bool(self._where(packet))
+        return all(packet.fields.get(k) == v for k, v in (self._where or {}).items())
 
     def wait(self, timeout: float = DEFAULT_TIMEOUT) -> Intercepted:
         """Return the next packet this rule caught, waiting if needed."""
-        what = f"an intercepted {self.type}"
+        what = f"an intercepted {self._type}"
         began = time.monotonic()
-        with self.proxy._lock:
-            if not self.proxy._lock.wait_for(lambda: self.caught, timeout):
-                self.proxy._result(False, what, None)
-                near = "" if callable(self.where) else closest(
-                    self.proxy.journal,
-                    [r for r in self.proxy.journal.records(self.proxy._start) if r.channel == self.proxy.name],
-                    _compare_packet(self.type, self.sender, self.where),
-                    after=self.after, began=began, before="it matches, but passed before intercept() was called",
+        with self._proxy._lock:
+            if not self._proxy._lock.wait_for(lambda: self._caught, timeout):
+                self._proxy._result(False, what, None)
+                near = "" if callable(self._where) else closest(
+                    self._proxy.journal,
+                    [r for r in self._proxy.journal.records(self._proxy._start) if r.channel == self._proxy.name],
+                    _compare_packet(self._type, self._sender, self._where),
+                    after=self._after, began=began, before="it matches, but passed before intercept() was called",
                     late=None,
                 )  # fmt: skip
                 raise ExpectationFailed(
-                    f"{self.proxy.name}: no {self.type} to intercept within {timeout:g} s{near}\n"
-                    f"Latest records:\n{format_timeline(self.proxy.journal.records()[-20:])}"
+                    f"{self._proxy.name}: no {self._type} to intercept within {timeout:g} s{near}\n"
+                    f"Latest records:\n{format_timeline(self._proxy.journal.records()[-20:])}"
                 )
-            caught = self.caught.popleft()
-        self.proxy._result(True, what, caught.record)
+            caught = self._caught.popleft()
+        self._proxy._result(True, what, caught.record)
         return caught
 
     def cancel(self) -> None:
         """Intercept no more packets. Those already caught stay held until the
         test decides what happens to them."""
-        self.remaining = 0
+        self._remaining = 0
 
 
 class _Link:
@@ -504,12 +507,13 @@ class MqttProxy(Channel):
         port: int = 0,
     ):
         super().__init__(journal, name)
-        self.upstream = (upstream_host, upstream_port)
+        self._upstream = (upstream_host, upstream_port)
         self.upstream_server_name = upstream_server_name or upstream_host
         self.server_context = server_context
         self.upstream_context = upstream_context
-        self._listener = listen(host, port, self.upstream)
+        self._listener = listen(host, port, self._upstream)
         self.host, self.port = self._listener.getsockname()[:2]
+        """Where it listens. With `port=0`, `port` is the free one it was given."""
         self._lock = threading.Condition()
         self._links: dict[str, _Link] = {}
         self._rules: list[Rule] = []
@@ -649,10 +653,10 @@ class MqttProxy(Channel):
 
     def _set_pacing(self, pacing: Pacing, type: str, attributes: dict[str, Any]) -> Pacing:
         with self._lock:
-            self._pacing[pacing.direction] = pacing  # replaces any earlier one
+            self._pacing[pacing._direction] = pacing  # replaces any earlier one
             links = list(self._links.values())
         self.journal.append("lifecycle", type, channel=self.name, direction="outbound",
-                            attributes={"sender": pacing.sender, **attributes})  # fmt: skip
+                            attributes={"sender": pacing._sender, **attributes})  # fmt: skip
         for link in links:
             link.wake()
         return pacing
@@ -734,7 +738,7 @@ class MqttProxy(Channel):
                     "version": tls.version(), "cipher": cipher[0] if cipher else None,
                     "peer_certificate": certificate})  # fmt: skip
             try:
-                server = connect(self.upstream, timeout=HANDSHAKE_TIMEOUT)
+                server = connect(self._upstream, timeout=HANDSHAKE_TIMEOUT)
                 context = self.upstream_context
                 if callable(context) and not isinstance(context, ssl.SSLContext):
                     context = context(certificate)
@@ -850,12 +854,12 @@ class MqttProxy(Channel):
         with self._lock:
             rule = next((r for r in self._rules if r._matches(packet, direction)), None)
             if rule is not None:
-                rule.remaining -= 1
+                rule._remaining -= 1
                 held = Intercepted(self, link, direction, packet, record)
                 link.held.append(held)
                 self._log(link, "fault.mqtt_held", direction="outbound",
                           attributes={"packet": packet.type}, related_to=record.seq)  # fmt: skip
-                rule.caught.append(held)
+                rule._caught.append(held)
                 self._lock.notify_all()
             data: bytes | None = packet.raw
             if held is None:
@@ -895,9 +899,9 @@ class MqttProxy(Channel):
                 while queue:
                     data, held = queue[0]
                     if held is not None:
-                        if held.decision is None:
+                        if held._decision is None:
                             break
-                        _, data, target = held.decision
+                        _, data, target = held._decision
                         link.out[target] += data
                     else:
                         link.out[direction] += data
@@ -951,8 +955,8 @@ class MqttProxy(Channel):
             # Held packets go with the connection, whether or not the test has
             # taken them from their rule yet.
             for held in link.held:
-                if held.decision is None:
-                    held.decision = ("dropped", b"", held.direction)
+                if held._decision is None:
+                    held._decision = ("dropped", b"", held._direction)
         for sock in (link.client, link.server):
             if sock is None:
                 continue
