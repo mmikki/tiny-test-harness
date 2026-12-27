@@ -62,7 +62,9 @@ Each channel needs some extra packages or tools:
 | Test certificates | `trustme` for servers' certificates; `cryptography` for `tiny_test_harness.pki`, a CA that signs your device's certificate requests or issues its IDevID | |
 | Keys in a PKCS#11 token (`SoftToken`) | `python-pkcs11`, `cryptography` | `softhsm2`, `pkcs11-provider`, `opensc` |
 | Keys in a TPM's token (`TpmToken`) | `python-pkcs11`, `cryptography` | `swtpm`, `tpm2-tools`, `libtpm2-pkcs11-1`, `libtpm2-pkcs11-tools`, `libtss2-tcti-swtpm0t64`, `tpm2-abrmd`, `libtss2-tcti-tabrmd0`, `dbus-daemon` (Debian trixie) |
-| TCP faults, files, logs | | |
+| A board's or QEMU's log from a serial port (`SerialLog`) | `pyserial` | |
+| A board (section 6) | | the tools that flash, reset and power it, such as `probe-rs` and `uhubctl` |
+| TCP faults, files, a process's logs | | |
 
 **About `mosquitto-test`.** `Mosquitto` runs the executable
 `mosquitto-test` by default. On Ubuntu hosts, AppArmor confines
@@ -583,6 +585,118 @@ def test_comes_back_after_power_loss(dut):
 settings, at an address: with `{address}` in a board's flash command, or
 with the `load` arguments of a process, which add each image at each start.
 On a process, flashing chooses what the next start runs.
+
+### Setting up a board
+
+*These steps have been tried with a simulated board, but not yet with a real
+one.*
+
+A device that runs as a process finds the servers on `localhost`. A board needs
+four things more:
+
+1. **The tools and `pyserial` in the test container** (section 2).
+2. **The container gets the serial port, the USB devices and the network:**
+
+   ```sh
+   podman run --rm --init --network=host -v /dev:/dev --group-add keep-groups \
+       -v "$PWD:/work:Z" -e TTH_DUT=bench.toml my-device-tests
+   ```
+
+   - `--network=host` lets the servers listen on this computer's own addresses.
+     If it has a firewall, open the ports for the board.
+   - `-v /dev:/dev` rather than `--device=/dev/ttyACM0`: the serial port goes
+     away while the board has no power, and a new one comes with it.
+     `/dev/serial/by-id/...` names one board's port, also with several connected.
+   - Your user needs access to them outside the container first: usually the group
+     `dialout` for the serial port, and a udev rule for the debug probe and the
+     USB hub. `keep-groups` takes your groups along, and needs the `crun` runtime.
+3. **The servers listen where the board can reach them,** with `host=`, which
+   `Mosquitto`, `HttpServer`, `TcpProxy` and `MqttProxy` have. The default,
+   127.0.0.1, is only for programs on this computer. Give the server's
+   certificate the same address, or the name that the board looks up. Use a
+   network of its own for the bench: whoever is on it can reach the servers.
+4. **The board learns the server's address, the CA and its own certificate.**
+   The test's CA is new in each run, so they are written each time: at an address
+   in flash, as below, or over the console with `dut.log.write()`. If the firmware
+   has its CA built in, keep one test CA instead, and load it with
+   `trustme.CA.from_pem()`. A fixed `port` can be built in too.
+
+This test does all of it. The settings are in JSON here: write them as your
+firmware reads them.
+
+```python
+# tests/test_board.py
+import json
+import ssl
+
+import pytest
+
+from tiny_test_harness.mqtt import Mosquitto, MqttClient
+
+BENCH = "192.168.50.1"  # this computer's address on the board's network
+FIRMWARE, SETTINGS = 0x08000000, 0x080F0000  # where they are in the board's flash
+
+
+@pytest.fixture
+def bench_broker(journal, ca, tmp_path):
+    server = ca.issue_cert(BENCH)
+    server.cert_chain_pems[0].write_to_path(tmp_path / "cert.pem")
+    server.private_key_pem.write_to_path(tmp_path / "key.pem")
+    ca.cert_pem.write_to_path(tmp_path / "ca.pem")
+    with Mosquitto(journal, tmp_path / "broker", certfile=tmp_path / "cert.pem", keyfile=tmp_path / "key.pem",
+                   cafile=tmp_path / "ca.pem", host=BENCH, port=8883) as broker:
+        broker.start()
+        yield broker
+
+
+@pytest.fixture
+def bench_cloud(journal, bench_broker, ca):
+    context = ssl.create_default_context()
+    ca.configure_trust(context)
+    ca.issue_cert("cloud", common_name="cloud").configure_cert(context)
+    with MqttClient(journal, BENCH, bench_broker.port, subscribe=["devices/#"], ssl_context=context) as client:
+        yield client
+
+
+@pytest.fixture
+def board(bench_broker, dut, ca, tmp_path):
+    """The device under test, with the firmware and this run's settings. It
+    names the broker first, so that the device is closed before the broker."""
+    identity = ca.issue_cert("dev-1", common_name="dev-1")
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({
+        "id": "dev-1", "host": BENCH, "port": bench_broker.port,
+        "ca": ca.cert_pem.bytes().decode(),
+        "cert": identity.cert_chain_pems[0].bytes().decode(),
+        "key": identity.private_key_pem.bytes().decode(),
+    }))
+    dut.flash("build/firmware.bin", address=FIRMWARE)
+    dut.flash(settings, address=SETTINGS)
+    return dut
+
+
+@pytest.mark.needs("flash", "power")
+def test_board_comes_back_after_power_loss(board, bench_cloud):
+    status = "devices/dev-1/status"
+    board.start()
+    board.log.wait_for_log("connected", timeout=30)
+    assert bench_cloud.wait_for_publish(status).json() == {"state": "online"}
+    board.power_off()
+    # The broker notices once the board has been silent for 1.5 times its keep-alive.
+    assert bench_cloud.wait_for_publish(status, timeout=60).json() == {"state": "offline"}
+    board.power_on()
+    assert bench_cloud.wait_for_publish(status, timeout=30).json() == {"state": "online"}
+```
+
+A board has one flash command for both images, so it needs `{address}`, and the
+firmware its address too:
+
+```toml
+flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "--binary-format", "bin",
+         "--base-address", "{address}", "{firmware}"]
+```
+
+### More about the file
 
 Relative paths in a file are read from its folder. `dut.log` is the serial
 port if one is configured, or else a process's stderr. A test can write

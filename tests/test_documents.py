@@ -4,6 +4,7 @@ files and tests they name exist, and the guide's suites run as written."""
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -76,9 +77,10 @@ def test_the_map_and_the_api_list_have_every_module():
     assert sorted(name for name in variables if f"`{name}`" not in api) == []
 
 
-def guides_project(folder: Path) -> None:
+def guides_project(folder: Path, **more: str) -> None:
     """The files of docs/using-in-your-project.md, sections 4 and 5, as they are
-    there, and no others: a reader has only those."""
+    there, and no others: a reader has only those. `more` adds a file by the
+    block's first words."""
     guide = (ROOT / "docs/using-in-your-project.md").read_text()
     blocks = re.findall(r"```(?:python|toml)\n(.*?)```", guide, re.S)
     files = {
@@ -88,6 +90,7 @@ def guides_project(folder: Path) -> None:
         "device.py": '"""A small device: connects',
         "updater.py": '"""A small device: downloads',
         "log-events.toml": "# log-events.toml\n",
+        **more,
     }
     (folder / "tests").mkdir()
     for name, start in files.items():
@@ -109,3 +112,33 @@ def test_the_guides_contract_fits_its_device(pytester):
     assert conftest.read_text().count(before) == 1
     conftest.write_text(conftest.read_text().replace(before, line))
     pytester.runpytest_subprocess("-p", "no:cacheprovider", "tests/test_device.py").assert_outcomes(passed=2)
+
+
+SIMULATED_BOARD = """
+import json, os, sys
+images = dict(argument.split("=", 1) for argument in sys.argv[1:])
+assert open(images["0x8000000"], "rb").read() == b"firmware"
+settings = json.load(open(images["0x80f0000"]))
+options = ["--id", settings["id"], "--host", settings["host"], "--port", str(settings["port"])]
+for name in ("ca", "cert", "key"):
+    with open(f"flashed-{name}.pem", "w") as file:
+        file.write(settings[name])
+    options += [f"--{name}", file.name]
+os.execv(sys.executable, [sys.executable, "device.py", *options])
+"""
+
+
+def test_the_guides_board_test_runs_on_a_simulated_board(pytester):
+    """Section 6, on an address of this computer that isn't the default one."""
+    guides_project(pytester.path, **{"tests/test_board.py": "# tests/test_board.py\n"})
+    test = pytester.path / "tests/test_board.py"
+    assert test.read_text().count('"192.168.50.1"') == 1
+    test.write_text(test.read_text().replace("192.168.50.1", "127.0.0.2"))
+    (pytester.path / "board.py").write_text(SIMULATED_BOARD)
+    (pytester.path / "build").mkdir()
+    (pytester.path / "build/firmware.bin").write_bytes(b"firmware")
+    (pytester.path / "bench.toml").write_text(
+        f'[dut]\nkind = "process"\ncommand = ["{sys.executable}", "board.py"]\nload = ["{{address}}={{firmware}}"]\n'
+    )
+    run = pytester.runpytest_subprocess("-p", "no:cacheprovider", "--tth-dut", "bench.toml", "tests/test_board.py")
+    run.assert_outcomes(passed=1)

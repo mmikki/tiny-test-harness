@@ -350,15 +350,15 @@ def listen(host: str, port: int, upstream: tuple[str, int]) -> socket.socket:
     return listener
 
 
-def reserve(port: int = 0) -> socket.socket:
-    """Keep a local port, any free one for 0, for a server that isn't running
+def reserve(port: int = 0, host: str = "127.0.0.1") -> socket.socket:
+    """Keep a port of this computer, any free one for 0, for a server that isn't running
     yet, or is between two runs: until the returned socket is closed, the
     system gives the port to nobody who asks for any. The server itself can
     listen on it meanwhile, if it sets SO_REUSEADDR, as servers do."""
     reserved = socket.socket()
     try:
         reserved.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        reserved.bind(("127.0.0.1", port))
+        reserved.bind((host, port))
     except OSError:
         reserved.close()
         raise

@@ -14,6 +14,7 @@ from tiny_test_harness import mqtt as mqtt_module
 from tiny_test_harness.mqtt import Mosquitto, MqttClient
 from tiny_test_harness.mqtt_codec import Packet
 from tiny_test_harness.mqtt_proxy import MqttProxy
+from tiny_test_harness.pki import CertificateAuthority
 from tiny_test_harness.tcp_proxy import reserve
 
 
@@ -59,6 +60,28 @@ def test_messages_flow_between_clients_and_are_recorded(broker, ca):
         cloud.expect_no_publish("devices/#", duration=0.2)
         assert broker.wait_for_log("as harness-cloud")
         assert broker.log_lines("u'device'")
+
+
+@pytest.mark.parametrize(
+    ("host", "reached"),
+    [("127.0.0.1", {"127.0.0.1"}), ("127.0.0.2", {"127.0.0.2"}), ("0.0.0.0", {"127.0.0.1", "127.0.0.2"})],
+)
+def test_the_broker_listens_where_it_is_told(journal, ca, tmp_path, host, reached):
+    def answers(address: str) -> bool:
+        try:
+            socket.create_connection((address, broker.port), 1).close()
+        except ConnectionRefusedError:
+            return False
+        return True
+
+    empty = CertificateAuthority("Test CA").revocation_list()
+    with Mosquitto(journal, tmp_path / "b", **broker_files(ca, tmp_path / "b"), host=host,
+                   revocation_lists=[empty]) as broker:  # fmt: skip
+        broker.start()
+        assert {a for a in ("127.0.0.1", "127.0.0.2") if answers(a)} == reached
+        broker.reload(revocation_lists=[empty])  # which connects to it, to see that it has read them
+        broker.restart()
+        assert {a for a in ("127.0.0.1", "127.0.0.2") if answers(a)} == reached
 
 
 def test_each_topic_filter_is_followed_separately(broker, ca):
