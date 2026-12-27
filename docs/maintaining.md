@@ -72,7 +72,7 @@ fails the run.
 ## 3. Release gates
 
 A release needs every gate below that is in CI, nightly or done by hand to
-be green. The gates still to be built are planned in section 5.
+be green.
 
 **Where they run:**
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and every
@@ -264,13 +264,38 @@ packages itself, for example from Debian, chooses its own versions.
 | **0.20.0** | Performance, measured for MQTT and HTTP (QUA-1, QUA-2), with fixes for what the measurements found: answers up to 40 ms late, and pauses in a long recording. A failed wait shows what came closest (EXP-6), a run stores its configuration (REC-4), and what can't be decoded is kept and doesn't stop a log (CH-3, LOG-6). arm64 is tested, and there is a security gate. Released 2026-12-26. |
 | **0.21.0** | The public API: its names are listed, described and in an API reference, what only the harness uses is internal, and the sequence diagram's functions are promised. Also payloads in other formats than JSON (CH-4), what each channel can do (CH-2), a broker that a board can reach, and a user guide whose examples run as written. Released 2026-12-27. |
 | **Later 0.x** | What the trial on hardware shows. |
-| **Hardware, once a reference device is chosen** | Validation on the reference device: a project's real test suite, with flashing, power cycles and serial logs. PyPI and a published test container are looked at again after it (the decision below). A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
-| **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference device, and every accepted "must" requirement done. |
+| **Hardware, when the boards arrive** | The trial below. PyPI and a published test container are looked at again after it (the decision below). A TPM's token is checked in software (`TpmToken`: swtpm and tpm2-pkcs11). |
+| **1.0.0** | A frozen public API, with an API reference and a user guide, validated on the reference devices, and every accepted "must" requirement done. |
+
+**The trial on hardware.** The reference devices are the lean-c-iot-client's:
+a NUCLEO-C5A3ZG, and a Raspberry Pi 5 with a TPM 2.0 module (its
+[requirements](https://github.com/mmikki/lean-c-iot-client/blob/main/docs/requirements.md),
+section 7). It has two parts, as neither shows what the other does:
+
+1. **The harness's own support for boards,** on the Nucleo as a `kind = "board"`:
+   the board test of `docs/using-in-your-project.md`, section 6, and with it
+   flashing at an address, a reset, the first line of the log after it, a power
+   cycle through `uhubctl`, the serial port that goes away and comes back, a
+   decoder, and a broker that the board reaches (`host=`). Nothing else uses
+   `Board` and `SerialLog` with real hardware.
+2. **A project's real test suite for a few weeks:** the lean-c-iot-client's
+   firmware tests on the Nucleo, and its system tests on the Pi with its TPM.
+   These run the Nucleo as a process, through a program of that project's own
+   that flashes it and reads its log, as the tests need an exit code.
+
+**To fix before the trial:**
+- **The first lines after a start are lost.** `Dut.start()` resets a board and
+  then opens its serial port, which discards what has arrived. A port that is
+  there already has to be opened first.
+- **A test that fails while the power is off leaves the board off,** and the
+  tests after it fail too.
 
 **To do about the checks:**
 - Make the secrets job and the two arm64 jobs required for a merge, after a
   week of passes (about 2026-12-31).
-- Close issue #48, on the nightly's stability, after the same week.
+- Close issue #48, on the nightly's stability, after a week without a failure.
+  The last was on 2026-12-27, by two tests that are fixed (#109), so about
+  2027-01-03.
 
 **"Must" requirements:** none is only partly done since 2026-12-26
 ([requirements.md](requirements.md) says what each has).
@@ -279,7 +304,7 @@ packages itself, for example from Debian, chooses its own versions.
 - **Platform:** Linux.
 - **Storage:** SQLite. PostgreSQL (REC-6) is not planned.
 - **Maintenance:** a hobby project, maintained on a best-effort basis.
-- **Hardware:** the only open point is the choice of the reference device.
+- **Hardware:** the reference devices are chosen (the trial, above).
 - **Distribution** (2026-12-26): not on PyPI yet, and no published test
   container. Projects install a release from its tag, and build the container
   from the `Containerfile`. The harness hasn't been used with real hardware,
