@@ -4,6 +4,7 @@ Each report's command-line entry point runs too."""
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import sqlite3
@@ -698,6 +699,48 @@ def test_a_report_can_use_its_own_words():
     assert '"words"' in sequence.render(model())
     with pytest.raises(ValueError, match="eventz"):
         sequence.render(model(), {"eventz": "x"})
+
+
+def test_the_model_is_as_its_description_says(gallery, tmp_path, monkeypatch):
+    """What `sequence.build` promises: every field, and every value of those
+    that have a few. The two journals together have them all."""
+    path = tmp_path / "more.db"
+    j = Journal(path)
+    j.start_test("t::test_more")
+    started = j.append("lifecycle", "test.call_started")
+    for name in ("r-001.json", "r-002.json"):
+        j.append("lifecycle", "file.created", channel="spool", attributes={"name": name})
+    j.append("result", "expect.inconclusive", channel="gw", related_to=started.seq, attributes={"expected": "x"})
+    j.append("message", "log.event", channel="gw", direction="inbound",
+             attributes={"event": "on", "about": {"text": "One.", "links": {"RFC": "https://a.example/"}}})  # fmt: skip
+    j.append("lifecycle", "test.section", attributes={"title": "Part"})
+    j.append("lifecycle", "test.call_finished")
+    j.finish_test("inconclusive")
+    j.close()
+    monkeypatch.chdir(tmp_path)  # where the test IDs' paths start, unless told
+    models = [sequence.build(gallery, "t42"), sequence.build(path, "more")]
+    assert models[0]["source"] == sequence.test_source(GALLERY, tmp_path) is not None
+
+    steps = [s for m in models for s in m["steps"]]
+    parts = {
+        "The model": models,
+        "`test`": [m["test"] for m in models],
+        "A participant": [p for m in models for p in m["participants"]],
+        "A step": steps,
+        "A step's check": [c for s in steps for c in s["checks"]],
+        "A step's record": [s["record"] for s in steps],
+        "A participant's data use": [u for m in models for u in m["data_use"]],
+    }
+    described = dict(re.findall(r"^- \*\*(.+?)[:,]\*\* ?(.*?)(?=^- |\Z)", inspect.getdoc(sequence.build), re.M | re.S))
+    assert described.keys() == parts.keys()
+    for part, items in parts.items():
+        found = {key for item in items for key in item}
+        if part == "A step":  # its explanation is described with it
+            found |= {key for s in steps if s["about"] for key in (*s["about"], *s["about"]["links"][0])}
+        assert set(re.findall(r"`(\w+)`", described[part])) == found, part
+        for key in ("side", "kind", "style", "phase", "group"):
+            if values := re.search(rf"`{key}`\s+\(([^)]*\"[^)]*)\)", described[part]):
+                assert {i[key] for i in items} <= set(re.findall(r'"(\w*)"', values[1])), key
 
 
 def test_an_event_that_breaks_its_contract_shows_a_failed_check(tmp_path):

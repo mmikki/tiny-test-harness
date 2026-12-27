@@ -1,4 +1,8 @@
-"""Reports drawn from journals: prototypes for the analysis tools.
+"""Reports drawn from journals.
+
+The sequence diagram is part of the public API: its command, and the functions
+that `sequence` lists. The other reports are experimental: they may change, or
+go, in a minor release.
 
 Each module has a command line, for example:
 

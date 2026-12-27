@@ -18,8 +18,8 @@ def documented_modules() -> set[str]:
     row = next(line for line in DOCUMENT.read_text().splitlines() if line.startswith("| Python API |"))
     listed = re.search("of its modules (.*?);", row)
     assert listed
-    modules = set(re.findall(r"`(\w+)`", listed[1]))
-    assert len(modules) >= 13, "the row in the document reads differently now"
+    modules = set(re.findall(r"`([\w.]+)`", listed[1]))
+    assert len(modules) >= 14, "the row in the document reads differently now"
     return modules
 
 
@@ -93,10 +93,12 @@ def test_every_public_name_has_a_description():
     exported = set(tiny_test_harness.__all__)
     modules = documented_modules()
     missing = []
-    for path in sorted(Path(tiny_test_harness.__file__).parent.glob("*.py")):
-        public = set(exported)
-        if path.stem in modules:
-            public |= set(importlib.import_module(f"tiny_test_harness.{path.stem}").__all__)
+    package = Path(tiny_test_harness.__file__).parent
+    for path in sorted(package.rglob("*.py")):
+        name = ".".join(path.relative_to(package).with_suffix("").parts)
+        public = set() if "." in name else set(exported)  # it exports none from its folders
+        if name in modules:
+            public |= set(importlib.import_module(f"tiny_test_harness.{name}").__all__)
         missing += [f"{path.name}: {name}" for name in undescribed(path.read_text(), public)]
     assert not missing, "describe what each does for a test's author:\n" + "\n".join(missing)
 

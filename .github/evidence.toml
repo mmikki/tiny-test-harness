@@ -185,6 +185,7 @@ public = [
     "src/tiny_test_harness/serial_log.py",
     "src/tiny_test_harness/device.py",
     "src/tiny_test_harness/tpm.py",
+    "src/tiny_test_harness/reports/sequence.py",
 ]
 records = { append = 1, append_after = 2 }
 schema = "src/tiny_test_harness/journal.py:_MIGRATIONS"

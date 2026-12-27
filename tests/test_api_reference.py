@@ -49,9 +49,11 @@ def entries(page: str) -> list[tuple[str, object, str]]:
 
 def public_names() -> dict[str, object]:
     found = {name: getattr(tiny_test_harness, name) for name in tiny_test_harness.__all__}
-    for path in Path(tiny_test_harness.__file__).parent.glob("[!_]*.py"):
+    package = Path(tiny_test_harness.__file__).parent
+    for path in package.rglob("[!_]*.py"):
         if "__all__" in path.read_text():
-            module = importlib.import_module(f"tiny_test_harness.{path.stem}")
+            name = ".".join(path.relative_to(package).with_suffix("").parts)
+            module = importlib.import_module(f"tiny_test_harness.{name}")
             found |= {name: getattr(module, name) for name in module.__all__}
     return found
 

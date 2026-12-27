@@ -68,7 +68,7 @@ tiny-test-harness/
 │   ├── tls_hello.py         what a device offers in its TLS handshake
 │   ├── traffic.py           bytes sent and received (data budgets)
 │   │
-│   └── reports/             EXPERIMENTAL: pages and diagrams from journals
+│   └── reports/             pages and diagrams from journals; all but sequence.py EXPERIMENTAL
 │       ├── sequence.py      one test as a sequence diagram
 │       ├── timing.py        where test time goes
 │       ├── performance.py   declared latencies, and data use

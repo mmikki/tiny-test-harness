@@ -31,6 +31,8 @@ from typing import Any
 from ..journal import Record
 from . import _cbor, _db
 
+__all__ = ["WORDS", "build", "mermaid", "render", "test_source"]
+
 TEMPLATE = Path(__file__).with_name("sequence.html")
 MAX_PREVIEW = 6000
 # Log event attributes that every event has, so they say nothing in a label.
@@ -870,7 +872,12 @@ def fold(steps: list[Step]) -> list[Step]:
 
 
 def test_source(test_id: str, root: Path) -> dict[str, Any] | None:
-    """The test function's source, with the lines of its plain asserts."""
+    """The source of the test with this ID, whose path starts at `root`, for a
+    model's `source`. None if the file or the function isn't there.
+
+    It has `path`, `first_line`, `lines`, and `asserts`: which of the lines
+    start a plain `assert`, counted from 0.
+    """
     path, _, name = test_id.partition("::")
     name = name.split("::")[-1].split("[")[0]
     file = root / path
@@ -888,7 +895,55 @@ def test_source(test_id: str, root: Path) -> dict[str, Any] | None:
 # --- The page ---------------------------------------------------------------
 
 
-def build(db_path: Path, pattern: str, run_id: str | None, source_root: Path) -> dict[str, Any]:
+def build(db_path: Path, pattern: str, run_id: str | None = None, source_root: Path | None = None) -> dict[str, Any]:
+    """The model of one test's diagram, from a journal, for `render()` and
+    `mermaid()`.
+
+    `pattern` is part of the test's ID. The test's latest run is used, or its
+    latest in the run `run_id`. `source_root` is where the test IDs' paths start,
+    by default the current directory. If there is no such journal or test, or
+    several tests match, it raises SystemExit, which says why.
+
+    The model is made of dictionaries and lists that JSON can hold. A program
+    can change it before drawing it, or make its own with the same fields. New
+    fields may be added in a minor release. Which steps a journal gives, and
+    their wording, may change too.
+
+    - **The model:** `test`, `participants`, `steps`, `recorded_checks` (how
+      many), `data_use`, `data_budgets`, `tls`, and `source` (what
+      `test_source()` gives). What `data_budgets` and `tls` hold isn't promised;
+      an empty list leaves them out of the page.
+    - **`test`:** `id`, `run_id`, `outcome`, `message` (why it failed, or None),
+      `started_at` (ISO 8601), `duration` (seconds, or None) and `records` (how
+      many).
+    - **A participant,** a column of the diagram: `id`, `label`, `role`, `side`
+      ("left", "dut", "other" or "right") and `first_seq` (its first record).
+    - **A step,** a row of the diagram:
+      `seq` (its record's number),
+      `t` (seconds from the start of the test function),
+      `kind` ("arrow", "note", "action" or "marker"),
+      `source`, `target` and `via` (participants' IDs, or None),
+      `label`, `detail`,
+      `style` ("dut", "stimulus", "rejected", "fault", "warn", "infra" or
+      "section"),
+      `reply` (whether an arrow is an answer),
+      `phase` ("setup", "test" or "teardown"),
+      `group` (the checkbox that shows it: "connections", "events", "logs" or
+      "packets"; "" if it always shows),
+      `checks`, `record`, and
+      `about` (an explanation, or None: `text`, a list of paragraphs, and
+      `links`, each with a `title` and a `url`).
+    - **A step's check:** `seq`, `passed`, `expected`, and where they apply
+      `inconclusive` (True), `after_ms` (from the record to the check) and
+      `step_ms` (from a sequence's previous step).
+    - **A step's record:** `seq`, `type`, `kind`, `channel`, `connection`,
+      `direction`, `wall_time` (ISO 8601), `related_to`, `attributes`,
+      `body_length`, `body_summary`, `body` (as text, perhaps cut short), and
+      where several records share a step, `folded_records` (their numbers).
+    - **A participant's data use:** `participant`, `connections`, `sent` and
+      `received` (bytes).
+    """
+    source_root = source_root or Path.cwd()
     with closing(_db.connect(db_path)) as db:
         test = _db.find_test(db, pattern, run_id)
         records = _db.load_records(db, test["run_id"], test["test_id"])
@@ -1038,16 +1093,27 @@ def title_of(test_id: str) -> tuple[str, str]:
     return f"{' '.join(words.split()[:3]).capitalize()} sequence", words.capitalize()
 
 
-# What a report can say in its own words (RUN-8): the checkboxes, the
-# legend, two facts of the header, the empty panel's text, and the notes.
 WORDS = {"setup", "connections", "events", "logs", "packets", "dut", "stimulus", "rejected", "infra", "checked",
-         "duration", "checks", "select", "notes"}  # fmt: skip
+         "duration", "checks", "select", "data", "notes"}  # fmt: skip
+"""What a page can say in a report's own words (RUN-8), the keys of `render()`'s
+`words`:
+
+- **The checkboxes:** `setup`, `connections`, `events`, `logs` and `packets`.
+- **The legend:** `dut`, `stimulus`, `rejected`, `infra` and `checked`.
+- **Two facts of the header:** `duration` and `checks`.
+- **The panel** while no step is selected: `select`.
+- **What the table of data use counts:** `data`.
+- **The notes** on reading the diagram: `notes`."""
 
 
 def render(model: dict[str, Any], words: dict[str, Any] | None = None) -> str:
-    """The page. `words` replaces its own, by WORDS' names, for a report about
+    """The model as a self-contained HTML page.
+
+    `words` replaces the page's own, by the names in `WORDS`, for a report about
     something else than a device under test. An empty one leaves that item out.
-    `notes` is a list, one text for each."""
+    `notes` is a list, one text for each. An unknown name is a ValueError. The
+    page's title comes from the test's ID.
+    """
     if unknown := set(words or {}) - WORDS:
         raise ValueError(f"the page has no {', '.join(sorted(unknown))}")
     model["words"] = words or {}
@@ -1058,7 +1124,8 @@ def render(model: dict[str, Any], words: dict[str, Any] | None = None) -> str:
 
 
 def mermaid(model: dict[str, Any]) -> str:
-    """The default view (test function, no detail groups) as a Mermaid sequence diagram."""
+    """The model as a Mermaid sequence diagram, with what the page shows at
+    first: the test function, without the detail that has a checkbox."""
 
     def clean(text: str) -> str:
         return text.replace(";", ",").replace("#", "").replace("\n", " ")
