@@ -3,8 +3,7 @@
 This guide sets up the harness in another repository and writes a first
 suite for your own application. It needs only
 [Podman](https://podman.io/docs/installation). The harness's own tests run
-the first suite, in section 4, with every change. The log contract in section 5
-needs 0.17.0, and its `sequence` and `Inconclusive` (section 7) need 0.18.0.
+the suites in section 4, and the contract in section 5, with every change.
 
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
@@ -76,15 +75,21 @@ pass `executable="mosquitto"` instead.
 
 The plugin gives each test a `journal` fixture, and records every run in
 `harness.db`. pytest loads it by itself wherever the harness is installed,
-so there is nothing to configure. (With 0.1.0, it needed
-`addopts = -p tiny_test_harness.pytest_plugin` in the pytest configuration.
-The line does no harm in later releases.)
+so there is nothing to configure.
+
+`harness.db` is in pytest's root directory, or where the environment variable
+`TTH_JOURNAL` says. Each run is added to it, so it grows: delete the file when
+you no longer need the runs. Keep it out of git, with `harness.db*` in
+`.gitignore`. It holds what the device sent and logged, so treat it as you
+would the device's logs.
 
 ## 4. A first suite
 
 The example device below connects to its broker with mutual TLS, publishes
 its status, and answers a `ping` command. Your own device takes its place.
-The fixtures give each test a fresh CA, broker, cloud client and device:
+The fixtures give each test a fresh broker, cloud client and device, and all
+of them certificates from one test CA. Put each file where its first line says,
+beside the `Containerfile`:
 
 ```python
 # tests/conftest.py
@@ -150,9 +155,7 @@ def device(journal, broker, ca, tmp_path):
 
 ```python
 # tests/test_device.py
-from .conftest import DEVICE_ID
-
-STATUS = f"devices/{DEVICE_ID}/status"
+STATUS = "devices/dev-1/status"
 
 
 def test_device_comes_online_and_answers_a_ping(device, cloud):
@@ -161,8 +164,8 @@ def test_device_comes_online_and_answers_a_ping(device, cloud):
     status = cloud.wait_for_publish(STATUS)
     assert status.json() == {"state": "online"} and status.retain
 
-    cloud.publish(f"devices/{DEVICE_ID}/commands", {"id": "c-1", "command": "ping"})
-    assert cloud.wait_for_publish(f"devices/{DEVICE_ID}/replies").json() == {"id": "c-1", "result": "pong"}
+    cloud.publish("devices/dev-1/commands", {"id": "c-1", "command": "ping"})
+    assert cloud.wait_for_publish("devices/dev-1/replies").json() == {"id": "c-1", "result": "pong"}
     device.wait_for_log("command_received", id="c-1")
 
 
@@ -194,12 +197,13 @@ import json
 import signal
 import sys
 import threading
+import time
 
 import paho.mqtt.client as mqtt
 
 
 def log(event, **fields):
-    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+    print(json.dumps({"time": time.time(), "event": event, **fields}), file=sys.stderr, flush=True)
 
 
 parser = argparse.ArgumentParser()
@@ -240,14 +244,6 @@ log("stopped")
 
 </details>
 
-With an HTTP device, the
-pattern is the same: an `HttpServer` fixture in place of the broker, and the
-test answers each request with `request.respond()`, as in
-`tests/test_telemetry_uploader.py`. Answer each request before waiting for
-the next one, because the client is usually still waiting for the answer.
-The harness warns if you don't. `request.leave_unanswered()` says that the
-silence is intended, for example to test a client's time limit.
-
 **Run it:**
 
 ```sh
@@ -263,6 +259,157 @@ them:
 podman run --rm --init -v "$PWD:/work:Z" \
     -e TTH_COMMIT="$(git rev-parse HEAD)" -e TTH_BRANCH="$(git branch --show-current)" \
     my-device-tests
+```
+
+**If your device doesn't use TLS,** or has no certificate of its own: `Mosquitto`
+always uses TLS and requires a client certificate. Put an `MqttProxy` in front
+of it, with an `upstream_context` that has a certificate, and point the device
+at the proxy. Without a `server_context`, the device's side is plain TCP.
+
+### An HTTPS device, and a lost link
+
+With an HTTP device, the pattern is the same: an `HttpServer` takes the broker's
+place, and the test answers each request. The device below downloads an update
+over HTTPS with its own certificate, and tries again if that fails. A `TcpProxy`
+between the two lets a test break the link:
+
+```python
+# tests/test_updates.py
+import ssl
+import sys
+from pathlib import Path
+
+import pytest
+
+from tiny_test_harness import DutProcess, HttpServer, TcpProxy, expect_data_at_most, expect_sequence, step
+
+UPDATER = Path(__file__).parents[1] / "updater.py"
+
+
+@pytest.fixture
+def server(journal, ca):
+    """The update server, played by the test. It requires a client certificate."""
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.verify_mode = ssl.CERT_REQUIRED
+    ca.configure_trust(context)
+    ca.issue_cert("localhost").configure_cert(context)
+    with HttpServer(journal, name="updates", ssl_context=context) as server:
+        yield server
+
+
+@pytest.fixture
+def link(journal, server):
+    """The network between the device and the server."""
+    with TcpProxy(journal, "127.0.0.1", server.port, name="link") as link:
+        yield link
+
+
+@pytest.fixture
+def updater(journal, link, ca, tmp_path):
+    ca.cert_pem.write_to_path(tmp_path / "ca.pem")
+    ca.issue_cert("dev-1", common_name="dev-1").private_key_and_cert_chain_pem.write_to_path(tmp_path / "device.pem")
+    command = [sys.executable, UPDATER, f"https://localhost:{link.port}/v1/update",
+               tmp_path / "ca.pem", tmp_path / "device.pem"]
+    with DutProcess(journal, command, name="updater") as process:
+        yield process
+
+
+def test_update_is_downloaded_with_the_devices_certificate(updater, server):
+    updater.start()
+    request = server.wait_for_http_request()
+    assert (request.method, request.target) == ("GET", "/v1/update")
+    assert request.peer_certificate["common_name"] == "dev-1"
+    request.respond(200, body=b"new firmware")
+    updater.wait_for_log("downloaded", size=12)
+    updater.wait_for_exit(code=0)
+
+
+def test_download_is_tried_again_after_a_lost_link(journal, updater, server, link):
+    link.refuse_connections()
+    updater.start()
+    updater.wait_for_log("download_failed")
+    link.accept_connections()
+    server.wait_for_http_request().respond(503)  # the server isn't ready yet
+    server.wait_for_http_request().respond(200, body=b"new firmware")
+    updater.wait_for_exit(code=0)
+
+    expect_sequence(journal, [
+        step("no network", type="tcp.refused"),
+        step("the device notices", type="log.event", event="download_failed", within=3),
+        step("it tries again", type="http.request", target="/v1/update", within=3),
+        step("the server refuses", type="http.response", status=503),
+        step("it has the update", type="log.event", event="downloaded", within=3),
+    ], name="retry")
+    expect_data_at_most(journal, link, total=20_000)
+```
+
+- **Order and time** can be checked across all channels, as `expect_sequence()`
+  does here. A step matches the records of one type, and any of their fields.
+  `python -m tiny_test_harness` lists a run's records (section 7).
+- **Data use** counts every byte on the link, with TLS and failed attempts.
+- **Answer each request before waiting for the next one,** because the client is
+  usually still waiting for the answer. The harness warns if you don't.
+  `request.leave_unanswered()` says that the silence is intended, for example to
+  test a client's time limit.
+- **Plain HTTP** needs no `ssl_context`.
+
+<details>
+<summary><code>updater.py</code></summary>
+
+```python
+"""A small device: downloads its update over HTTPS, and tries again if that
+fails. It logs one JSON object per line on stderr."""
+
+import json
+import ssl
+import sys
+import time
+import urllib.request
+
+url, ca, certificate = sys.argv[1:]
+
+
+def log(event, **fields):
+    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+
+
+context = ssl.create_default_context(cafile=ca)
+context.load_cert_chain(certificate)
+while True:
+    try:
+        with urllib.request.urlopen(url, context=context, timeout=5) as response:
+            log("downloaded", size=len(response.read()))
+        break
+    except OSError as error:
+        log("download_failed", error=str(error))
+        time.sleep(0.5)
+```
+
+</details>
+
+### In CI
+
+The same two commands run the tests in CI. Keep `harness.db` also when they
+fail, as it shows what happened. With GitHub Actions:
+
+```yaml
+# .github/workflows/device-tests.yml
+on: [push, pull_request]
+jobs:
+  device-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: podman build -t my-device-tests -f Containerfile .
+      - run: >-
+          podman run --rm --init -v "$PWD:/work:Z"
+          -e TTH_COMMIT="$GITHUB_SHA" -e TTH_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          my-device-tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-db
+          path: harness.db
 ```
 
 ## 5. Your application's logs
@@ -309,26 +456,39 @@ envelope = ["time"]        # fields that every event has
 others = ["app.*"]         # events outside this contract: not checked
 
 [fields]                   # one type for each field name
-time = "string"
+time = "number"
+reason = "string"
 id = "string"
 command = "command"        # a value list, below
 
 [values]
 command = ["ping", "reboot"]
 
+[events.connected]
+doc = "The device is connected to its broker."
+fields = ["reason"]        # required; `optional` lists the others
+
 [events.command_received]
 doc = "A command starts."
-level = "info"             # or a list; left out, the level isn't checked
-fields = ["id", "command"] # required; `optional` lists the others
+fields = ["id", "command"]
+
+[events.stopped]
+doc = "The device has disconnected, and ends."
 ```
 
+This is the contract of the device in section 4. Its fixture then becomes:
+
 ```python
-with DutProcess(journal, command, contract="log-events.toml") as device:
+    with DutProcess(journal, command, name="device", contract="log-events.toml") as process:
 ```
+
+A relative path is read from the folder where pytest runs.
 
 - **Types** are `string`, `integer`, `number`, `boolean`, `list` and
   `object`, or a list in `[values]`. An event's own `types` table overrides
   `[fields]`, and its `id` notes its number in a compact log.
+- **Levels:** if an event has `level = "info"`, or a list of levels, the `level`
+  that the device logs with it is checked too.
 - **An event that breaks the contract** is recorded, and your waits find it,
   but the test fails when the process is closed, with what is wrong: an
   event, a field or a value that isn't in the contract, a missing field, a

@@ -1,5 +1,5 @@
 """The documents agree with the repository: their links lead somewhere, the
-files and tests they name exist, and the guide's first suite runs as written."""
+files and tests they name exist, and the guide's suites run as written."""
 
 from __future__ import annotations
 
@@ -76,18 +76,36 @@ def test_the_map_and_the_api_list_have_every_module():
     assert sorted(name for name in variables if f"`{name}`" not in api) == []
 
 
-def test_the_guides_first_suite_runs(pytester):
-    """docs/using-in-your-project.md, section 4, with its files as they are there."""
+def guides_project(folder: Path) -> None:
+    """The files of docs/using-in-your-project.md, sections 4 and 5, as they are
+    there, and no others: a reader has only those."""
     guide = (ROOT / "docs/using-in-your-project.md").read_text()
-    blocks = re.findall(r"```python\n(.*?)```", guide, re.S)
+    blocks = re.findall(r"```(?:python|toml)\n(.*?)```", guide, re.S)
     files = {
         "tests/conftest.py": "# tests/conftest.py\n",
         "tests/test_device.py": "# tests/test_device.py\n",
-        "device.py": '"""A small device: ',
+        "tests/test_updates.py": "# tests/test_updates.py\n",
+        "device.py": '"""A small device: connects',
+        "updater.py": '"""A small device: downloads',
+        "log-events.toml": "# log-events.toml\n",
     }
-    (pytester.path / "tests").mkdir()
-    (pytester.path / "tests/__init__.py").touch()
+    (folder / "tests").mkdir()
     for name, start in files.items():
         (source,) = [block for block in blocks if block.startswith(start)]
-        (pytester.path / name).write_text(source)
-    pytester.runpytest_subprocess("-p", "no:cacheprovider", "tests").assert_outcomes(passed=2)
+        (folder / name).write_text(source)
+
+
+def test_the_guides_suites_run(pytester):
+    guides_project(pytester.path)
+    pytester.runpytest_subprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+
+
+def test_the_guides_contract_fits_its_device(pytester):
+    guides_project(pytester.path)
+    guide = (ROOT / "docs/using-in-your-project.md").read_text()
+    (line,) = re.findall(r"^    with DutProcess\(.*contract=.*\) as process:$", guide, re.M)
+    conftest = pytester.path / "tests/conftest.py"
+    before = '    with DutProcess(journal, command, name="device") as process:'
+    assert conftest.read_text().count(before) == 1
+    conftest.write_text(conftest.read_text().replace(before, line))
+    pytester.runpytest_subprocess("-p", "no:cacheprovider", "tests/test_device.py").assert_outcomes(passed=2)
