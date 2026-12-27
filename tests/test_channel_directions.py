@@ -48,7 +48,8 @@ def test_a_projects_own_channel_receives_only_unless_it_says_otherwise(journal):
 
 
 def test_sending_on_a_log_that_only_receives_says_so(journal):
+    before = journal.last_seq  # the journal holds the whole run
     with DutProcess(journal, [sys.executable, "-c", ""], name="device") as dut:
         with pytest.raises(RuntimeError, match="device: can't send: this channel only receives"):
             dut.write(b"help\n")
-    assert not [r for r in journal.records() if r.direction == "outbound"]
+    assert not [r for r in journal.records(before) if r.direction == "outbound"]
