@@ -33,4 +33,4 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: mmikki/dev-process/evidence/compute@389e05b228e9a4e7198da2b87983b4d1c1dc5827 # main, 2026-12-23, a new command's arguments
+      - uses: mmikki/dev-process/evidence/compute@58d7d5d6dfa2aa4a2979db1fd25bd3ab2c25a445 # main, 2026-12-27, attributes and __all__
