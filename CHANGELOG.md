@@ -62,6 +62,9 @@ minor release may change the public API. Every such change is listed under
 
 - **A run's branch and commit** are stored also when pytest runs in a git
   worktree, a submodule or a subfolder of the repository. They were `null`.
+- **A process that exits by itself just as `DutProcess.close()` or `reset()`
+  comes to stop it** is reported as the crash it is. It was a `RuntimeError`,
+  "dut is not running", which hid the exit code.
 
 ## [0.20.0] - 2026-12-26
 

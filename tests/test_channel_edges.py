@@ -91,6 +91,34 @@ def test_a_process_that_ignores_sigterm_is_killed_after_the_time_limit(journal):
     dut.close()
 
 
+@pytest.mark.parametrize("close_or_reset", ["close", "reset"])
+def test_a_process_that_exits_just_before_it_is_stopped_is_reported_as_a_crash(
+    journal, monkeypatch, tmp_path, close_or_reset
+):
+    """It still runs when close() or reset() begins, and has ended by itself
+    when the harness comes to stop it."""
+    go = tmp_path / "go"
+    code = f"import pathlib, sys, time\nwhile not pathlib.Path({str(go)!r}).exists(): time.sleep(0.01)\nsys.exit(3)"
+    dut = DutProcess(journal, python(code))
+    dut.start()
+    first = dut._process
+    end = dut._end
+
+    def ends_first(*arguments):
+        go.touch()
+        first.wait(5)
+        return end(*arguments)
+
+    monkeypatch.setattr(dut, "_end", ends_first)
+    if close_or_reset == "reset":
+        assert dut.reset().attributes["run"] == 2
+        assert dut.wait_for_exit(timeout=5, code=3)  # the second run's, expected
+    with pytest.raises(ExpectationFailed, match="exited without being asked to, with code 3$"):
+        dut.close()
+    with pytest.raises(RuntimeError, match="is not running"):
+        dut.stop()
+
+
 @pytest.mark.parametrize("record_type", ["log.event", "dut.stdout", "dut.exited"])
 def test_a_process_record_that_cannot_be_stored_fails_the_run(own, monkeypatch, record_type):
     fail_on(own, record_type, monkeypatch)
