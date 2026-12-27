@@ -40,6 +40,7 @@ events against a log contract (contract.py).
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import importlib.util
 import json
@@ -107,7 +108,9 @@ class Board(Channel):
     flash command, `{firmware}` stands for the image's path, and `{address}`
     for where it goes, in hex, for an image flashed at an address. `start` runs the
     `start` command, or else `power_on`, or else `reset`; `stop` runs the
-    `stop` command, or else `power_off`.
+    `stop` command, or else `power_off`. While the test has the power off,
+    `start` runs `power_on`, and so does closing the board, so that the next
+    test has one.
     """
 
     can_send = False
@@ -133,6 +136,7 @@ class Board(Channel):
         self.env = dict(env or {})
         self.cwd = cwd
         self._declared = frozenset(capabilities)
+        self._power_cut = False  # by this object, and not given back
 
     def __enter__(self) -> Board:
         return self
@@ -165,8 +169,11 @@ class Board(Channel):
         return self.run("power_on")
 
     def start(self) -> Record:
-        """Run the `start` command, or else `power_on`, or else `reset`."""
-        return self.run(next((a for a in ("start", "power_on", "reset") if a in self.commands), "start"))
+        """Run the `start` command, or else `power_on`, or else `reset`. After
+        `power_off`, which `stop` may have run, it is `power_on` that starts the
+        board: the other two often need its power, as a debug probe's reset does."""
+        order = ("power_on", "start", "reset") if self._power_cut else ("start", "power_on", "reset")
+        return self.run(next((a for a in order if a in self.commands), "start"))
 
     def stop(self) -> Record:
         """Run the `stop` command, or else `power_off`, which gives the firmware
@@ -174,7 +181,12 @@ class Board(Channel):
         return self.run(next((a for a in ("stop", "power_off") if a in self.commands), "stop"))
 
     def close(self) -> None:
-        """Nothing to release: each action's command has finished."""
+        """Give the board its power back with the `power_on` command, if there is
+        one and `power_off` was the last of the two to run. A test that failed
+        with the power off would otherwise fail the tests after it."""
+        if self._power_cut and "power_on" in self.commands:
+            self._power_cut = False  # tried once, also if it fails
+            self.power_on()
 
     def run(self, action: str, *, firmware: str | Path | None = None, address: int | None = None) -> Record:
         """Run an action's command and record it. Returns the `_done` record."""
@@ -197,6 +209,8 @@ class Board(Channel):
         requested = self.journal.append(
             "lifecycle", f"device.{action}", channel=self.name, direction="outbound", attributes=attributes
         )
+        if action in ("power_off", "power_on"):
+            self._power_cut = action == "power_off"  # also if it fails: the power may be off
         began = time.monotonic()
         try:
             completed = subprocess.run(
@@ -305,9 +319,14 @@ class Dut:
         raise HarnessError(f"{self.name} has no log: configure [dut.serial]")
 
     def start(self) -> Record:
-        """Start the DUT, then open its serial port if it is not open yet. A
-        simulated DUT's port appears only once it runs, so opening is retried
-        for `open_timeout` seconds."""
+        """Start the DUT, with its serial port open. A port that is there already
+        is opened first, so that the DUT's first lines are not lost. If the DUT was
+        running, what it logs until the start restarts it is recorded too. A port
+        that appears only once the DUT runs, such as a simulated DUT's, is opened
+        after the start, and that is retried for `open_timeout` seconds."""
+        if self.serial is not None and not self.serial.is_open:
+            with contextlib.suppress(HarnessError):  # not there yet
+                self.serial.open()
         record = self.adapter.start()
         if self.serial is not None and not self.serial.is_open:
             deadline = time.monotonic() + self.open_timeout
@@ -350,7 +369,8 @@ class Dut:
         return self.adapter.flash(firmware, address)
 
     def close(self) -> None:
-        """Close the adapter, then the serial port. Raises the first problem
+        """Close the adapter, then the serial port. A board that the test left
+        without power gets it back. Raises the first problem
         either reports, after closing both; an inconclusive result only if
         there is no other."""
         if self._closed:

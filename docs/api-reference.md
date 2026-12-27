@@ -562,7 +562,9 @@ A DUT on a bench, controlled by running a command for each action.
 flash command, `{firmware}` stands for the image's path, and `{address}`
 for where it goes, in hex, for an image flashed at an address. `start` runs the
 `start` command, or else `power_on`, or else `reset`; `stop` runs the
-`stop` command, or else `power_off`.
+`stop` command, or else `power_off`. While the test has the power off,
+`start` runs `power_on`, and so does closing the board, so that the next
+test has one.
 
 It is a [`Channel`](#class-channel), and has what that has.
 
@@ -617,7 +619,9 @@ wait for a log event to know that the firmware runs.
 start() -> Record
 ```
 
-Run the `start` command, or else `power_on`, or else `reset`.
+Run the `start` command, or else `power_on`, or else `reset`. After
+`power_off`, which `stop` may have run, it is `power_on` that starts the
+board: the other two often need its power, as a debug probe's reset does.
 
 ##### Board.stop()
 
@@ -634,7 +638,9 @@ no warning.
 close() -> None
 ```
 
-Nothing to release: each action's command has finished.
+Give the board its power back with the `power_on` command, if there is
+one and `power_off` was the last of the two to run. A test that failed
+with the power off would otherwise fail the tests after it.
 
 ##### Board.run()
 
@@ -701,9 +707,11 @@ Where the DUT's log arrives: its serial port, or a process's stderr.
 start() -> Record
 ```
 
-Start the DUT, then open its serial port if it is not open yet. A
-simulated DUT's port appears only once it runs, so opening is retried
-for `open_timeout` seconds.
+Start the DUT, with its serial port open. A port that is there already
+is opened first, so that the DUT's first lines are not lost. If the DUT was
+running, what it logs until the start restarts it is recorded too. A port
+that appears only once the DUT runs, such as a simulated DUT's, is opened
+after the start, and that is retried for `open_timeout` seconds.
 
 ##### Dut.stop()
 
@@ -759,7 +767,8 @@ board is written now. A process gets the image at its next start.
 close() -> None
 ```
 
-Close the adapter, then the serial port. Raises the first problem
+Close the adapter, then the serial port. A board that the test left
+without power gets it back. Raises the first problem
 either reports, after closing both; an inconclusive result only if
 there is no other.
 

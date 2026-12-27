@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from tiny_test_harness import Dut, DutProcess, ExpectationFailed, HarnessError, Inconclusive, SerialLog
+from tiny_test_harness import Board, Dut, DutProcess, ExpectationFailed, HarnessError, Inconclusive, SerialLog
 from tiny_test_harness.tcp_proxy import reserve
 
 
@@ -265,6 +265,33 @@ def test_without_reopen_reading_stops_when_the_port_goes_away(journal, uart):
     with pytest.raises(RuntimeError, match="not open"):
         board.write(b"x")
     board.close()
+
+
+class ProbedBoard(Board):
+    """A board on a pseudo-terminal, which is there whether the board runs or
+    not, as a debug probe's port is. Its firmware logs as soon as it is reset,
+    before the reset tool has finished."""
+
+    def __init__(self, journal, master: int):
+        super().__init__(journal, {"reset": ["true"]})
+        self.master = master
+
+    def run(self, action, **kwargs):
+        os.write(self.master, event("boot", n=1))
+        return super().run(action, **kwargs)
+
+
+def test_the_first_line_after_a_start_is_kept(journal, pty):
+    master, path = pty
+    os.write(master, event("boot", n=0))  # from before the test
+    with Dut(ProbedBoard(journal, master), SerialLog(journal, path)) as dut:
+        start = journal.last_seq
+        dut.start()
+        assert dut.log.wait_for_log("boot", timeout=2)["n"] == 1
+        opened, reset = (journal.wait(lambda r, t=t: r.type == t, after=start, timeout=1)
+                         for t in ("serial.opened", "device.reset"))  # fmt: skip
+        assert opened and reset and opened.seq < reset.seq
+        dut.start()  # the port is open already
 
 
 def test_a_port_that_cant_be_opened_is_a_harness_error(journal, tmp_path):

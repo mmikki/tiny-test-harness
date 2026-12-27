@@ -283,13 +283,6 @@ section 7). It has two parts, as neither shows what the other does:
    These run the Nucleo as a process, through a program of that project's own
    that flashes it and reads its log, as the tests need an exit code.
 
-**To fix before the trial:**
-- **The first lines after a start are lost.** `Dut.start()` resets a board and
-  then opens its serial port, which discards what has arrived. A port that is
-  there already has to be opened first.
-- **A test that fails while the power is off leaves the board off,** and the
-  tests after it fail too.
-
 **To do about the checks:**
 - Make the secrets job and the two arm64 jobs required for a merge, after a
   week of passes (about 2026-12-31).
