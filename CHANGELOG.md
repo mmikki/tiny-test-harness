@@ -8,6 +8,12 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-27
+
+Fixes in how a board on a bench is started, flashed and powered, found while
+preparing for the first trial on real boards. The guide's examples for a board
+name the right chip, and start the firmware that they flashed.
+
 ### Fixed
 
 - A board whose flash command has `{address}` says so when a test flashes
@@ -742,7 +748,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...v0.19.1
