@@ -50,6 +50,12 @@ class _Link:
 
 
 class TcpProxy(Channel):
+    """A TCP proxy to the server at `upstream_host` and `upstream_port`, which
+    can refuse, hold and drop connections.
+
+    It listens from when it is created until close(). Point the DUT at its
+    `host` and `port`: with `port=0` it chooses a free one."""
+
     can_send = False
     can_receive = True
 
@@ -95,6 +101,7 @@ class TcpProxy(Channel):
         return self._action(lambda: self._set(refusing=True), "fault.refusing")
 
     def accept_connections(self) -> Record:
+        """Forward new connections again, after refuse_connections()."""
         return self._action(lambda: self._set(refusing=False), "fault.accepting")
 
     def hold(self, direction: str = "both") -> Record:
@@ -165,6 +172,7 @@ class TcpProxy(Channel):
             return sum(open_links, self._closed_traffic)
 
     def close(self) -> None:
+        """Close all connections, and stop listening."""
         with self._lock:
             self._stopped = True
             for link in list(self._links.values()):

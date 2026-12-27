@@ -39,10 +39,12 @@ class FileChange:
 
     @property
     def name(self) -> str:
+        """The file's name, without its folder."""
         return self.record.attributes["name"]
 
     @property
     def change(self) -> str:
+        """What happened: "created", "modified" or "deleted"."""
         return self.record.type.removeprefix("file.")
 
     @property
@@ -51,6 +53,8 @@ class FileChange:
         return self.record.body
 
     def json(self) -> Any:
+        """The content read as JSON. Fails the test if it isn't JSON, or if no
+        content was recorded."""
         if self.content is None:
             raise ExpectationFailed(f"no content was recorded for {self.name}")
         try:
@@ -128,6 +132,7 @@ class Directory(Channel):
         return self._action(lambda: temporary.replace(target), "file.write", attributes, content)
 
     def delete(self, name: str) -> Record:
+        """Delete a file, which must exist."""
         return self._action(self._file(name).unlink, "file.delete", {"name": name})
 
     def names(self) -> list[str]:

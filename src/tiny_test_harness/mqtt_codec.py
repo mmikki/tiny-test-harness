@@ -144,6 +144,7 @@ class Packet:
         return self.fields[key]
 
     def get(self, key: str, default: Any = None) -> Any:
+        """Return the field `key`, or `default` if the packet has none."""
         return self.fields.get(key, default)
 
 

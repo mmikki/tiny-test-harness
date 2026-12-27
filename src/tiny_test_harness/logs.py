@@ -65,16 +65,19 @@ class LogEvent:
 
     @property
     def event(self) -> str:
+        """The event's name, such as "net.up"."""
         return self.record.attributes["event"]
 
     @property
     def fields(self) -> dict[str, Any]:
+        """All of the event's fields, with its name as `event`."""
         return self.record.attributes
 
     def __getitem__(self, key: str) -> Any:
         return self.record.attributes[key]
 
     def get(self, key: str, default: Any = None) -> Any:
+        """Return the field `key`, or `default` if the event has none."""
         return self.record.attributes.get(key, default)
 
 
@@ -145,6 +148,7 @@ class LogChannel(Channel):
                 journal.set_metadata(log_contracts=used)
 
     def close(self) -> None:
+        """Stop recording, and check the log. Each kind of channel has its own."""
         raise NotImplementedError
 
     def write(self, data: bytes) -> Record:

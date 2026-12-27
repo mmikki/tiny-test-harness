@@ -22,11 +22,15 @@ __all__ = ["Traffic", "expect_data_at_most"]
 
 @dataclass(frozen=True)
 class Traffic:
+    """Bytes that the device sent and received, with TLS overhead but without
+    TCP/IP headers. Two of them can be added."""
+
     sent: int = 0
     received: int = 0
 
     @property
     def total(self) -> int:
+        """The bytes in both directions together."""
         return self.sent + self.received
 
     def __add__(self, other: Traffic) -> Traffic:

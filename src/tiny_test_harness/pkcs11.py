@@ -129,16 +129,19 @@ class TokenObject:
 
     @property
     def kind(self) -> str:
+        """What it is: "private_key", "public_key", "certificate" or "data"."""
         return self.attributes["class"]
 
     @property
     def label(self) -> str:
+        """Its label (CKA_LABEL), which PKCS#11 URIs call `object`."""
         return self.attributes["label"]
 
     def __getitem__(self, key: str) -> Any:
         return self.attributes[key]
 
     def get(self, key: str, default: Any = None) -> Any:
+        """Return the attribute `key`, or `default` if the object has none."""
         return self.attributes.get(key, default)
 
 
@@ -195,6 +198,9 @@ class SoftToken(Channel):
         return {"SOFTHSM2_CONF": str(self.config_file)}
 
     def uri(self, object_label: str, type: str = "private") -> str:
+        """The PKCS#11 URI of an object in this token, for a DUT's
+        configuration. `type` is "private", "public" or "cert". The PIN is
+        not in it: see `pin_file`. It doesn't check that the object exists."""
         return f"pkcs11:token={self.label};object={object_label};type={type}"
 
     def import_key(self, key_pem: bytes, object_label: str) -> Record:
@@ -305,6 +311,7 @@ class SoftToken(Channel):
         return [TokenObject(attributes) for attributes in found]
 
     def private_keys(self) -> list[TokenObject]:
+        """The token's private keys now. Recorded as objects() is."""
         return [o for o in self.objects() if o.kind == "private_key"]
 
     def expect_protected_key(self, label: str) -> TokenObject:

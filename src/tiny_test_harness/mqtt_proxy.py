@@ -92,6 +92,9 @@ DIRECTION_OF = {"client": "to_server", "server": "to_client"}
 MAX_RECORDED_BYTES = 4096  # of a mutated packet, before and after
 
 Mutator = Callable[[bytes, random.Random], "bytes | None"]
+"""Changes a packet for MqttProxy.mutate(): takes its bytes and a random
+source, and returns the bytes to send instead, or None to send nothing. It
+must draw from that source only, so that a seed gives the same bytes again."""
 
 
 def jsonable(value: Any) -> Any:
@@ -120,22 +123,29 @@ class MqttPacket:
 
     @property
     def type(self) -> str:
+        """The packet's type, such as "CONNECT" or "PUBLISH"."""
         return self.record.attributes["packet"]
 
     @property
     def sender(self) -> str:
+        """Who sent it: "client" (the DUT) or "server" (the broker)."""
         return self.record.attributes["sender"]
 
     @property
     def fields(self) -> dict[str, Any]:
+        """The packet's fields, as JSON values. A PUBLISH packet's payload is
+        not among them: see `payload`."""
         return self.record.attributes["fields"]
 
     @property
     def violations(self) -> list[str]:
+        """What in the packet breaks the MQTT specification, one text each. Empty
+        if nothing does."""
         return self.record.attributes["violations"]
 
     @property
     def payload(self) -> bytes:
+        """A PUBLISH packet's payload, with secrets removed. Empty for other types."""
         return self.record.body or b""
 
     def decode(self, codec: Codec) -> Any:
@@ -157,6 +167,7 @@ class Intercepted:
 
     @property
     def fields(self) -> dict[str, Any]:
+        """The packet's fields as received, with a PUBLISH packet's payload."""
         return self.packet.fields
 
     def forward(self) -> Record:
@@ -312,6 +323,7 @@ class Mutation:
         return self.mutator(data, rng)
 
     def cancel(self) -> None:
+        """Change no more packets."""
         self.remaining = 0
 
     def _apply(self, link: _Link, packet: Packet, record: Record) -> bytes | None:
@@ -422,6 +434,8 @@ class Rule:
         return caught
 
     def cancel(self) -> None:
+        """Intercept no more packets. Those already caught stay held until the
+        test decides what happens to them."""
         self.remaining = 0
 
 
@@ -465,6 +479,14 @@ class _Link:
 
 
 class MqttProxy(Channel):
+    """An MQTT proxy to the broker at `upstream_host` and `upstream_port`,
+    which records every packet, and can hold, change and answer them.
+
+    It listens from when it is created until close(). Point the DUT at its
+    `host` and `port`: with `port=0` it chooses a free one. Without
+    `server_context` the DUT's side is plain TCP, and without
+    `upstream_context` the broker's side is."""
+
     can_send = True
     can_receive = True
 
@@ -648,6 +670,7 @@ class MqttProxy(Channel):
         return record
 
     def close(self) -> None:
+        """Close all connections, and stop listening."""
         with self._lock:
             self._stopped = True
             links = list(self._links.values())

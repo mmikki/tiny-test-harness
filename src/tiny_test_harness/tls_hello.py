@@ -307,24 +307,30 @@ class ClientHello:
 
     @property
     def versions(self) -> list[str]:
+        """The TLS versions offered, in the client's order, such as "TLSv1.3"."""
         return self.record.attributes["versions"]
 
     @property
     def ciphers(self) -> list[str]:
+        """The cipher suites offered, in the client's order, by their IANA names."""
         return self.record.attributes["ciphers"]
 
     @property
     def groups(self) -> list[str]:
+        """The key exchange groups offered, in the client's order."""
         return self.record.attributes["groups"]
 
     @property
     def signature_algorithms(self) -> list[str]:
+        """The signature algorithms that the client accepts, in its order."""
         return self.record.attributes["signature_algorithms"]
 
     @property
     def server_name(self) -> str | None:
+        """The server name that the client asked for (SNI), or None."""
         return self.record.attributes["server_name"]
 
     @property
     def alpn(self) -> list[str]:
+        """The application protocols offered (ALPN). Empty if there are none."""
         return self.record.attributes["alpn"]

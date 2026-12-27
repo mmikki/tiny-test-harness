@@ -78,6 +78,8 @@ def image_identity(image: str | Path, cwd: str | Path | None = None) -> dict[str
 
 @dataclass(frozen=True)
 class Exit:
+    """One end of the DUT's process. `record` is its journal entry."""
+
     record: Record
 
     @property
@@ -87,6 +89,8 @@ class Exit:
 
     @property
     def expected(self) -> bool:
+        """Whether the test caused it, with stop() or kill(). An exit that
+        wait_for_exit() awaited with a `code` is not marked here."""
         return self.record.attributes["expected"]
 
 
@@ -144,6 +148,7 @@ class DutProcess(LogChannel):
 
     @property
     def running(self) -> bool:
+        """Whether the process runs now."""
         return self._process is not None and self._process.poll() is None
 
     @property
@@ -162,6 +167,7 @@ class DutProcess(LogChannel):
         return self.kill()
 
     def power_on(self) -> Record:
+        """Start the process, as start() does."""
         return self.start()
 
     def flash(self, firmware: str | Path, address: int | None = None) -> Record:
@@ -194,6 +200,8 @@ class DutProcess(LogChannel):
         return command
 
     def start(self) -> Record:
+        """Start the process, with the images that flash() chose. Doesn't wait
+        until the DUT is ready: wait for a log event for that."""
         if self.running:
             raise RuntimeError(f"{self.name} is already running")
         command = self._command()

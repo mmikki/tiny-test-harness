@@ -147,6 +147,7 @@ class Mosquitto(Channel):
 
     @property
     def running(self) -> bool:
+        """Whether the broker's process runs."""
         return self._process is not None and self._process.poll() is None
 
     def start(self, timeout: float = START_TIMEOUT) -> Record:
@@ -200,6 +201,8 @@ class Mosquitto(Channel):
         )  # fmt: skip
 
     def restart(self) -> Record:
+        """Stop the broker cleanly, then start it on the same port. It keeps its
+        sessions and retained messages, unless `persistence` is false."""
         self.stop()
         return self.start()
 
@@ -267,6 +270,7 @@ class Mosquitto(Channel):
             raise HarnessError(f"{self.name} did not take a connection in {timeout} s after reloading")
 
     def log_lines(self, containing: str = "") -> list[Record]:
+        """The broker's log lines so far that contain this text, without waiting."""
         return [
             r
             for r in self.journal.records(self._start)
@@ -288,6 +292,7 @@ class Mosquitto(Channel):
         return record
 
     def close(self) -> None:
+        """Stop the broker if it runs, and give its port back."""
         try:
             if self.running:
                 self.stop()
@@ -327,18 +332,23 @@ class Publish:
 
     @property
     def topic(self) -> str:
+        """The topic it was published on."""
         return self.record.attributes["topic"]
 
     @property
     def qos(self) -> int:
+        """The quality of service it arrived with: 0, 1 or 2."""
         return self.record.attributes["qos"]
 
     @property
     def retain(self) -> bool:
+        """The retain flag as the sender set it, also on a message that arrives
+        as it is published. So it doesn't tell a kept message from a new one."""
         return self.record.attributes["retain"]
 
     @property
     def payload(self) -> bytes:
+        """The payload, with secrets removed. Empty if the message had none."""
         return self.record.body or b""
 
     @property
@@ -363,6 +373,7 @@ class Publish:
         return [tuple(pair) for pair in self.record.attributes.get("user_properties", [])]
 
     def json(self) -> Any:
+        """The payload read as JSON. Fails the test if it isn't JSON."""
         try:
             return json.loads(self.payload)
         except ValueError as error:
@@ -521,6 +532,7 @@ class MqttClient(Channel):
         self._absent("publish", f"no message on {topic}", _on_topic(topic), duration)
 
     def close(self) -> None:
+        """Disconnect from the broker. Later messages are not received."""
         self._client.disconnect()
         self._client.loop_stop()
 

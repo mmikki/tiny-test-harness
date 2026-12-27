@@ -97,6 +97,8 @@ class SerialLog(LogChannel):
 
     @property
     def is_open(self) -> bool:
+        """Whether the port is being read. Stays true while the harness waits for
+        a lost port to return."""
         return self._reader is not None and self._reader.is_alive()
 
     def open(self) -> Record:
