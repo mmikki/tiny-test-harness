@@ -8,6 +8,17 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- `TpmToken` waits until its software TPM accepts connections before it starts
+  `tpm2-abrmd`, which ends if it can't connect at once. On a busy computer a
+  test could fail in its setup with "tpm2-abrmd exited with code 74".
+
+### Changed
+
+- When one of `TpmToken`'s programs ends before the token is ready, the error
+  holds the end of what the program wrote.
+
 ## [0.21.1] - 2026-12-27
 
 Fixes in how a board on a bench is started, flashed and powered, found while

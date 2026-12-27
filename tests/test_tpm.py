@@ -3,6 +3,7 @@ What both tokens do is tested in test_pkcs11.py, against each of them."""
 
 from __future__ import annotations
 
+import shutil
 import socket
 import subprocess
 
@@ -64,9 +65,21 @@ def test_a_tpm_that_cannot_start_is_a_harness_error_and_leaves_nothing_running(j
             started.append(self._processes[-1])
 
         monkeypatch.setattr(TpmToken, "_spawn", spawn_and_keep)
-        with pytest.raises(HarnessError, match="swtpm exited with code"):
+        # The error holds what swtpm said, as the log is gone with a CI job's files.
+        with pytest.raises(HarnessError, match=r"(?s)swtpm exited with code .* ready: .*Address already in use"):
             TpmToken(journal, tmp_path / "token")
     assert started and all(p.poll() is not None for p in started)
+
+
+def test_a_tpm_that_starts_slowly_is_waited_for(journal, tmp_path, monkeypatch):
+    # tpm2-abrmd ends at once, with code 74, if swtpm doesn't listen yet.
+    slow = tmp_path / "bin" / "swtpm"
+    slow.parent.mkdir()
+    slow.write_text(f'#!/bin/sh\nsleep 1\nexec {shutil.which("swtpm")} "$@"\n')
+    slow.chmod(0o755)
+    monkeypatch.setenv("PATH", str(slow.parent), prepend=":")
+    with TpmToken(journal, tmp_path / "token") as token:
+        subprocess.run(["tpm2_getrandom", "8"], env=token.env, check=True, capture_output=True)
 
 
 def test_a_tool_that_fails_is_a_harness_error(journal, tmp_path):
