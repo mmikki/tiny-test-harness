@@ -689,7 +689,7 @@ def test_board_comes_back_after_power_loss(board, bench_cloud):
 ```
 
 A board has one flash command for both images, so it needs `{address}`, and the
-firmware its address too:
+firmware its address too. `dut.flash()` without an address is then an error:
 
 ```toml
 flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "--binary-format", "bin",

@@ -202,6 +202,16 @@ def test_a_board_flashes_at_an_address_only_if_its_command_takes_one(journal, tm
         board.flash("settings.bin", address=0x08100000)
 
 
+def test_a_board_whose_flash_command_takes_an_address_needs_one(journal):
+    """Without this, the flashing tool gets the text `{address}`."""
+    board = Board(journal, {"flash": tool("pass") + ["{firmware}", "{address}"]})
+    start = journal.last_seq
+    with pytest.raises(HarnessError, match=r"has \{address\}, so flash\(\) needs an address"):
+        board.flash("fw.bin")
+    assert not [r for r in journal.records(start) if r.type.startswith("device.flash")]  # the tool wasn't run
+    board.flash("fw.bin", address=0)  # an address too
+
+
 WRAPPER_DUT = """\
 import json, subprocess, sys, time
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])  # inherits stderr
