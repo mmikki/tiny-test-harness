@@ -39,6 +39,7 @@ GROUPS = {
     "Faults and network traffic": ("tcp_proxy", "mqtt_proxy", "mqtt_codec", "tls_hello"),
     "Certificates and keys": ("pki", "pkcs11", "tpm"),
     "The pytest plugin and the command line": ("pytest_plugin", "check_log"),
+    "Reports": ("reports.sequence",),
 }
 
 INTRODUCTION = """\
@@ -59,7 +60,7 @@ descriptions there, then run `scripts/check.sh fix`.*
 
 @dataclass
 class Module:
-    name: str
+    name: str  # with its folder's, if it is in one: reports.sequence
     text: str
     tree: ast.Module
     names: list[str]  # its __all__
@@ -67,9 +68,9 @@ class Module:
     imported: dict[str, tuple[str, str]] = field(default_factory=dict)  # name: (module, its name there)
 
     @classmethod
-    def read(cls, path: Path) -> Module:
+    def read(cls, path: Path, source: Path) -> Module:
         text = path.read_text()
-        module = cls(path.stem, text, ast.parse(text), [])
+        module = cls(".".join(path.relative_to(source).with_suffix("").parts), text, ast.parse(text), [])
         for node in module.tree.body:
             if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
                 module.constants[node.targets[0].id] = node.value
@@ -120,14 +121,15 @@ def code(text: str) -> str:
 
 class Reference:
     def __init__(self, source: Path):
-        self.modules = {path.stem: Module.read(path) for path in sorted(source.glob("*.py"))}
+        self.modules = {m.name: m for m in (Module.read(path, source) for path in sorted(source.rglob("*.py")))}
         self.exported = set(self.modules["__init__"].names)
         self.anchors: dict[str, str] = {}  # each heading's link, and the heading
         self.links: dict[str, str] = {}  # each public class's
 
     def public(self, module: Module) -> list[tuple[str, ast.stmt, int]]:
-        """The public names that a module defines, in its order."""
-        names = self.exported | set(module.names)
+        """The public names that a module defines, in its order. The package
+        exports none from its folders, where a name can mean something else."""
+        names = set(module.names) | (set() if "." in module.name else self.exported)
         found = []
         for i, node in enumerate(module.tree.body):
             name = getattr(node, "name", None)
@@ -187,10 +189,15 @@ class Reference:
             return line
         return f"{name}(\n" + "".join(f"    {part},\n" for part in parts) + f"){result}"
 
+    @staticmethod
+    def link(text: str) -> str:
+        """The link that GitHub makes of a heading's text."""
+        return re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+
     def heading(self, level: int, text: str) -> str:
-        """A heading, whose link GitHub makes of its text. A second one with
-        the same link would get a number, and move when names are added."""
-        link = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+        """A heading. A second one with the same link would get a number, and
+        move when names are added."""
+        link = self.link(text)
         if link in self.anchors:
             raise SystemExit(f"two headings have the link #{link}: {self.anchors[link]!r} and {text!r}")
         self.anchors[link] = text
@@ -317,7 +324,9 @@ class Reference:
                 parts += self.describe(module)
                 own = [(link, text) for link, text in list(self.anchors.items())[before:] if "." not in text]
                 shown = ", ".join(f"[`{re.sub('^(class|fixture) ', '', text)}`](#{link})" for link, text in own)
-                contents.append(f"  - [{module.name}](#module-{module.name})" + (f": {shown}" if shown else ""))
+                contents.append(
+                    f"  - [{module.name}](#{self.link(f'Module {module.name}')})" + (f": {shown}" if shown else "")
+                )
         return "\n\n".join([INTRODUCTION.rstrip(), "\n".join(contents), *parts]) + "\n"
 
 

@@ -37,6 +37,14 @@ minor release may change the public API. Every such change is listed under
 - **An API reference,** `docs/api-reference.md`: every public name with its
   signature and description, written from the source by
   `scripts/api_reference.py`. The lint check fails if it is out of date.
+- **The sequence diagram is part of the public API:** `build`, `render`,
+  `mermaid`, `test_source` and `WORDS` of `tiny_test_harness.reports.sequence`,
+  the fields of the model that `build()` returns, and the command's arguments.
+  The other reports stay experimental, also after 1.0.
+- **`sequence.build()`** needs only the journal and the test: the run and the
+  source folder have the command's defaults.
+- **A sequence page's `data` word:** a report can say in its own words what the
+  table of data use counts.
 - **`EventRule`** is public: what `LogContract.events` has for each event.
 - **`DEFAULT_TIMEOUT`** can be imported from `tiny_test_harness`.
 - **What a channel can do** (CH-2): `can_send` and `can_receive` on every kind

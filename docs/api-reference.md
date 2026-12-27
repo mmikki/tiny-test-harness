@@ -39,6 +39,8 @@ descriptions there, then run `scripts/check.sh fix`.*
 - **The pytest plugin and the command line**
   - [pytest_plugin](#module-pytest_plugin): [`run_journal`](#fixture-run_journal), [`journal`](#fixture-journal), [`dut`](#fixture-dut)
   - [check_log](#module-check_log)
+- **Reports**
+  - [reports.sequence](#module-reportssequence): [`test_source()`](#test_source), [`build()`](#build), [`WORDS`](#words), [`render()`](#render), [`mermaid()`](#mermaid)
 
 ## The run and its records
 
@@ -3665,3 +3667,141 @@ Prints each problem with its line, and exits with code 1 if there were any,
 or 2 if the contract itself, a log or the decoder can't be read. If the
 contract says which field numbers the events (`sequence`), it also prints where
 lines are missing. That breaks no contract, so it doesn't change the exit code.
+
+## Reports
+
+### Module reports.sequence
+
+Draw one test as a sequence diagram, in a self-contained HTML page.
+
+    python -m tiny_test_harness.reports.sequence harness.db t16 -o t16.html
+
+Each record becomes a step: an arrow between participants, a note on one
+participant, or an action the test took. Recorded checks (expect.passed,
+expect.failed and expect.inconclusive) are drawn on the step they were based on.
+
+The diagram shows what the harness saw. Its rules are heuristics:
+  - The DUT is the channel with a dut.started record.
+  - A TCP proxy whose upstream port is a broker's port is drawn as that broker.
+  - MQTT messages that a harness client receives are drawn from the DUT, via
+    the broker. The journal does not record who published them.
+  - Broker log lines name the client. Names starting "harness-" are harness
+    clients; any other name is the DUT.
+
+#### test_source()
+
+`from tiny_test_harness.reports.sequence import test_source`
+
+```python
+test_source(test_id: str, root: Path) -> dict[str, Any] | None
+```
+
+The source of the test with this ID, whose path starts at `root`, for a
+model's `source`. None if the file or the function isn't there.
+
+It has `path`, `first_line`, `lines`, and `asserts`: which of the lines
+start a plain `assert`, counted from 0.
+
+#### build()
+
+`from tiny_test_harness.reports.sequence import build`
+
+```python
+build(
+    db_path: Path,
+    pattern: str,
+    run_id: str | None = None,
+    source_root: Path | None = None,
+) -> dict[str, Any]
+```
+
+The model of one test's diagram, from a journal, for `render()` and
+`mermaid()`.
+
+`pattern` is part of the test's ID. The test's latest run is used, or its
+latest in the run `run_id`. `source_root` is where the test IDs' paths start,
+by default the current directory. If there is no such journal or test, or
+several tests match, it raises SystemExit, which says why.
+
+The model is made of dictionaries and lists that JSON can hold. A program
+can change it before drawing it, or make its own with the same fields. New
+fields may be added in a minor release. Which steps a journal gives, and
+their wording, may change too.
+
+- **The model:** `test`, `participants`, `steps`, `recorded_checks` (how
+  many), `data_use`, `data_budgets`, `tls`, and `source` (what
+  `test_source()` gives). What `data_budgets` and `tls` hold isn't promised;
+  an empty list leaves them out of the page.
+- **`test`:** `id`, `run_id`, `outcome`, `message` (why it failed, or None),
+  `started_at` (ISO 8601), `duration` (seconds, or None) and `records` (how
+  many).
+- **A participant,** a column of the diagram: `id`, `label`, `role`, `side`
+  ("left", "dut", "other" or "right") and `first_seq` (its first record).
+- **A step,** a row of the diagram:
+  `seq` (its record's number),
+  `t` (seconds from the start of the test function),
+  `kind` ("arrow", "note", "action" or "marker"),
+  `source`, `target` and `via` (participants' IDs, or None),
+  `label`, `detail`,
+  `style` ("dut", "stimulus", "rejected", "fault", "warn", "infra" or
+  "section"),
+  `reply` (whether an arrow is an answer),
+  `phase` ("setup", "test" or "teardown"),
+  `group` (the checkbox that shows it: "connections", "events", "logs" or
+  "packets"; "" if it always shows),
+  `checks`, `record`, and
+  `about` (an explanation, or None: `text`, a list of paragraphs, and
+  `links`, each with a `title` and a `url`).
+- **A step's check:** `seq`, `passed`, `expected`, and where they apply
+  `inconclusive` (True), `after_ms` (from the record to the check) and
+  `step_ms` (from a sequence's previous step).
+- **A step's record:** `seq`, `type`, `kind`, `channel`, `connection`,
+  `direction`, `wall_time` (ISO 8601), `related_to`, `attributes`,
+  `body_length`, `body_summary`, `body` (as text, perhaps cut short), and
+  where several records share a step, `folded_records` (their numbers).
+- **A participant's data use:** `participant`, `connections`, `sent` and
+  `received` (bytes).
+
+#### WORDS
+
+`from tiny_test_harness.reports.sequence import WORDS`
+
+```python
+WORDS = {'setup', 'connections', 'events', 'logs', 'packets', 'dut', 'stimulus', 'rejected', 'infra', 'checked', 'duration', 'checks', 'select', 'data', 'notes'}
+```
+
+What a page can say in a report's own words (RUN-8), the keys of `render()`'s
+`words`:
+
+- **The checkboxes:** `setup`, `connections`, `events`, `logs` and `packets`.
+- **The legend:** `dut`, `stimulus`, `rejected`, `infra` and `checked`.
+- **Two facts of the header:** `duration` and `checks`.
+- **The panel** while no step is selected: `select`.
+- **What the table of data use counts:** `data`.
+- **The notes** on reading the diagram: `notes`.
+
+#### render()
+
+`from tiny_test_harness.reports.sequence import render`
+
+```python
+render(model: dict[str, Any], words: dict[str, Any] | None = None) -> str
+```
+
+The model as a self-contained HTML page.
+
+`words` replaces the page's own, by the names in `WORDS`, for a report about
+something else than a device under test. An empty one leaves that item out.
+`notes` is a list, one text for each. An unknown name is a ValueError. The
+page's title comes from the test's ID.
+
+#### mermaid()
+
+`from tiny_test_harness.reports.sequence import mermaid`
+
+```python
+mermaid(model: dict[str, Any]) -> str
+```
+
+The model as a Mermaid sequence diagram, with what the page shows at
+first: the test function, without the detail that has a checkbox.

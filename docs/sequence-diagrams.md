@@ -77,7 +77,7 @@ The tour also makes two checks that product people asked for:
 - **Only what the test has is offered:** a checkbox that would show nothing,
   or a colour the diagram doesn't use, is left out (RUN-8). A project that
   draws something else than a device can give `sequence.render` its own
-  `words` for them.
+  `words` for them ([the API reference](api-reference.md#module-reportssequence)).
 - **A log event that names a peer is an arrow,** not a box: one with a
   `to` field is a message its program sent to that peer, and one with
   `from` a message it received (LOG-9). Its `message` field, or else the
@@ -125,6 +125,24 @@ Two cards show more:
   unencrypted start of each TLS handshake, so nothing is decrypted. The
   gateway follows a strict example policy: TLS 1.3, AES-256-GCM and hybrid
   post-quantum key exchange only.
+
+## Draw it from your own program
+
+The command draws a test as it is. To change what the diagram says, or to draw
+something of your own, use its functions:
+
+```python
+from pathlib import Path
+from tiny_test_harness.reports import sequence
+
+model = sequence.build(Path("harness.db"), "answers_a_ping")
+for step in model["steps"]:
+    step["label"] = step["label"].replace("devices/gw/", "")
+Path("ping.html").write_text(sequence.render(model, {"dut": "sent by the pump"}))
+```
+
+[The API reference](api-reference.md#module-reportssequence) lists the model's
+fields and the words that can be replaced.
 
 ## Other scenarios to look at
 

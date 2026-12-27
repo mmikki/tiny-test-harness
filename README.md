@@ -44,12 +44,10 @@ This is a hobby project, maintained on a best-effort basis.
   - an inconclusive result, when the evidence doesn't settle it.
 - **Recording:** an SQLite journal of every message, connection, handshake
   and check. Secrets and private keys are removed before storing.
-- **Reports** (experimental):
+- **Reports:**
   - sequence diagrams of a test, in HTML or Mermaid;
-  - time spent waiting;
-  - declared latencies;
-  - stability across runs;
-  - coverage of the device's log events.
+  - experimental: time spent waiting, declared latencies, stability across
+    runs, and coverage of the device's log events.
 
 ## Quick start
 
