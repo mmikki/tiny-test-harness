@@ -34,6 +34,9 @@ minor release may change the public API. Every such change is listed under
 
 ### Added
 
+- **An API reference,** `docs/api-reference.md`: every public name with its
+  signature and description, written from the source by
+  `scripts/api_reference.py`. The lint check fails if it is out of date.
 - **`EventRule`** is public: what `LogContract.events` has for each event.
 - **`DEFAULT_TIMEOUT`** can be imported from `tiny_test_harness`.
 - **What a channel can do** (CH-2): `can_send` and `can_receive` on every kind

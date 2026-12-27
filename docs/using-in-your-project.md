@@ -9,6 +9,9 @@ needs 0.17.0, and its `sequence` and `Inconclusive` (section 7) need 0.18.0.
 If you haven't yet, run the [quick start](../README.md#quick-start) first:
 seeing the sample gateway tested makes the steps below easier to follow.
 
+Every name used here, with its arguments, is in the
+[API reference](api-reference.md).
+
 ## 1. What your application needs
 
 The harness tests a device **from the outside**, so your application needs

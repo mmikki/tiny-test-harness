@@ -275,6 +275,8 @@ def _summarise(phases: list[tuple[str, str]]) -> tuple[str, str | None]:
 
 @pytest.fixture(scope="session")
 def run_journal(request: pytest.FixtureRequest) -> Journal:
+    """The run's journal, for fixtures of a wider scope than one test. A test
+    takes `journal`, which also checks the harness."""
     return request.config.stash[_JOURNAL]
 
 

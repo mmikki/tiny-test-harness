@@ -148,6 +148,8 @@ and injectable bugs that the tests must catch.
   where to start.
 - [docs/using-in-your-project.md](docs/using-in-your-project.md): set up
   the harness in your own repository, and write a first suite.
+- [docs/api-reference.md](docs/api-reference.md): every public name, with its
+  signature and description.
 - [docs/sequence-diagrams.md](docs/sequence-diagrams.md): sequence diagrams,
   for architects and product people as well as testers.
 - [docs/device-identity.md](docs/device-identity.md): certificates that a

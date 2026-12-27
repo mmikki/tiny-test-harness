@@ -6,10 +6,10 @@
 #   scripts/check.sh quick           # lint, types and the harness tests: about a minute
 #   scripts/check.sh release         # CI on 3.11 to 3.13, dependencies, bugs, stability, performance: about 35 min
 #   scripts/check.sh lint unit       # any steps, in this order
-#   scripts/check.sh fix             # format the code and apply safe lint fixes
+#   scripts/check.sh fix             # format the code, apply safe lint fixes, write docs/api-reference.md
 #
 # Steps:
-#   lint       ruff check and ruff format --check
+#   lint       ruff check, ruff format --check, and docs/api-reference.md is up to date
 #   types      mypy on src/
 #   unit       the harness's own tests, with the 90% coverage gate
 #   samples    the sample applications' suites, with key files and with keys in a token
@@ -20,7 +20,7 @@
 #   stability  the whole suite several times, with no failure
 #   performance  records and delays at 500 messages a second, with MQTT and then HTTP, against
 #              QUA-1 and QUA-2 (a minute each; 10 minutes each in release). Its figures are in .check/performance.log.
-#   fix        ruff format, and ruff check --fix (not part of any group)
+#   fix        ruff format, ruff check --fix, and docs/api-reference.md (not part of any group)
 #
 # Options (environment variables):
 #   PYTHON=3.11            the Python version for every step (default 3.13)
@@ -62,9 +62,15 @@ in_container() {
     podman run --rm --init --volume "$PWD:/work:Z" "$image" sh -c "$1"
 }
 
-step_lint() { in_container "ruff check src tests examples scripts && ruff format --check src tests examples scripts"; }
+step_lint() {
+    in_container "ruff check src tests examples scripts && ruff format --check src tests examples scripts \
+        && python scripts/api_reference.py --check"
+}
 step_types() { in_container "mypy"; }
-step_fix() { in_container "ruff format src tests examples scripts && ruff check --fix src tests examples scripts"; }
+step_fix() {
+    in_container "ruff format src tests examples scripts && ruff check --fix src tests examples scripts \
+        && python scripts/api_reference.py"
+}
 
 # unit and samples are split into one step per Python and per key store.
 step_unit() { PYTHON="$1" scripts/coverage.sh; }

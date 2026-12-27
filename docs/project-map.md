@@ -100,6 +100,7 @@ tiny-test-harness/
 ├── docs/
 │   ├── project-map.md       this page
 │   ├── using-in-your-project.md   the harness in your own repository
+│   ├── api-reference.md     every public name; written by scripts/api_reference.py
 │   ├── sequence-diagrams.md how to draw and read a sequence diagram
 │   ├── device-identity.md   IEEE 802.1AR IDevIDs, and how to test a device with one
 │   ├── reference-app.md     the sample gateway: specification, scenarios, bugs
@@ -113,6 +114,7 @@ tiny-test-harness/
 │   ├── podman-test.sh       run tests in the container: any pytest arguments
 │   ├── sequence-diagram.sh  run one gateway test and draw it
 │   ├── check.sh             the quality checks, as in CI (see CONTRIBUTING)
+│   ├── api_reference.py     writes docs/api-reference.md from the source
 │   ├── bug_matrix.py        run the gateway tests once per injected bug
 │   ├── scan-secrets.sh      no key, token or password in the files or the history
 │   ├── audit-dependencies.sh     no known vulnerability in the Python packages
