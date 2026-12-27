@@ -129,11 +129,15 @@ os.execv(sys.executable, [sys.executable, "device.py", *options])
 
 
 def test_the_guides_board_test_runs_on_a_simulated_board(pytester):
-    """Section 6, on an address of this computer that isn't the default one."""
+    """Section 6, on an address of this computer that isn't the default one, and
+    on a free port: several runs of the suite can share a computer."""
     guides_project(pytester.path, **{"tests/test_board.py": "# tests/test_board.py\n"})
     test = pytester.path / "tests/test_board.py"
-    assert test.read_text().count('"192.168.50.1"') == 1
-    test.write_text(test.read_text().replace("192.168.50.1", "127.0.0.2"))
+    source = test.read_text()
+    for bench, here in (('"192.168.50.1"', '"127.0.0.2"'), ("port=8883", "port=0")):
+        assert source.count(bench) == 1
+        source = source.replace(bench, here)
+    test.write_text(source)
     (pytester.path / "board.py").write_text(SIMULATED_BOARD)
     (pytester.path / "build").mkdir()
     (pytester.path / "build/firmware.bin").write_bytes(b"firmware")
