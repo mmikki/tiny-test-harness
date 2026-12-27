@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Fixed
+
+- A board whose flash command has `{address}` says so when a test flashes
+  without an address. The flashing tool used to get the text `{address}`.
+
 ## [0.21.0] - 2026-12-27
 
 What the harness promises, on the way to 1.0: its public names are listed,

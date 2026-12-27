@@ -183,6 +183,8 @@ class Board(Channel):
             raise HarnessError(f"{self.name} has no {action} command")
         if address is not None and not any(ADDRESS in part for part in command):
             raise HarnessError(f"{self.name}: its {action} command has no {ADDRESS} to flash at an address")
+        if address is None and action == "flash" and any(ADDRESS in part for part in command):
+            raise HarnessError(f"{self.name}: its flash command has {ADDRESS}, so flash() needs an address")
         attributes: dict[str, Any] = {}
         if firmware is not None:
             command = [part.replace(FIRMWARE, str(firmware)) for part in command]
