@@ -11,6 +11,7 @@ from typing import Any, ClassVar
 
 from .journal import ExpectationFailed, Inconclusive, Journal, Record, format_timeline
 
+#: How many seconds a wait lasts, unless the test gives its own `timeout`.
 DEFAULT_TIMEOUT = 5.0
 
 # How a record differs from what was expected: each field that differs, with

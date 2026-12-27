@@ -75,21 +75,29 @@ class Adapter(Protocol):
     name: str
 
     @property
-    def capabilities(self) -> frozenset[str]: ...
+    def capabilities(self) -> frozenset[str]:
+        """What the DUT can do, such as `flash`, `reset` and `power`."""
 
-    def start(self) -> Record: ...
+    def start(self) -> Record:
+        """Start the DUT, and return the record of it."""
 
-    def stop(self) -> Any: ...
+    def stop(self) -> Any:
+        """Stop the DUT."""
 
-    def reset(self) -> Any: ...
+    def reset(self) -> Any:
+        """Restart the DUT, with its power on."""
 
-    def power_off(self) -> Any: ...
+    def power_off(self) -> Any:
+        """Cut the DUT's power, without a warning to it."""
 
-    def power_on(self) -> Any: ...
+    def power_on(self) -> Any:
+        """Give the DUT its power back."""
 
-    def flash(self, firmware: str | Path, address: int | None = None) -> Any: ...
+    def flash(self, firmware: str | Path, address: int | None = None) -> Any:
+        """Write an image to the DUT: the firmware, or data at an address."""
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Release what the adapter holds, at the end of the test."""
 
 
 class Board(Channel):
@@ -134,6 +142,8 @@ class Board(Channel):
 
     @property
     def capabilities(self) -> frozenset[str]:
+        """What the board can do: `flash` and `reset` with those commands,
+        `power` with both power commands, and what it was declared to have."""
         return self._declared | board_capabilities(self.commands)
 
     def flash(self, firmware: str | Path, address: int | None = None) -> Record:
@@ -141,18 +151,26 @@ class Board(Channel):
         return self.run("flash", firmware=firmware, address=address)
 
     def reset(self) -> Record:
+        """Run the `reset` command. Returns when the command has finished: wait
+        for a log event to know that the firmware runs."""
         return self.run("reset")
 
     def power_off(self) -> Record:
+        """Run the `power_off` command, which cuts the board's power."""
         return self.run("power_off")
 
     def power_on(self) -> Record:
+        """Run the `power_on` command. Returns when the command has finished:
+        wait for a log event to know that the firmware runs."""
         return self.run("power_on")
 
     def start(self) -> Record:
+        """Run the `start` command, or else `power_on`, or else `reset`."""
         return self.run(next((a for a in ("start", "power_on", "reset") if a in self.commands), "start"))
 
     def stop(self) -> Record:
+        """Run the `stop` command, or else `power_off`, which gives the firmware
+        no warning."""
         return self.run(next((a for a in ("stop", "power_off") if a in self.commands), "stop"))
 
     def close(self) -> None:
@@ -266,10 +284,13 @@ class Dut:
 
     @property
     def name(self) -> str:
+        """The adapter's name, which is also its channel's in the records."""
         return self.adapter.name
 
     @property
     def capabilities(self) -> frozenset[str]:
+        """What the adapter can do, and `serial` if there is a serial port. A
+        test marked `needs` is skipped if one it names is missing."""
         return self.adapter.capabilities | ({"serial"} if self.serial else set())
 
     @property
@@ -299,18 +320,31 @@ class Dut:
         return record
 
     def stop(self) -> Any:
+        """Stop the DUT. A process is asked to stop, and can clean up. A board
+        runs its `stop` command, or else loses its power. The serial port
+        stays open."""
         return self.adapter.stop()
 
     def reset(self) -> Any:
+        """Restart the DUT. A board runs its `reset` command. A process is
+        stopped with stop(), so unlike a board it can clean up first."""
         return self.adapter.reset()
 
     def power_off(self) -> Any:
+        """Cut the DUT's power, without a warning to it. A process is killed,
+        with all that it started, and must be running. What it wrote to a file
+        is kept, though a board may lose what it had not yet stored."""
         return self.adapter.power_off()
 
     def power_on(self) -> Any:
+        """Give the DUT its power back. A process is started, and must not be
+        running. Doesn't wait until the DUT is ready, or open its serial port:
+        start() does the latter."""
         return self.adapter.power_on()
 
     def flash(self, firmware: str | Path, address: int | None = None) -> Any:
+        """Write an image to the DUT: the firmware, or data at an address. A
+        board is written now. A process gets the image at its next start."""
         return self.adapter.flash(firmware, address)
 
     def close(self) -> None:

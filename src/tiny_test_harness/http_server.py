@@ -104,15 +104,18 @@ class Connection:
 
     @property
     def id(self) -> str:
+        """The connection's name, which its records have as `connection_id`."""
         assert self.record.connection_id is not None
         return self.record.connection_id
 
     @property
     def tls_version(self) -> str | None:
+        """The TLS version agreed, such as "TLSv1.3", or None without TLS."""
         return self.record.attributes.get("version")
 
     @property
     def cipher(self) -> str | None:
+        """The cipher suite agreed, by OpenSSL's name, or None without TLS."""
         return self.record.attributes.get("cipher")
 
     @property
@@ -144,14 +147,17 @@ class Request:
 
     @property
     def connection_id(self) -> str:
+        """The name of the connection that the request came on."""
         return self._peer.id
 
     @property
     def method(self) -> str:
+        """The method, such as "GET"."""
         return self.record.attributes["method"]
 
     @property
     def target(self) -> str:
+        """The target as the client sent it: the path, with any query."""
         return self.record.attributes["target"]
 
     @property
@@ -174,6 +180,7 @@ class Request:
         return None
 
     def json(self) -> Any:
+        """The body read as JSON. Fails the test if it isn't JSON."""
         try:
             return json.loads(self.body)
         except ValueError as error:

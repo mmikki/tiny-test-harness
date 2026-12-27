@@ -20,6 +20,8 @@ minor release may change the public API. Every such change is listed under
 - **The public names are listed** in `__all__` of each public module, and only
   those are promised to stay (`docs/maintaining.md`, section 1). The other
   names still work, but may change in any release.
+- **Every public name has a description** in the code, which editors and
+  `help()` show. A test fails if a new one has none.
 
 ### Added
 

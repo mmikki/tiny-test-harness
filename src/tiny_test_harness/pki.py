@@ -107,6 +107,7 @@ class Issued:
 
     @property
     def certificate(self) -> x509.Certificate:
+        """The certificate itself: the first one in the chain."""
         return x509.load_pem_x509_certificate(self.chain_pem)
 
 
@@ -352,6 +353,7 @@ def load_csr(csr_pem: bytes) -> x509.CertificateSigningRequest:
 
 
 def common_name(name: x509.Name) -> str | None:
+    """The common name (CN) in a certificate's subject or issuer, or None."""
     values = name.get_attributes_for_oid(NameOID.COMMON_NAME)
     return str(values[0].value) if values else None
 

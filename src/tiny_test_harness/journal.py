@@ -92,6 +92,19 @@ class Inconclusive(Exception):
 
 @dataclass(frozen=True)
 class Record:
+    """One thing that happened during a run, as the journal keeps it.
+
+    - `seq` is its place in the run, from 1. `kind` is "message", "lifecycle"
+      or "result", and `type` says what it is, such as "http.request".
+    - `wall_time` is in seconds since 1970, for people to read. `mono_time` is
+      from a clock that is never set, so measure durations with it.
+    - `test_id`, `channel`, `connection_id` and `dut_id` say where it belongs,
+      or are None. `direction` is "inbound" to the harness or "outbound" from
+      it, or None.
+    - `attributes` holds the details, which depend on the type, and `body` the
+      payload, if there is one. Secrets have been removed from both.
+    - `related_to` is the `seq` of the record that this one is about."""
+
     seq: int
     kind: str
     type: str
@@ -108,6 +121,13 @@ class Record:
 
 
 class Journal:
+    """The records of one run, in memory and in an SQLite database.
+
+    Channels add the records, and tests read them with `records()` and
+    `wait()`. Any thread may use it. The pytest plugin's `journal` fixture
+    provides one for the run. A database can hold several runs, and `run_id`
+    tells them apart."""
+
     def __init__(self, path: str | Path):
         self.run_id = uuid.uuid4().hex[:12]
         self.test_id: str | None = None
@@ -142,6 +162,7 @@ class Journal:
 
     @property
     def last_seq(self) -> int:
+        """The `seq` of the latest record, or 0 if there is none yet."""
         with self._changed:
             return len(self._records)
 
@@ -363,6 +384,8 @@ class Journal:
 
 
 def format_timeline(records: list[Record]) -> str:
+    """The records as text, one line each, as failures show them. Times are
+    in seconds from the first of `records`, and long bodies are cut."""
     if not records:
         return "  (no records)"
     start = records[0].mono_time

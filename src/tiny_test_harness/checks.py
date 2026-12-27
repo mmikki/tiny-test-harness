@@ -36,6 +36,9 @@ __all__ = ["Step", "expect_sequence", "step"]
 
 @dataclass(frozen=True)
 class Step:
+    """One step of a sequence, as step() makes it, which also checks the
+    selector. `within` is in seconds."""
+
     label: str
     selector: dict[str, Any] = field(default_factory=dict)
     within: float | None = None
