@@ -8,6 +8,13 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-27
+
+What the harness promises, on the way to 1.0: its public names are listed,
+described and in an API reference, and what only the harness uses is no longer
+among them. Also payloads in other formats than JSON, a broker that a board can
+reach, and a user guide that was followed from an empty folder.
+
 ### Breaking
 
 - **Methods that only the harness calls** now start with `_`:
@@ -721,7 +728,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.18.0...v0.19.0
