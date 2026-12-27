@@ -448,8 +448,9 @@ def load_dut(journal: Journal, config: Mapping[str, Any]) -> Dut:
         capabilities = ["ethernet"]       # what the adapter can't know
 
         [dut.commands]                    # board: one command per action
-        flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "{firmware}"]
-        reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGTx"]
+        flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGT6", "{firmware}"]
+        reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGT6"]
+        start = ["probe-rs", "reset", "--chip", "STM32C5A3ZGT6"]
 
         [dut.serial]                      # optional: where its log comes
         port = "/dev/ttyACM0"

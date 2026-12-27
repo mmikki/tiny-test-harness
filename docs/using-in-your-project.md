@@ -545,8 +545,9 @@ name = "nucleo"
 capabilities = ["ethernet"]   # what the harness can't tell from the commands
 
 [dut.commands]                # the tools you would run by hand
-flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "{firmware}"]
-reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGTx"]
+flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGT6", "{firmware}"]
+reset = ["probe-rs", "reset", "--chip", "STM32C5A3ZGT6"]
+start = ["probe-rs", "reset", "--chip", "STM32C5A3ZGT6"]   # without it, start() runs power_on
 power_off = ["uhubctl", "-l", "1-1", "-p", "2", "-a", "off"]
 power_on = ["uhubctl", "-l", "1-1", "-p", "2", "-a", "on"]
 
@@ -586,6 +587,10 @@ settings, at an address: with `{address}` in a board's flash command, or
 with the `load` arguments of a process, which add each image at each start.
 On a process, flashing chooses what the next start runs.
 
+`dut.start()` runs the board's `start` command, or else `power_on`, or else
+`reset`. A board on the bench usually has its power on already, and then
+`power_on` does nothing: give it a `start` command that resets it, as above.
+
 ### Setting up a board
 
 *These steps have been tried with a simulated board, but not yet with a real
@@ -607,6 +612,8 @@ four things more:
    - `-v /dev:/dev` rather than `--device=/dev/ttyACM0`: the serial port goes
      away while the board has no power, and a new one comes with it.
      `/dev/serial/by-id/...` names one board's port, also with several connected.
+     What the board logs before its port is back is lost, so after `power_on()`
+     wait for something that it logs later, or for what it sends.
    - Your user needs access to them outside the container first: usually the group
      `dialout` for the serial port, and a udev rule for the debug probe and the
      USB hub. `keep-groups` takes your groups along, and needs the `crun` runtime.
@@ -619,7 +626,10 @@ four things more:
    The test's CA is new in each run, so they are written each time: at an address
    in flash, as below, or over the console with `dut.log.write()`. If the firmware
    has its CA built in, keep one test CA instead, and load it with
-   `trustme.CA.from_pem()`. A fixed `port` can be built in too.
+   `trustme.CA.from_pem()`. A fixed `port` can be built in too. Flash wears out,
+   often after 10,000 erases of a page, and settings written for every test can
+   reach that in months: RAM that the start-up code doesn't clear is another
+   place for them.
 
 This test does all of it. The settings are in JSON here: write them as your
 firmware reads them.
@@ -692,7 +702,7 @@ A board has one flash command for both images, so it needs `{address}`, and the
 firmware its address too. `dut.flash()` without an address is then an error:
 
 ```toml
-flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGTx", "--binary-format", "bin",
+flash = ["probe-rs", "download", "--chip", "STM32C5A3ZGT6", "--binary-format", "bin",
          "--base-address", "{address}", "{firmware}"]
 ```
 
