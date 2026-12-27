@@ -133,7 +133,7 @@ on processors that it shares with everything else.
 
 | Gate | What | Where |
 |---|---|---|
-| Lint and format | ruff check and ruff format (`[tool.ruff]` in `pyproject.toml`) | CI |
+| Lint and format | ruff check and ruff format (`[tool.ruff]` in `pyproject.toml`), and `docs/api-reference.md` is what `scripts/api_reference.py` makes of the source | CI |
 | Types | mypy on `src/` (`[tool.mypy]`) | CI |
 | Unit tests and coverage | Section 2, on Python 3.11, 3.12 and 3.13 | CI: `scripts/coverage.sh` |
 | Sample application suites | The sensor gateway with key files and with keys in a PKCS#11 token, the comparison tests, and the telemetry uploader | CI: `scripts/podman-test.sh` |

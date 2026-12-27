@@ -20,7 +20,7 @@ need.
 scripts/check.sh            # what CI runs: lint, types, unit, samples, package, secrets (about 3 minutes)
 scripts/check.sh quick      # lint, types and the harness tests (about a minute)
 scripts/check.sh release    # CI on Python 3.11 to 3.13, plus the dependencies, the bug matrix, stability and performance (about 35 minutes)
-scripts/check.sh fix        # format the code, and apply safe lint fixes
+scripts/check.sh fix        # format the code, apply safe lint fixes, and write docs/api-reference.md
 scripts/check.sh lint unit  # any steps you name
 scripts/check.sh --help     # every step and option
 ```
