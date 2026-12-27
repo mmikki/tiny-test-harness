@@ -158,8 +158,7 @@ class DutProcess(LogChannel):
 
     def reset(self) -> Record:
         """Stop the process if it runs, then start it again."""
-        if self.running:
-            self.stop()
+        self._stop_if_running()
         return self.start()
 
     def power_off(self) -> Exit:
@@ -236,12 +235,12 @@ class DutProcess(LogChannel):
 
     def stop(self, timeout: float = STOP_TIMEOUT) -> Exit:
         """Ask the process to stop with SIGTERM, and wait until it has."""
-        return self._end(signal.SIGTERM, "dut.stop_requested", timeout)
+        return self._was_running(self._stop_if_running(timeout))
 
     def kill(self, timeout: float = STOP_TIMEOUT) -> Exit:
         """Kill the process and its process group with SIGKILL, as a crash or
         power loss would."""
-        return self._end(signal.SIGKILL, "fault.dut_killed", timeout)
+        return self._was_running(self._end(signal.SIGKILL, "fault.dut_killed", timeout))
 
     def wait_for_exit(self, timeout: float = DEFAULT_TIMEOUT, code: int | None = None) -> Exit:
         """Wait until the current run of the process ends.
@@ -271,8 +270,7 @@ class DutProcess(LogChannel):
     def close(self) -> None:
         """Stop the process if it runs. Fail if it crashed, or its log broke its
         rules. Inconclusive if a gap in the log puts a passed check in doubt."""
-        if self.running:
-            self.stop()
+        self._stop_if_running()
         if self._waiter:
             self._waiter.join()
         problems = []
@@ -292,10 +290,20 @@ class DutProcess(LogChannel):
             raise ExpectationFailed(f"{self.name} " + "; ".join(problems))
         self._look_again()
 
-    def _end(self, sig: signal.Signals, type: str, timeout: float) -> Exit:
+    def _was_running(self, exit: Exit | None) -> Exit:
+        if exit is None:
+            raise RuntimeError(f"{self.name} is not running")
+        return exit
+
+    def _stop_if_running(self, timeout: float = STOP_TIMEOUT) -> Exit | None:
+        return self._end(signal.SIGTERM, "dut.stop_requested", timeout)
+
+    def _end(self, sig: signal.Signals, type: str, timeout: float) -> Exit | None:
+        """End the process, if it runs. It is asked only once whether it does:
+        it can exit by itself at any time, also between two questions."""
         process = self._process
         if process is None or process.poll() is not None:
-            raise RuntimeError(f"{self.name} is not running")
+            return None
 
         def send() -> None:
             self._stopping = True
