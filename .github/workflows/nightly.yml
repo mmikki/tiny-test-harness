@@ -42,7 +42,7 @@ jobs:
           VERBOSE: "1"
       - name: Keep the journals and the report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bug-matrix
           path: .bug-matrix/latest/
@@ -60,7 +60,7 @@ jobs:
           VERBOSE: "1"
       - name: Keep the journals of failed runs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stability
           path: .bug-matrix/stability/
@@ -78,7 +78,7 @@ jobs:
           VERBOSE: "1"
       - name: Keep the journals of failed runs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stability-arm64
           path: .bug-matrix/stability/
