@@ -407,7 +407,7 @@ jobs:
           podman run --rm --init -v "$PWD:/work:Z"
           -e TTH_COMMIT="$GITHUB_SHA" -e TTH_BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           my-device-tests
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: harness-db
