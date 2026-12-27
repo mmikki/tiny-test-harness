@@ -49,7 +49,7 @@ from typing import Any
 from .channel import Channel
 from .journal import HarnessError, Journal, Record
 from .pkcs11 import HELPER_TIMEOUT, SoftToken
-from .tcp_proxy import reserve
+from .tcp_proxy import connect, reserve
 
 __all__ = ["TpmToken"]
 
@@ -81,6 +81,15 @@ def _reserve_port_pair() -> tuple[socket.socket, socket.socket]:
         except (OSError, OverflowError):  # pragma: no cover - the next port is rarely taken, or past the last
             first.close()
     raise HarnessError("no free pair of TCP ports for swtpm")  # pragma: no cover
+
+
+def _listens(port: int) -> bool:
+    """Whether a server on this computer accepts connections on the port."""
+    try:
+        connect(("127.0.0.1", port), timeout=1).close()
+    except OSError:
+        return False
+    return True
 
 
 class TpmToken(SoftToken):
@@ -123,6 +132,8 @@ class TpmToken(SoftToken):
                  "--ctrl", f"type=tcp,port={port + 1},bindaddr=127.0.0.1",
                  "--flags", "not-need-init,startup-clear"],
             )  # fmt: skip
+            # tpm2-abrmd doesn't try again: it ends if swtpm doesn't listen yet.
+            self._await(lambda: _listens(port) and _listens(port + 1), "the software TPM")
             bus = self.workdir / "bus"
             self._bus_address = f"unix:path={bus}"
             self._spawn(["dbus-daemon", "--session", "--nofork", f"--address={self._bus_address}"])
@@ -236,7 +247,10 @@ class TpmToken(SoftToken):
             for process in self._processes:
                 if process.poll() is not None:
                     args: Any = process.args  # the command list _spawn() gave
-                    raise HarnessError(f"{args[0]} exited with code {process.returncode} before {what} was ready")
+                    log = (self.workdir / f"{Path(args[0]).name}.log").read_text(errors="replace").strip()
+                    raise HarnessError(
+                        f"{args[0]} exited with code {process.returncode} before {what} was ready: {log[-2000:]}"
+                    )
             if time.monotonic() > deadline:  # pragma: no cover - the stack starts in about a second
                 raise HarnessError(f"{what} was not ready after {START_TIMEOUT:g} s")
             time.sleep(0.05)
