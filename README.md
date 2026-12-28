@@ -146,8 +146,14 @@ and injectable bugs that the tests must catch.
 client in C for IoT devices, runs its system tests on the harness: its
 reference application against Mosquitto, with the device's identity in a
 SoftHSM2 token. It is a real project's suite, beside the sample
-applications. The harness doesn't depend on the client or its related
-projects.
+applications.
+
+Two of its related projects use the harness too:
+[lean-iot-gateway](https://github.com/mmikki/lean-iot-gateway), an MQTT server,
+puts the MQTT proxy between itself and a real MQTT library, to have every
+packet judged by someone else, and
+[tls-handshake-lab](https://github.com/mmikki/tls-handshake-lab) draws its
+sequence diagrams with it. The harness doesn't depend on any of them.
 
 ## Documentation
 
