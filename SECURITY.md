@@ -24,9 +24,8 @@ vulnerability**. Don't open a public issue.
 Include what is affected, how to reproduce it, and what an attacker could
 do with it.
 
-This is a hobby project, maintained on a best-effort basis. Reports are
-read and handled as time allows, without promised response times. Fixes go
-into the next release.
+You'll get an answer within 14 days. This is a hobby project, maintained on a
+best-effort basis, so a fix can take longer. Fixes go into the next release.
 
 ## Supported versions
 
