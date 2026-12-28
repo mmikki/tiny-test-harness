@@ -140,6 +140,15 @@ and injectable bugs that the tests must catch.
 - **`examples/telemetry_uploader`:** a smaller application that uploads files
   over HTTPS.
 
+## Used by
+
+[lean-c-iot-client](https://github.com/mmikki/lean-c-iot-client), an MQTT
+client in C for IoT devices, runs its system tests on the harness: its
+reference application against Mosquitto, with the device's identity in a
+SoftHSM2 token. It is a real project's suite, beside the sample
+applications. The harness doesn't depend on the client or its related
+projects.
+
 ## Documentation
 
 - [docs/project-map.md](docs/project-map.md): a map of the repository, and
