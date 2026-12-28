@@ -300,7 +300,7 @@ much more attention to what tests can verify (EXP-2, EXP-9).
 | RUN-5 | M | P | Run on Linux. Other operating systems can be considered later. | done | CI on Linux, x86-64 and arm64 |
 | RUN-6 | S | P | Independent harness processes can run on one computer without conflicting over ports, broker state or DUTs. | partial | The bug matrix runs 6 suites at once (`scripts/bug_matrix.py --jobs`), each with its own brokers. A broker's port is kept from when it is chosen until `close()`: `test_mqtt.py`. Nothing stops two processes from using the same board. |
 | RUN-7 | C | R | Make reports from journals, for people: sequence diagrams of a test's traffic, timing and latency, stability across runs, and which behaviour of the DUT the tests saw. They load nothing when opened, so they work offline and tell nobody. The sequence diagram is part of the public API; the others are experimental. | partial | All but the sequence diagram experimental: `test_reports.py`, `test_report_edges.py` |
-| RUN-8 | C | R | The sequence diagram offers only the checkboxes, and explains only the colours, that its test uses. A project that draws something else than a device under test can put its own words in place of the page's (`sequence.render`'s `words`). For tls-handshake-lab. | done | `test_report_edges.py` |
+| RUN-8 | C | R | The sequence diagram offers only the checkboxes, and explains only the colours, that its test uses. A project that draws something else than a device under test can put its own words in place of the page's, also for how it ended (`sequence.render`'s `words`). For tls-handshake-lab. | done | `test_report_edges.py` |
 
 ## 5. Quality requirements
 

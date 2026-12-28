@@ -8,6 +8,12 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **How it ended, in a report's own words (RUN-8):** `sequence.render`'s `words`
+  takes an `outcome`, shown in the page's header in place of "passed" or "failed".
+  Its colour is still that of the model's `outcome`.
+
 ### Fixed
 
 - `TpmToken` waits until its software TPM accepts connections before it starts

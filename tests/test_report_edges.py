@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from tiny_test_harness.journal import Journal, Record
+from tiny_test_harness.journal import OUTCOMES, Journal, Record
 from tiny_test_harness.pki import CertificateAuthority
 from tiny_test_harness.reports import _charts, _dataset, _db, _page, coverage, performance, sequence, stability, timing
 
@@ -683,11 +683,14 @@ def test_a_log_event_can_explain_itself(tmp_path):
 def test_a_report_can_use_its_own_words():
     """RUN-8: each word has its place in the page, and a wrong name is refused."""
     page = sequence.TEMPLATE.read_text()
-    for name in sequence.WORDS - {"notes", "duration", "checks"}:
+    for name in sequence.WORDS - {"notes", "outcome", "duration", "checks"}:
         assert page.count(f'data-word="{name}"') == 1, name
-    for name in ("notes", "duration", "checks"):
+    for name in ("notes", "outcome", "duration", "checks"):
         assert f"words.{name}" in page
     assert set(re.findall(r'data-word="(\w+)"', page)) <= sequence.WORDS
+    # How the test ended, in other words, keeps the colour of its outcome.
+    assert 'pill.className = "pill " + t.outcome; pill.textContent = words.outcome ?? t.outcome;' in page
+    assert all(f".pill.{outcome}" in page for outcome in (*OUTCOMES, "unfinished"))
 
     def model():
         return {"test": {"id": "a.py::test_b"}}
@@ -738,7 +741,7 @@ def test_the_model_is_as_its_description_says(gallery, tmp_path, monkeypatch):
         if part == "A step":  # its explanation is described with it
             found |= {key for s in steps if s["about"] for key in (*s["about"], *s["about"]["links"][0])}
         assert set(re.findall(r"`(\w+)`", described[part])) == found, part
-        for key in ("side", "kind", "style", "phase", "group"):
+        for key in ("outcome", "side", "kind", "style", "phase", "group"):
             if values := re.search(rf"`{key}`\s+\(([^)]*\"[^)]*)\)", described[part]):
                 assert {i[key] for i in items} <= set(re.findall(r'"(\w*)"', values[1])), key
 

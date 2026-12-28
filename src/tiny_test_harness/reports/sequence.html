@@ -240,8 +240,8 @@ if (data.subtitle && /^T\d+$/.test(num)) {
   h1.append(n, data.subtitle);
 } else h1.textContent = data.subtitle || t.id.split("::").pop();
 const meta = document.getElementById("meta");
-const pill = document.createElement("span"); pill.className = "pill " + t.outcome; pill.textContent = t.outcome;
-meta.appendChild(pill);
+const pill = document.createElement("span"); pill.className = "pill " + t.outcome; pill.textContent = words.outcome ?? t.outcome;
+if (pill.textContent) meta.appendChild(pill);
 const facts = [
   ["run", t.run_id], ["started", t.started_at.replace("T", " ").slice(0, 19) + " UTC"],
   [words.duration ?? "test function", t.duration != null ? t.duration.toFixed(2) + " s" : "unknown"],
