@@ -8,6 +8,11 @@ minor release may change the public API. Every such change is listed under
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-28
+
+A sequence diagram that says how it ended in a report's own words, for
+tls-handshake-lab, and a software TPM that starts reliably on a busy computer.
+
 ### Added
 
 - **How it ended, in a report's own words (RUN-8):** `sequence.render`'s `words`
@@ -765,7 +770,8 @@ The first release.
 - **The sample applications** (a sensor gateway and a telemetry uploader),
   with their specifications, test suites and injectable bugs.
 
-[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.1...HEAD
+[Unreleased]: https://github.com/mmikki/tiny-test-harness/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.1...v0.22.0
 [0.21.1]: https://github.com/mmikki/tiny-test-harness/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/mmikki/tiny-test-harness/compare/v0.19.1...v0.20.0
