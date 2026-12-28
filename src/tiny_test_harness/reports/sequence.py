@@ -913,7 +913,10 @@ def build(db_path: Path, pattern: str, run_id: str | None = None, source_root: P
       many), `data_use`, `data_budgets`, `tls`, and `source` (what
       `test_source()` gives). What `data_budgets` and `tls` hold isn't promised;
       an empty list leaves them out of the page.
-    - **`test`:** `id`, `run_id`, `outcome`, `message` (why it failed, or None),
+    - **`test`:** `id`, `run_id`,
+      `outcome` ("passed", "failed", "error", "inconclusive", "skipped" or
+      "unfinished"),
+      `message` (why it failed, or None),
       `started_at` (ISO 8601), `duration` (seconds, or None) and `records` (how
       many).
     - **A participant,** a column of the diagram: `id`, `label`, `role`, `side`
@@ -1094,12 +1097,14 @@ def title_of(test_id: str) -> tuple[str, str]:
 
 
 WORDS = {"setup", "connections", "events", "logs", "packets", "dut", "stimulus", "rejected", "infra", "checked",
-         "duration", "checks", "select", "data", "notes"}  # fmt: skip
+         "outcome", "duration", "checks", "select", "data", "notes"}  # fmt: skip
 """What a page can say in a report's own words (RUN-8), the keys of `render()`'s
 `words`:
 
 - **The checkboxes:** `setup`, `connections`, `events`, `logs` and `packets`.
 - **The legend:** `dut`, `stimulus`, `rejected`, `infra` and `checked`.
+- **How it ended,** in the header: `outcome`. Its colour is still that of the
+  model's `outcome`.
 - **Two facts of the header:** `duration` and `checks`.
 - **The panel** while no step is selected: `select`.
 - **What the table of data use counts:** `data`.

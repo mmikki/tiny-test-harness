@@ -141,6 +141,11 @@ for step in model["steps"]:
 Path("ping.html").write_text(sequence.render(model, {"dut": "sent by the pump"}))
 ```
 
+A report about something else than a test can say how it ended in its own
+words: `words` takes an `outcome`, such as "not connected", in place of
+"passed" or "failed". The colour is still that of the model's own `outcome`:
+green for "passed", orange for "inconclusive", red for "failed".
+
 [The API reference](api-reference.md#module-reportssequence) lists the model's
 fields and the words that can be replaced.
 
