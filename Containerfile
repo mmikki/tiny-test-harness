@@ -32,6 +32,7 @@ WORKDIR /work
 COPY pyproject.toml ./
 COPY src ./src
 # Editable install: the mounted repository's src/ replaces the copy above.
-RUN pip install --no-cache-dir -e '.[test,gateway]'
+# ruff by its version: a newer one can format otherwise or find more, in a change that has nothing to do with it.
+RUN pip install --no-cache-dir -e '.[test,gateway]' ruff==0.17.8
 
 CMD ["python", "-m", "pytest"]
