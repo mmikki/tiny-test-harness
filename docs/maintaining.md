@@ -286,11 +286,9 @@ section 7). It has two parts, as neither shows what the other does:
    that flashes it and reads its log, as the tests need an exit code.
 
 **To do about the checks:**
-- Make the secrets job and the two arm64 jobs required for a merge, after a
-  week of passes (about 2026-12-31).
 - Close issue #48, on the nightly's stability, after a week without a failure.
-  The last was on 2026-12-27, by two tests that are fixed (#109), so about
-  2027-01-03.
+  The last was on 2026-12-29, by a test that ended while its board still wrote
+  a line. It was fixed on 2026-12-31, so about 2027-01-07.
 
 **"Must" requirements:** none is only partly done since 2026-12-26
 ([requirements.md](requirements.md) says what each has).

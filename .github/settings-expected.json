@@ -50,10 +50,13 @@
             "Harness tests and coverage, Python 3.11 (app 15368)",
             "Harness tests and coverage, Python 3.12 (app 15368)",
             "Harness tests and coverage, Python 3.13 (app 15368)",
+            "Harness tests and coverage, arm64 (app 15368)",
             "Lint, format and types (app 15368)",
+            "No secrets in the files or the history (app 15368)",
             "Package builds, installs and loads (app 15368)",
             "Sample applications, keys in file (app 15368)",
             "Sample applications, keys in pkcs11 (app 15368)",
+            "Sample applications, keys in pkcs11, arm64 (app 15368)",
             "evidence (app 15368)"
           ]
         },
