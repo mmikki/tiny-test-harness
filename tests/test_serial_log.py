@@ -292,6 +292,7 @@ def test_the_first_line_after_a_start_is_kept(journal, pty):
                          for t in ("serial.opened", "device.reset"))  # fmt: skip
         assert opened and reset and opened.seq < reset.seq
         dut.start()  # the port is open already
+        assert dut.log.wait_for_log("boot", timeout=2)["n"] == 1  # or the test ends in the middle of the line
 
 
 def test_a_port_that_cant_be_opened_is_a_harness_error(journal, tmp_path):
